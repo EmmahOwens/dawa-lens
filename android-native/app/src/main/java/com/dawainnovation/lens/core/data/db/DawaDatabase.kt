@@ -1,0 +1,118 @@
+package com.dawainnovation.lens.core.data.db
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@Database(
+    entities = [
+        MedicineEntity::class,
+        ReminderEntity::class,
+        DoseLogEntity::class,
+        WellnessLogEntity::class,
+        PatientEntity::class,
+        ScheduleAuditLogEntity::class,
+        OfflineOpEntity::class,
+        UserProfileEntity::class,
+    ],
+    version = 1,
+    exportSchema = false,
+)
+abstract class DawaDatabase : RoomDatabase() {
+    abstract fun medicineDao(): MedicineDao
+    abstract fun reminderDao(): ReminderDao
+    abstract fun doseLogDao(): DoseLogDao
+    abstract fun wellnessLogDao(): WellnessLogDao
+    abstract fun patientDao(): PatientDao
+    abstract fun scheduleAuditLogDao(): ScheduleAuditLogDao
+    abstract fun offlineOpDao(): OfflineOpDao
+    abstract fun userProfileDao(): UserProfileDao
+
+    companion object {
+        const val DB_NAME = "dawa_lens_encrypted.db"
+        private const val KEY_PREFS = "dawa_cipher_vault_v2"
+        private const val KEY_ALIAS = "DawaLensSqlCipherWrapKey"
+        private const val PREF_CIPHERTEXT = "wrapped_passphrase"
+        private const val PREF_IV = "wrapped_iv"
+
+        @Volatile
+        private var INSTANCE: DawaDatabase? = null
+
+        fun getInstance(context: Context): DawaDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: buildEncryptedDatabase(context.applicationContext).also {
+                    INSTANCE = it
+                }
+            }
+        }
+
+        private fun buildEncryptedDatabase(context: Context): DawaDatabase {
+            System.loadLibrary("sqlcipher")
+            val passphrase = getOrCreatePassphrase(context)
+            val factory = SupportOpenHelperFactory(passphrase)
+            return Room.databaseBuilder(context, DawaDatabase::class.java, DB_NAME)
+                .openHelperFactory(factory)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .fallbackToDestructiveMigration(dropAllTables = false)
+                .build()
+        }
+
+        private fun getOrCreateWrapKey(): SecretKey {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+            if (existing != null) return existing
+
+            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGen.init(spec)
+            return keyGen.generateKey()
+        }
+
+        private fun getOrCreatePassphrase(context: Context): ByteArray {
+            val prefs = context.getSharedPreferences(KEY_PREFS, Context.MODE_PRIVATE)
+            val wrappedB64 = prefs.getString(PREF_CIPHERTEXT, null)
+            val ivB64 = prefs.getString(PREF_IV, null)
+            val key = getOrCreateWrapKey()
+
+            if (wrappedB64 != null && ivB64 != null) {
+                runCatching {
+                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                    cipher.init(
+                        Cipher.DECRYPT_MODE,
+                        key,
+                        GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)),
+                    )
+                    return cipher.doFinal(Base64.decode(wrappedB64, Base64.NO_WRAP))
+                }
+            }
+
+            val rawPassphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            val ciphertext = cipher.doFinal(rawPassphrase)
+            prefs.edit()
+                .putString(PREF_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
+                .putString(PREF_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .apply()
+            return rawPassphrase
+        }
+    }
+}

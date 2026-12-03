@@ -6,6 +6,7 @@ import "./lib/i18n";
 import { initTheme } from "./hooks/useTheme";
 import { Capacitor } from "@capacitor/core";
 import { SplashScreen } from "@capacitor/splash-screen";
+import { crashlytics } from "./plugins/nativeCrashlytics";
 
 // Global handler for Vite dynamic import chunk loading failures after new deployments
 if (typeof window !== "undefined") {
@@ -24,6 +25,13 @@ if (typeof window !== "undefined") {
   // Global safety net for unhandled promise rejections (e.g. native bridge, network hiccups)
   window.addEventListener("unhandledrejection", (event) => {
     console.warn("[GlobalSafety] Unhandled promise rejection intercepted:", event.reason);
+    void crashlytics.recordError(event.reason, "window.unhandledrejection");
+  });
+
+  window.addEventListener("error", (event) => {
+    if (event.error) {
+      void crashlytics.recordError(event.error, "window.error");
+    }
   });
 }
 

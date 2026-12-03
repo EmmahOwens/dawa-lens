@@ -43,6 +43,7 @@ class MainActivity : BridgeActivity() {
         registerPlugin(NativeSoundPlugin::class.java)
         registerPlugin(NativeListPlugin::class.java)
         registerPlugin(NativeNavigationPlugin::class.java)
+        registerPlugin(NativeCrashlyticsPlugin::class.java)
 
         super.onCreate(savedInstanceState)
 

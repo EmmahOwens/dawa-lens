@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dawa Lens</string>
+    <string name="title_activity_main">Dawa Lens</string>
+    <string name="default_notification_channel_id">dawa_reminders_v1</string>
+</resources>

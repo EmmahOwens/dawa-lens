@@ -1,4 +1,87 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Shared Web + Native Android Kotlin Clients)
+// ===============================================================
+//
+// Collection: users/{userId}
+//   - id: string (optional)
+//   - name, displayName: string (optional)
+//   - email: string | null (optional)
+//   - age: number (optional)
+//   - dateOfBirth: string | null (optional, ISO date)
+//   - gender: string | null ('male' | 'female', optional)
+//   - language: string (optional, 'en' | 'lg' | 'sw')
+//   - allergies, conditions: list (optional)
+//   - preferences: map (optional)
+//   - fcmToken, fcmUpdatedAt: string | null (optional, native FCM)
+//   - fcmTokens: list | map (optional, legacy web tokens)
+//   - photoURL: string | null (optional)
+//   - createdAt, updatedAt, lastLogin: string | timestamp (optional)
+//   - isProfessional, role, isAdmin: server-managed only (blocked via isNotSelfPromoting)
+//
+// Collection: medicines/{medicineId}
+//   - userId: string (required, immutable, == auth.uid)
+//   - patientId: string | null (optional, must belong to auth.uid)
+//   - name: string (required, 1..200 chars)
+//   - genericName, dosage, form, unit, color, icon, notes, imageUrl, rxcui: string | null (optional)
+//   - currentQuantity, totalQuantity, dosagePerDose, frequencyPerDay: number (optional)
+//   - isConflict: bool (optional)
+//   - rxNormConcept: map | string (optional)
+//   - id, _id, addedAt, updatedAt: optional metadata
+//
+// Collection: reminders/{reminderId}
+//   - userId: string (required, immutable, == auth.uid)
+//   - patientId: string | null (optional)
+//   - patientName: string | null (optional)
+//   - medicineId: string | null (optional)
+//   - medicineName: string (required, 1..200 chars)
+//   - dose, time, repeatSchedule, notes, color, icon: string (required/optional)
+//   - repeatDays: list (optional, <= 7 items)
+//   - enabled: bool (required)
+//   - id, _id, createdAt, updatedAt: optional metadata
+//
+// Collection: doseLogs/{logId}
+//   - userId: string (required, immutable, == auth.uid)
+//   - patientId: string | null (optional)
+//   - reminderId, medicineId, medicineName, dose: string | null
+//   - action: string ('taken' | 'skipped' | 'snoozed' | 'missed')
+//   - scheduledTime, actionTime, snoozeUntil: string | timestamp
+//   - isSnoozed: bool (optional), newQuantity: number (optional), adjustedSchedule: map | string (optional)
+//   - id, _id, idempotencyKey: optional metadata
+//
+// Collection: wellnessLogs/{logId}
+//   - userId: string (required, immutable, == auth.uid)
+//   - patientId: string | null (optional)
+//   - type: string ('food' | 'symptom' | 'mood')
+//   - timestamp, date, createdAt: string | timestamp (optional)
+//   - mood, energy: number (optional)
+//   - symptoms: list (optional), notes: string | null (optional), data: map (optional)
+//
+// Collection: scheduleAuditLogs/{logId}
+//   - userId: string (required, immutable, == auth.uid)
+//   - patientId: string | null (optional)
+//   - reminderId, medicineName, originalTime, adjustedTime, actionTime, triggerEvent: string
+//   - timeOffsetMinutes: number
+//
+// Collection: patients/{patientId}
+//   - managedBy: string (required, immutable, == auth.uid)
+//   - name: string (required, 1..150 chars)
+//   - age: number (optional), dateOfBirth: string | null (optional)
+//   - weight: number | null (optional)
+//   - gender, relation, type, bloodType, color, notes: string | null (optional)
+//   - allergies, conditions: list (optional, <= 50 items)
+//   - id, _id, createdAt, updatedAt: optional metadata
+//
+// Collection: pharmacy_feedback/{feedbackId}
+//   - userId: string | null (optional; if set must == auth.uid)
+//   - pharmacyId, pharmacyName, feedbackType: string (required)
+//   - currentLat, currentLng: number (required)
+//   - verifiedLat, verifiedLng, gpsAccuracyMeters: number | null (optional)
+//   - isOpen: bool (optional), synced: bool (optional)
+//   - suggestedPhone, notes, submittedAt, id: string | null (optional)
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -12,6 +95,30 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isOptString(field, maxLen) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is string && request.resource.data[field].size() <= maxLen);
+    }
+
+    function isOptNumber(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        request.resource.data[field] is number;
+    }
+
+    function isOptList(field, maxItems) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        (request.resource.data[field] is list && request.resource.data[field].size() <= maxItems);
+    }
+
+    function isOptBool(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] == null ||
+        request.resource.data[field] is bool;
+    }
+
     // Ownership checks: separate read, create, update, delete to prevent update hijacking
     function canReadData() {
       return isAuthenticated() && resource != null && resource.data.userId == request.auth.uid;
@@ -23,8 +130,8 @@ service cloud.firestore {
 
     // On update: caller must already own the document AND cannot transfer ownership (userId is immutable)
     function canUpdateData() {
-      return isAuthenticated() && 
-        resource != null && 
+      return isAuthenticated() &&
+        resource != null &&
         resource.data.userId == request.auth.uid &&
         request.resource != null &&
         request.resource.data.userId == resource.data.userId;
@@ -44,8 +151,8 @@ service cloud.firestore {
     }
 
     function canUpdatePatient() {
-      return isAuthenticated() && 
-        resource != null && 
+      return isAuthenticated() &&
+        resource != null &&
         resource.data.managedBy == request.auth.uid &&
         request.resource != null &&
         request.resource.data.managedBy == resource.data.managedBy;
@@ -55,72 +162,184 @@ service cloud.firestore {
       return isAuthenticated() && resource != null && resource.data.managedBy == request.auth.uid;
     }
 
-    // Verify that the patientId field (if set) references a patient the caller actually manages.
+    // Verify that the patientId field (if set and non-null) references a patient the caller actually manages.
     function isValidPatientRef() {
       let pid = request.resource.data.get('patientId', null);
       return pid == null ||
         (
+          pid is string &&
           exists(/databases/$(database)/documents/patients/$(pid)) &&
           get(/databases/$(database)/documents/patients/$(pid)).data.managedBy == request.auth.uid
         );
     }
 
-    // Prevent privilege escalation: users cannot self-assert roles or professional status
+    // Prevent privilege escalation: users cannot self-assert roles, admin, or server-granted flags
     function isNotSelfPromoting() {
       let noPrivilegeFieldsOnCreate = !request.resource.data.keys().hasAny(['role', 'isAdmin', 'isProfessional']);
-      let noPrivilegeChangeOnUpdate = resource != null && 
+      let noPrivilegeChangeOnUpdate = resource != null &&
         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'isAdmin', 'isProfessional']);
-      
+
       return resource == null ? noPrivilegeFieldsOnCreate : noPrivilegeChangeOnUpdate;
     }
 
-    // Schema validation allowlists
-    function hasValidUserKeys() {
+    // --- Domain Validators (Applied on both create and update) ---
+
+    function isValidUser() {
       return request.resource.data.keys().hasOnly([
-        'id', 'name', 'email', 'age', 'gender', 'allergies', 'conditions',
-        'isProfessional', 'role', 'isAdmin', 'createdAt', 'updatedAt',
-        'preferences', 'fcmTokens', 'photoURL', 'displayName', 'lastLogin'
-      ]);
+        'id', 'name', 'email', 'age', 'dateOfBirth', 'gender', 'language',
+        'allergies', 'conditions', 'isProfessional', 'role', 'isAdmin',
+        'createdAt', 'updatedAt', 'preferences', 'fcmToken', 'fcmUpdatedAt',
+        'fcmTokens', 'photoURL', 'displayName', 'lastLogin'
+      ]) &&
+      isOptString('id', 128) &&
+      isOptString('name', 150) &&
+      isOptString('displayName', 150) &&
+      isOptString('email', 254) &&
+      isOptNumber('age') &&
+      isOptString('dateOfBirth', 64) &&
+      isOptString('gender', 32) &&
+      isOptString('language', 16) &&
+      isOptString('fcmToken', 512) &&
+      isOptString('fcmUpdatedAt', 64) &&
+      isOptString('photoURL', 1024) &&
+      isOptList('allergies', 50) &&
+      isOptList('conditions', 50);
     }
 
-    function hasValidMedicineKeys() {
+    function isValidMedicine() {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'name', 'genericName', 'dosage', 'form',
         'currentQuantity', 'totalQuantity', 'dosagePerDose', 'frequencyPerDay',
         'color', 'icon', 'notes', 'patientId', 'userId', 'addedAt', 'updatedAt',
         'isConflict', 'imageUrl', 'unit', 'rxcui', 'rxNormConcept'
-      ]);
+      ]) &&
+      request.resource.data.name is string &&
+      request.resource.data.name.size() >= 1 &&
+      request.resource.data.name.size() <= 200 &&
+      isOptString('genericName', 200) &&
+      isOptString('dosage', 100) &&
+      isOptString('form', 64) &&
+      isOptString('unit', 64) &&
+      isOptString('notes', 2000) &&
+      isOptString('color', 32) &&
+      isOptString('icon', 64) &&
+      isOptString('rxcui', 64) &&
+      isOptString('imageUrl', 2048) &&
+      isOptNumber('currentQuantity') &&
+      isOptNumber('totalQuantity') &&
+      isOptNumber('dosagePerDose') &&
+      isOptNumber('frequencyPerDay') &&
+      isOptBool('isConflict');
     }
 
-    function hasValidReminderKeys() {
+    function isValidReminder() {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'medicineName', 'medicineId', 'dose', 'time',
         'repeatSchedule', 'repeatDays', 'notes', 'enabled',
-        'patientId', 'userId', 'createdAt', 'updatedAt', 'color', 'icon'
-      ]);
+        'patientId', 'patientName', 'userId', 'createdAt', 'updatedAt', 'color', 'icon'
+      ]) &&
+      request.resource.data.medicineName is string &&
+      request.resource.data.medicineName.size() >= 1 &&
+      request.resource.data.medicineName.size() <= 200 &&
+      isOptString('medicineId', 128) &&
+      isOptString('dose', 100) &&
+      isOptString('time', 256) &&
+      isOptString('repeatSchedule', 32) &&
+      isOptString('notes', 2000) &&
+      isOptString('patientName', 150) &&
+      isOptString('color', 32) &&
+      isOptString('icon', 64) &&
+      isOptList('repeatDays', 7) &&
+      isOptBool('enabled');
     }
 
-    function hasValidDoseLogKeys() {
+    function isValidDoseLog() {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'medicineName', 'medicineId', 'reminderId',
         'dose', 'scheduledTime', 'actionTime', 'action', 'patientId',
         'userId', 'idempotencyKey', 'isSnoozed', 'snoozeUntil',
         'newQuantity', 'adjustedSchedule'
-      ]);
+      ]) &&
+      request.resource.data.action in ['taken', 'skipped', 'snoozed', 'missed'] &&
+      isOptString('medicineName', 200) &&
+      isOptString('medicineId', 128) &&
+      isOptString('reminderId', 128) &&
+      isOptString('dose', 100) &&
+      isOptString('idempotencyKey', 128) &&
+      isOptBool('isSnoozed') &&
+      isOptNumber('newQuantity');
     }
 
-    function hasValidWellnessKeys() {
+    function isValidWellnessLog() {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'type', 'timestamp', 'date', 'mood', 'energy',
         'symptoms', 'notes', 'data', 'patientId', 'userId', 'createdAt'
-      ]);
+      ]) &&
+      request.resource.data.type in ['food', 'symptom', 'mood'] &&
+      isOptNumber('mood') &&
+      isOptNumber('energy') &&
+      isOptList('symptoms', 30) &&
+      isOptString('notes', 2000);
     }
 
-    function hasValidPatientKeys() {
+    function isValidScheduleAuditLog() {
       return request.resource.data.keys().hasOnly([
-        'id', '_id', 'name', 'age', 'gender', 'relation',
-        'managedBy', 'createdAt', 'updatedAt', 'notes', 'allergies', 'conditions'
-      ]);
+        'id', '_id', 'reminderId', 'medicineName', 'originalTime',
+        'adjustedTime', 'actionTime', 'triggerEvent', 'timeOffsetMinutes',
+        'userId', 'patientId', 'createdAt'
+      ]) &&
+      isOptString('reminderId', 128) &&
+      isOptString('medicineName', 200) &&
+      isOptString('originalTime', 256) &&
+      isOptString('adjustedTime', 256) &&
+      isOptString('triggerEvent', 64) &&
+      isOptNumber('timeOffsetMinutes');
+    }
+
+    function isValidPatient() {
+      return request.resource.data.keys().hasOnly([
+        'id', '_id', 'name', 'age', 'dateOfBirth', 'weight', 'gender',
+        'relation', 'type', 'bloodType', 'color', 'managedBy',
+        'createdAt', 'updatedAt', 'notes', 'allergies', 'conditions'
+      ]) &&
+      request.resource.data.name is string &&
+      request.resource.data.name.size() >= 1 &&
+      request.resource.data.name.size() <= 150 &&
+      isOptNumber('age') &&
+      isOptNumber('weight') &&
+      isOptString('dateOfBirth', 64) &&
+      isOptString('gender', 32) &&
+      isOptString('relation', 64) &&
+      isOptString('type', 32) &&
+      isOptString('bloodType', 16) &&
+      isOptString('color', 32) &&
+      isOptString('notes', 2000) &&
+      isOptList('allergies', 50) &&
+      isOptList('conditions', 50);
+    }
+
+    function isValidPharmacyFeedback() {
+      return request.resource.data.keys().hasOnly([
+        'id', 'pharmacyId', 'pharmacyName', 'currentLat', 'currentLng',
+        'verifiedLat', 'verifiedLng', 'gpsAccuracyMeters', 'feedbackType',
+        'isOpen', 'suggestedPhone', 'notes', 'userId', 'submittedAt', 'synced'
+      ]) &&
+      request.resource.data.pharmacyId is string &&
+      request.resource.data.pharmacyId.size() <= 128 &&
+      request.resource.data.pharmacyName is string &&
+      request.resource.data.pharmacyName.size() <= 200 &&
+      request.resource.data.currentLat is number &&
+      request.resource.data.currentLng is number &&
+      request.resource.data.feedbackType in ['confirm_location', 'wrong_location', 'permanently_closed', 'update_contact'] &&
+      isOptNumber('verifiedLat') &&
+      isOptNumber('verifiedLng') &&
+      isOptNumber('gpsAccuracyMeters') &&
+      isOptBool('isOpen') &&
+      isOptBool('synced') &&
+      isOptString('suggestedPhone', 64) &&
+      isOptString('notes', 1000) &&
+      isOptString('submittedAt', 64) &&
+      (!('userId' in request.resource.data) || request.resource.data.userId == null || request.resource.data.userId == request.auth.uid);
     }
 
     // --- Collections ---
@@ -128,8 +347,8 @@ service cloud.firestore {
     // User profiles — only owner can read/write, privilege escalation blocked
     match /users/{userId} {
       allow read: if isOwner(userId);
-      allow create: if isOwner(userId) && hasValidUserKeys() && isNotSelfPromoting();
-      allow update: if isOwner(userId) && hasValidUserKeys() && isNotSelfPromoting();
+      allow create: if isOwner(userId) && isValidUser() && isNotSelfPromoting();
+      allow update: if isOwner(userId) && isValidUser() && isNotSelfPromoting();
       allow delete: if isOwner(userId);
     }
 
@@ -137,40 +356,40 @@ service cloud.firestore {
     match /medicines/{medicineId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef() && hasValidMedicineKeys();
-      allow update: if canUpdateData() && isValidPatientRef() && hasValidMedicineKeys();
+      allow create: if canCreateData() && isValidPatientRef() && isValidMedicine();
+      allow update: if canUpdateData() && isValidPatientRef() && isValidMedicine();
     }
 
     // Medication reminders/schedules
     match /reminders/{reminderId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef() && hasValidReminderKeys();
-      allow update: if canUpdateData() && isValidPatientRef() && hasValidReminderKeys();
+      allow create: if canCreateData() && isValidPatientRef() && isValidReminder();
+      allow update: if canUpdateData() && isValidPatientRef() && isValidReminder();
     }
 
     // Dose logs — history of doses taken/skipped/missed
     match /doseLogs/{logId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef() && hasValidDoseLogKeys();
-      allow update: if canUpdateData() && isValidPatientRef() && hasValidDoseLogKeys();
+      allow create: if canCreateData() && isValidPatientRef() && isValidDoseLog();
+      allow update: if canUpdateData() && isValidPatientRef() && isValidDoseLog();
     }
 
     // Wellness journals (Food, Symptoms, Mood)
     match /wellnessLogs/{logId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef() && hasValidWellnessKeys();
-      allow update: if canUpdateData() && isValidPatientRef() && hasValidWellnessKeys();
+      allow create: if canCreateData() && isValidPatientRef() && isValidWellnessLog();
+      allow update: if canUpdateData() && isValidPatientRef() && isValidWellnessLog();
     }
 
     // Dynamic schedule audit logs
     match /scheduleAuditLogs/{logId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef();
-      allow update: if canUpdateData() && isValidPatientRef();
+      allow create: if canCreateData() && isValidPatientRef() && isValidScheduleAuditLog();
+      allow update: if canUpdateData() && isValidPatientRef() && isValidScheduleAuditLog();
     }
 
     // AI generated suggestions & care reports — validate patient reference & ownership
@@ -192,8 +411,15 @@ service cloud.firestore {
     match /patients/{patientId} {
       allow read: if canReadPatient();
       allow delete: if canDeletePatient();
-      allow create: if canCreatePatient() && hasValidPatientKeys();
-      allow update: if canUpdatePatient() && hasValidPatientKeys();
+      allow create: if canCreatePatient() && isValidPatient();
+      allow update: if canUpdatePatient() && isValidPatient();
+    }
+
+    // Crowd-sourced Uganda NDA pharmacy verification feedback
+    match /pharmacy_feedback/{feedbackId} {
+      allow read: if isAuthenticated() && resource != null && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated() && isValidPharmacyFeedback();
+      allow update, delete: if false;
     }
   }
 }

@@ -1,6 +1,18 @@
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 
+def hasGoogleServices = false
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.exists() && servicesJSON.text) {
+        hasGoogleServices = true
+        apply plugin: 'com.google.gms.google-services'
+        apply plugin: 'com.google.firebase.crashlytics'
+    }
+} catch (Exception e) {
+    logger.info("google-services.json not found, google-services and Crashlytics plugins not applied.")
+}
+
 android {
     namespace = "com.dawainnovation.lens"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -36,6 +48,12 @@ android {
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.debug
+            if (hasGoogleServices) {
+                firebaseCrashlytics {
+                    nativeSymbolUploadEnabled true
+                    unstrippedNativeLibsDir file('src/main/jniLibs')
+                }
+            }
         }
     }
 
@@ -85,15 +103,11 @@ dependencies {
 
     // Security crypto (EncryptedSharedPreferences, available for future use)
     implementation "androidx.security:security-crypto:1.1.0-alpha06"
+
+    // Firebase BoM & Crashlytics (JVM/Kotlin + NDK for Rust JNI libraries)
+    implementation platform('com.google.firebase:firebase-bom:35.2.0')
+    implementation 'com.google.firebase:firebase-crashlytics'
+    implementation 'com.google.firebase:firebase-crashlytics-ndk'
 }
 
 apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}

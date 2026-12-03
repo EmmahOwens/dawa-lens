@@ -2,6 +2,7 @@ import React, { Component, ErrorInfo, ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AlertCircle, RefreshCw, Home } from "@/lib/icons";
 import { isChunkLoadError, clearChunkReloadFlags } from "@/lib/lazyWithRetry";
+import { crashlytics } from "@/plugins/nativeCrashlytics";
 
 interface Props {
   children?: ReactNode;
@@ -30,6 +31,7 @@ class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error(`Uncaught error in ${this.props.name || "ErrorBoundary"}:`, error, errorInfo);
+    void crashlytics.recordError(error, `ErrorBoundary:${this.props.name || "root"}`);
 
     if (isChunkLoadError(error)) {
       const lastReload = Number(sessionStorage.getItem("error_boundary_chunk_reload_ts") || 0);

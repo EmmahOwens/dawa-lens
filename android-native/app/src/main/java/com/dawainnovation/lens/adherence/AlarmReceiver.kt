@@ -1,0 +1,284 @@
+package com.dawainnovation.lens.adherence
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.UserManager
+import androidx.core.app.NotificationCompat
+import com.dawainnovation.lens.MainActivity
+import com.dawainnovation.lens.core.data.db.DawaDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
+class AlarmReceiver : BroadcastReceiver() {
+
+    companion object {
+        const val CHANNEL_REMINDERS = "dawa_reminders_v2"
+        const val CHANNEL_MISSED = "dawa_missed_v2"
+
+        private val recentlyFiredSlots = ConcurrentHashMap<String, Long>()
+
+        fun markSlotFired(reminderId: String, triggerMs: Long): Boolean {
+            val key = "$reminderId:${triggerMs / 60_000L}"
+            val now = System.currentTimeMillis()
+            recentlyFiredSlots.entries.removeIf { now - it.value > 1_800_000L }
+            return recentlyFiredSlots.putIfAbsent(key, now) == null
+        }
+
+        fun ensureChannels(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+
+            fun ensureCategoryChannel(
+                categoryKey: String,
+                name: String,
+                description: String,
+                importance: Int,
+                useAlarmAttributes: Boolean = false,
+            ) {
+                val targetId = SoundPrefsReader.getChannelIdForCategory(context, categoryKey)
+                val resourceName = SoundPrefsReader.getResourceNameForCategory(context, categoryKey)
+                val isSilent = resourceName.isEmpty() || resourceName == "silent"
+
+                val soundUri = when {
+                    isSilent -> null
+                    resourceName == "default" -> {
+                        if (useAlarmAttributes) {
+                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        } else {
+                            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        }
+                    }
+                    else -> SoundPrefsReader.buildSoundUri(context, resourceName)
+                }
+
+                val attrs = if (!isSilent && soundUri != null) {
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .setUsage(if (useAlarmAttributes) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_NOTIFICATION)
+                        .build()
+                } else null
+
+                val channel = NotificationChannel(targetId, name, importance).apply {
+                    this.description = description
+                    enableVibration(importance >= NotificationManager.IMPORTANCE_DEFAULT && !isSilent)
+                    if (useAlarmAttributes && !isSilent) vibrationPattern = longArrayOf(0, 500, 200, 500)
+                    setSound(soundUri, attrs)
+                    lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+                }
+                nm.createNotificationChannel(channel)
+            }
+
+            ensureCategoryChannel("medication", "Medicine Reminders", "Critical medication dose alarms", NotificationManager.IMPORTANCE_HIGH, true)
+            ensureCategoryChannel("missed", "Missed Dose Alerts", "Urgent alerts when a scheduled dose was missed", NotificationManager.IMPORTANCE_HIGH, true)
+            ensureCategoryChannel("taken", "Achievements & Streaks", "Adherence milestones and celebrations", NotificationManager.IMPORTANCE_HIGH)
+            ensureCategoryChannel("quotes", "Health Quotes & Summaries", "Motivational quotes and schedule adjustments", NotificationManager.IMPORTANCE_DEFAULT)
+            ensureCategoryChannel("hydration", "Hydration Reminders", "Periodic hydration breaks", NotificationManager.IMPORTANCE_DEFAULT)
+            ensureCategoryChannel("refill", "Refill Alerts", "Low stock warnings and refill reminders", NotificationManager.IMPORTANCE_HIGH)
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val pendingResult = goAsync()
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DawaLens:AlarmReceiverWakeLock")
+        wakeLock?.acquire(20_000L)
+
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                handleAlarm(context, intent)
+            } finally {
+                if (wakeLock?.isHeld == true) runCatching { wakeLock.release() }
+                runCatching { pendingResult.finish() }
+            }
+        }
+    }
+
+    private suspend fun handleAlarm(context: Context, intent: Intent) {
+        val notificationId = intent.getIntExtra("notificationId", 101)
+        val extraStr = intent.getStringExtra("extra") ?: ""
+        var notifType = ""
+        var reminderId = ""
+        var medicineName = ""
+        var dose = ""
+        var scheduledTime = ""
+        var patientId: String? = null
+        var patientName: String? = null
+
+        if (extraStr.isNotEmpty()) {
+            runCatching {
+                val obj = JSONObject(extraStr)
+                notifType = obj.optString("type", "")
+                reminderId = obj.optString("reminderId", "")
+                medicineName = obj.optString("medicineName", "")
+                dose = obj.optString("dose", "")
+                scheduledTime = obj.optString("scheduledTime", "")
+                if (!obj.isNull("patientId")) patientId = obj.optString("patientId").takeIf { it.isNotEmpty() }
+                if (!obj.isNull("patientName")) patientName = obj.optString("patientName").takeIf { it.isNotEmpty() }
+            }
+        }
+
+        val isEventNotification = notifType in listOf(
+            "encouragement", "streak", "wellness_nudge", "hydration", "daily_quote",
+            "evening_checkin", "weekly_summary", "refill", "low_stock", "test_alarm", "schedule_adjusted"
+        )
+
+        val scheduledTimeMs = scheduledTime.toLongOrNull() ?: 0L
+        if (scheduledTimeMs > 0L && reminderId.isNotEmpty() && !isEventNotification) {
+            if (!markSlotFired(reminderId, scheduledTimeMs)) return
+        }
+
+        // Verify reminder still exists & is enabled (using encrypted Room if unlocked, else Direct-Boot store)
+        if (reminderId.isNotEmpty() && !isEventNotification) {
+            val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+            val unlocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) um?.isUserUnlocked ?: true else true
+
+            var active = false
+            if (unlocked) {
+                val db = runCatching { DawaDatabase.getInstance(context) }.getOrNull()
+                if (db != null) {
+                    val rem = runCatching { db.reminderDao().getById(reminderId) }.getOrNull()
+                    active = rem?.enabled == true
+                } else {
+                    active = NativeRecurrenceStore.getReminders(context).find { it.id == reminderId }?.enabled == true
+                }
+            } else {
+                active = NativeRecurrenceStore.getReminders(context).find { it.id == reminderId }?.enabled == true
+            }
+
+            if (!active) {
+                NativeRecurrenceStore.removeReminder(context, reminderId)
+                return
+            }
+        }
+
+        ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val category = SoundPrefsReader.TYPE_TO_CATEGORY[notifType] ?: "medication"
+        val channelId = SoundPrefsReader.getChannelIdForCategory(context, category)
+        val title = intent.getStringExtra("title") ?: "Dawa Lens"
+        val body = intent.getStringExtra("body") ?: "Medication reminder"
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("notification_extra", extraStr)
+            putExtra("notification_id", notificationId)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            notificationId,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val publicNotification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Medication Reminder")
+            .setContentText("You have a scheduled dose to take.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(if (!isEventNotification || notifType == "missed_alert") NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicNotification)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+
+        if (!isEventNotification || notifType == "missed_alert" || notifType == "test_alarm") {
+            builder.setFullScreenIntent(contentIntent, true)
+        }
+
+        if (!isEventNotification && reminderId.isNotEmpty()) {
+            val effMed = medicineName.ifBlank { title.removePrefix("Time for ") }
+            fun actionPi(actionName: String, reqOffset: Int): PendingIntent {
+                val ai = Intent(context, NativeActionReceiver::class.java).apply {
+                    action = actionName
+                    putExtra("notificationId", notificationId)
+                    putExtra("reminderId", reminderId)
+                    putExtra("medicineName", effMed)
+                    putExtra("dose", dose)
+                    putExtra("scheduledTime", scheduledTime)
+                    if (patientId != null) putExtra("patientId", patientId)
+                    putExtra("extra", extraStr)
+                }
+                return PendingIntent.getBroadcast(
+                    context,
+                    notificationId * 10 + reqOffset,
+                    ai,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
+            builder.addAction(android.R.drawable.ic_menu_agenda, "Mark as Taken", actionPi(NativeActionReceiver.ACTION_TAKE, 1))
+            builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Skip Dose", actionPi(NativeActionReceiver.ACTION_SKIP, 2))
+            builder.addAction(android.R.drawable.ic_popup_sync, "Snooze (15m)", actionPi(NativeActionReceiver.ACTION_SNOOZE, 3))
+        }
+
+        nm.notify(notificationId, builder.build())
+
+        // Reschedule single successor alarm atomically
+        if (!isEventNotification && reminderId.isNotEmpty()) {
+            val storeMatch = NativeRecurrenceStore.getReminders(context).find { it.id == reminderId } ?: return
+            if (!storeMatch.enabled) return
+            val nextTrigger = NativeRecurrenceEngine.computeNextOccurrence(
+                storeMatch.toEngineSchedule(),
+                System.currentTimeMillis() + 60_000L,
+            ) ?: return
+
+            val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val canExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) am.canScheduleExactAlarms() else true
+            val nextId = abs(reminderId.hashCode() % Int.MAX_VALUE).let { if (it == 0) 1 else it }
+            val nextExtra = JSONObject().apply {
+                put("type", "reminder")
+                put("reminderId", reminderId)
+                put("medicineName", medicineName)
+                put("dose", dose)
+                put("scheduledTime", nextTrigger.toString())
+                if (patientId != null) put("patientId", patientId)
+                if (patientName != null) put("patientName", patientName)
+            }.toString()
+
+            val nextIntent = Intent(context, AlarmReceiver::class.java).apply {
+                putExtra("notificationId", nextId)
+                putExtra("title", title)
+                putExtra("body", body)
+                putExtra("extra", nextExtra)
+            }
+            val nextPi = PendingIntent.getBroadcast(
+                context, nextId, nextIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (canExact) {
+                val showPi = PendingIntent.getActivity(
+                    context, nextId, Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                runCatching { am.setAlarmClock(AlarmManager.AlarmClockInfo(nextTrigger, showPi), nextPi) }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                runCatching { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTrigger, nextPi) }
+            }
+            NativeRecurrenceStore.updateReminderNextTrigger(context, reminderId, nextTrigger)
+        }
+    }
+}

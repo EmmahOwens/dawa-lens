@@ -1,0 +1,32 @@
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# Rust JNI entry class
+-keep class com.dawainnovation.lens.NativeSearchPlugin { *; }
+
+# ML Kit
+-keep class com.google.mlkit.** { *; }
+
+# Kotlinx Serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.dawainnovation.lens.**$$serializer { *; }
+-keepclassmembers class com.dawainnovation.lens.** {
+    *** Companion;
+}
+
+# SQLCipher
+-keep class net.zetetic.** { *; }
+-keep class net.sqlcipher.** { *; }
+
+# Rive Android
+-keep class app.rive.runtime.kotlin.** { *; }
+
+# MapLibre
+-keep class org.maplibre.android.** { *; }
