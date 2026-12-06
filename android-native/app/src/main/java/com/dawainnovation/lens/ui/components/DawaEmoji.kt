@@ -9,14 +9,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,7 +54,7 @@ fun LottieMoji(
     val reducedMotion = rememberReducedMotion()
     var replayNonce by remember { mutableIntStateOf(0) }
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.06f else 1f,
+        targetValue = if (active) 1.08f else 1f,
         animationSpec = DawaMotion.tactileSpring(),
         label = "emojiScale",
     )
@@ -78,12 +76,14 @@ fun LottieMoji(
     Box(
         modifier = modifier
             .size(size)
-            .scale(scale)
-            .alpha(inactiveAlpha)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = inactiveAlpha
+            }
             .clickable(enabled = active) { replayNonce++ },
         contentAlignment = Alignment.Center,
     ) {
-        // Static emoji rendered beneath so zero blank frame occurs while parsing JSON
         if (composition == null || reducedMotion || !active) {
             Text(text = emoji, fontSize = (size.value * 0.72f).sp)
         }
@@ -98,9 +98,6 @@ fun LottieMoji(
     }
 }
 
-/**
- * Maps semantic emojis to artboards inside `res/raw/animated_emoji_pack.riv` matching `RiveMoji.tsx`.
- */
 fun riveArtboardForEmoji(emoji: String): String = when (emoji) {
     "😔", "❌", "📉", "💉", "⚡", "🪫" -> "Crying"
     "😕", "😐", "👤", "👥", "🏥", "💊", "🛡️", "📊", "📄", "📦", "🛰️" -> "Smiling"
@@ -121,8 +118,9 @@ fun RiveMoji(
 ) {
     val reducedMotion = rememberReducedMotion()
     val artboard = remember(emoji) { riveArtboardForEmoji(emoji) }
+    var loadFailed by remember(emoji) { mutableStateOf(false) }
 
-    if (reducedMotion) {
+    if (reducedMotion || loadFailed) {
         Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
             Text(text = emoji, fontSize = (size.value * 0.7f).sp)
         }
@@ -133,24 +131,28 @@ fun RiveMoji(
         modifier = modifier.size(size),
         factory = { ctx ->
             RiveAnimationView(ctx).apply {
-                setRiveResource(
-                    resId = R.raw.animated_emoji_pack,
-                    artboardName = artboard,
-                    autoplay = autoplay,
-                    fit = Fit.CONTAIN,
-                    alignment = RiveAlignment.CENTER,
-                )
+                runCatching {
+                    setRiveResource(
+                        resId = R.raw.animated_emoji_pack,
+                        artboardName = artboard,
+                        autoplay = autoplay,
+                        fit = Fit.CONTAIN,
+                        alignment = RiveAlignment.CENTER,
+                    )
+                }.onFailure { loadFailed = true }
             }
         },
         update = { view ->
             if (view.artboardName != artboard) {
-                view.setRiveResource(
-                    resId = R.raw.animated_emoji_pack,
-                    artboardName = artboard,
-                    autoplay = autoplay,
-                    fit = Fit.CONTAIN,
-                    alignment = RiveAlignment.CENTER,
-                )
+                runCatching {
+                    view.setRiveResource(
+                        resId = R.raw.animated_emoji_pack,
+                        artboardName = artboard,
+                        autoplay = autoplay,
+                        fit = Fit.CONTAIN,
+                        alignment = RiveAlignment.CENTER,
+                    )
+                }.onFailure { loadFailed = true }
             }
         },
     )

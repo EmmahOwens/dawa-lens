@@ -54,6 +54,24 @@ class NativeAlarmManager @Inject constructor(
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) nm.areNotificationsEnabled() else true
     }
 
+    fun canUseFullScreenIntent(): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            nm.canUseFullScreenIntent()
+        } else {
+            true
+        }
+    }
+
+    fun openFullScreenIntentSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+            data = Uri.parse("package:${context.packageName}")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun getReliabilityInfo(): OemReliabilityInfo {
         val brand = Build.BRAND.orEmpty()
         val mfg = Build.MANUFACTURER.orEmpty()
@@ -176,6 +194,91 @@ class NativeAlarmManager @Inject constructor(
             }
             context.startService(refresh)
         }
+
+        if (reminders.any { it.enabled }) {
+            scheduleDailyWellnessTouchpoints()
+        }
+    }
+
+    /**
+     * Schedules the 7 daily evidence-informed wellness & hydration touchpoints + Sunday 20:00
+     * weekly summary (`quotesService.ts` parity) via `setAndAllowWhileIdle` (never `setAlarmClock`
+     * so gentle wellness nudges don't clutter the system alarm-clock status bar icon).
+     */
+    fun scheduleDailyWellnessTouchpoints() {
+        val am = alarmManager ?: return
+        val now = System.currentTimeMillis()
+        val touchpoints = listOf(
+            Triple(8 to 0, "hydration", "💧 Morning Hydration" to "Start your day with a full glass of clean water to assist medication dissolution."),
+            Triple(10 to 0, "wellness_nudge", "🚶 Posture & Movement Break" to "Stand and stretch for 60 seconds — gentle circulation supports steady recovery."),
+            Triple(12 to 0, "wellness_nudge", "🥗 Balanced Midday Fuel" to "Pair midday doses with balanced whole foods to protect your stomach lining."),
+            Triple(14 to 0, "wellness_nudge", "👁️ 20-20-20 Eye Rest" to "Look 20 feet away for 20 seconds to relax ciliary eye muscles."),
+            Triple(16 to 0, "wellness_nudge", "🧘 Mindful Breath Reset" to "Take three slow 4-7-8 breaths to calm cortisol and stabilize blood pressure."),
+            Triple(18 to 0, "hydration", "💧 Evening Hydration" to "Drink a glass of water before evening doses to support kidney clearance."),
+            Triple(21 to 30, "evening_checkin", "🌙 Wind-Down & Check-In" to "Dim bright screens and log today's mood in Wellness Hub before resting."),
+        )
+
+        for (dayOffset in 0..1) {
+            val baseCal = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }
+            val dayKey = baseCal.get(java.util.Calendar.YEAR) * 1000 + baseCal.get(java.util.Calendar.DAY_OF_YEAR)
+            touchpoints.forEachIndexed { idx, (hm, notifType, copy) ->
+                val (hour, minute) = hm
+                val (title, body) = copy
+                val fireCal = (baseCal.clone() as java.util.Calendar).apply {
+                    set(java.util.Calendar.HOUR_OF_DAY, hour)
+                    set(java.util.Calendar.MINUTE, minute)
+                }
+                val triggerAt = fireCal.timeInMillis
+                if (triggerAt <= now + 5_000L) return@forEachIndexed
+
+                val id = 910_000 + (dayOffset * 20) + idx
+                val extra = JSONObject().apply {
+                    put("type", notifType)
+                    put("dayKey", dayKey)
+                }.toString()
+                val intent = Intent(context, AlarmReceiver::class.java).apply {
+                    putExtra("notificationId", id)
+                    putExtra("title", title)
+                    putExtra("body", body)
+                    putExtra("extra", extra)
+                }
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    id,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    } else {
+                        am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                }
+            }
+        }
+    }
+
+    fun fireStreakNotification(streakDays: Int, title: String, body: String) {
+        val am = alarmManager ?: return
+        val id = 920_000 + streakDays
+        val extra = JSONObject().apply {
+            put("type", "streak")
+            put("streak", streakDays)
+        }.toString()
+        scheduleAlarmInternal(
+            am = am,
+            id = id,
+            triggerAtMillis = System.currentTimeMillis() + 800L,
+            title = title,
+            body = body,
+            extra = extra,
+            canExact = false,
+        )
     }
 
     fun scheduleTestAlarm(delaySeconds: Int = 10) {

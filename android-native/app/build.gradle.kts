@@ -1,3 +1,7 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
+import java.security.MessageDigest
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -10,6 +14,13 @@ plugins {
     alias(libs.plugins.firebase.perf)
 }
 
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     namespace = "com.dawainnovation.lens"
     compileSdk = 36
@@ -18,7 +29,9 @@ android {
         applicationId = "com.dawainnovation.lens"
         minSdk = 24
         targetSdk = 36
-        versionCode = 36
+        // Strictly higher than Capacitor's versionCode=35 / versionName="1.9.0"
+        // so Android PackageInstaller upgrades existing Capacitor installs seamlessly in-place.
+        versionCode = 40
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -30,7 +43,19 @@ android {
             "GOOGLE_WEB_CLIENT_ID",
             "\"78961271210-2gpab7dn81etserqhja299sqvqcrbe42.apps.googleusercontent.com\""
         )
-        buildConfigField("String", "GITHUB_RELEASES_URL", "\"https://api.github.com/repos/iammbayo/dawa-lens/releases/latest\"")
+        buildConfigField("String", "GITHUB_RELEASES_URL", "\"https://api.github.com/repos/EmmahOwens/dawa-lens/releases/latest\"")
+    }
+
+    signingConfigs {
+        val ksPath = keystoreProps.getProperty("storeFile") ?: System.getenv("DAWA_KEYSTORE_FILE")
+        if (!ksPath.isNullOrBlank() && rootProject.file(ksPath).exists()) {
+            create("releaseCustom") {
+                storeFile = rootProject.file(ksPath)
+                storePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("DAWA_KEYSTORE_PASSWORD")
+                keyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("DAWA_KEY_ALIAS")
+                keyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("DAWA_KEY_PASSWORD")
+            }
+        }
     }
 
     splits {
@@ -39,6 +64,22 @@ android {
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86_64")
             isUniversalApk = false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    applicationVariants.all {
+        val variantName = versionName
+        outputs.all {
+            val outputImpl = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            val abi = outputImpl?.getFilter(com.android.build.OutputFile.ABI)
+            if (outputImpl != null) {
+                outputImpl.outputFileName = if (abi != null) {
+                    "dawa-lens-$variantName-$abi.apk"
+                } else {
+                    "dawa-lens-$variantName.apk"
+                }
+            }
         }
     }
 
@@ -54,8 +95,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
-            firebaseCrashlytics {
+            // Matches Capacitor's `signingConfigs.debug` (`~/.android/debug.keystore`) by default
+            // unless `keystore.properties` or `DAWA_KEYSTORE_*` env vars are provided.
+            signingConfig = signingConfigs.findByName("releaseCustom") ?: signingConfigs.getByName("debug")
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = true
                 nativeSymbolUploadEnabled = true
                 unstrippedNativeLibsDir = file("src/main/jniLibs")
             }
@@ -156,6 +200,8 @@ dependencies {
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+    implementation("com.google.guava:guava:33.3.1-android")
 
     // MapLibre, Rive, Lottie, Coil
     implementation(libs.maplibre.android)
@@ -169,4 +215,39 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+}
+
+tasks.register("generateReleaseChecksums") {
+    description = "Generates SHA256SUMS.txt and per-APK .sha256 files for GitHub Releases updater verification."
+    doLast {
+        val releaseDir = layout.buildDirectory.dir("outputs/apk/release").get().asFile
+        if (!releaseDir.exists()) return@doLast
+        val apks = releaseDir.listFiles { f -> f.isFile && f.name.endsWith(".apk", ignoreCase = true) }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (apks.isEmpty()) return@doLast
+
+        val lines = mutableListOf<String>()
+        for (apk in apks) {
+            val digest = MessageDigest.getInstance("SHA-256")
+            apk.inputStream().use { input ->
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    digest.update(buf, 0, read)
+                }
+            }
+            val hex = digest.digest().joinToString("") { "%02x".format(it) }
+            lines += "$hex  ${apk.name}"
+            File(releaseDir, "${apk.name}.sha256").writeText("$hex  ${apk.name}\n")
+        }
+        val combined = lines.joinToString("\n") + "\n"
+        File(releaseDir, "SHA256SUMS.txt").writeText(combined)
+        File(releaseDir, "checksums.txt").writeText(combined)
+    }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy("generateReleaseChecksums")
 }

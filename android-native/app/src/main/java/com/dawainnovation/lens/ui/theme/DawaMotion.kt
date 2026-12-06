@@ -2,12 +2,18 @@ package com.dawainnovation.lens.ui.theme
 
 import android.content.Context
 import android.provider.Settings
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -25,7 +31,31 @@ object DawaMotion {
         tween(durationMillis = durationMillis, easing = EditorialOut)
 
     fun <T> tactileSpring(): SpringSpec<T> =
-        spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium)
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
+
+    fun pageEnter(): EnterTransition =
+        slideInHorizontally(
+            initialOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() },
+            animationSpec = tween(240, easing = EditorialQuint),
+        ) + fadeIn(animationSpec = tween(200, easing = EditorialOut))
+
+    fun pageExit(): ExitTransition =
+        slideOutHorizontally(
+            targetOffsetX = { fullWidth -> -(fullWidth * 0.05f).toInt() },
+            animationSpec = tween(210, easing = EditorialQuint),
+        ) + fadeOut(animationSpec = tween(160, easing = EditorialOut))
+
+    fun popEnter(): EnterTransition =
+        slideInHorizontally(
+            initialOffsetX = { fullWidth -> -(fullWidth * 0.06f).toInt() },
+            animationSpec = tween(230, easing = EditorialQuint),
+        ) + fadeIn(animationSpec = tween(190, easing = EditorialOut))
+
+    fun popExit(): ExitTransition =
+        slideOutHorizontally(
+            targetOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() },
+            animationSpec = tween(220, easing = EditorialQuint),
+        ) + fadeOut(animationSpec = tween(170, easing = EditorialOut))
 
     fun isReducedMotion(context: Context): Boolean {
         return try {

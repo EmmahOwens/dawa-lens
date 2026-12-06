@@ -2,9 +2,12 @@ package com.dawainnovation.lens.core.search
 
 import com.dawainnovation.lens.NativeSearchPlugin
 import com.dawainnovation.lens.core.data.model.FuzzySearchHit
+import com.dawainnovation.lens.core.data.model.OutletCompactInput
 import com.dawainnovation.lens.core.data.model.OutletQueryHit
 import com.dawainnovation.lens.core.data.model.ParsedInteraction
-import com.dawainnovation.lens.core.data.model.VitalityDaySummary
+import com.dawainnovation.lens.core.data.model.VitalityDataPoint
+import com.dawainnovation.lens.core.data.model.VitalityRequest
+import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -13,11 +16,16 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure Kotlin async wrapper around the Rust engine (`libdawa_search.so`).
- * All heavy searches, interaction checks, Haversine filtering, and SHA-256 audit hashes execute
- * via JNI on `Dispatchers.Default` without touching the main UI thread.
+ * All heavy searches, interaction checks, Haversine filtering, vitality analytics, and SHA-256
+ * audit hashes execute via JNI on `Dispatchers.Default` with 1:1 Rust struct serialization parity.
  */
 @Singleton
 class NativeSearchEngine @Inject constructor(
@@ -31,20 +39,29 @@ class NativeSearchEngine @Inject constructor(
         withContext(Dispatchers.Default) {
             val clean = query.trim()
             if (clean.isEmpty() || !isAvailable()) return@withContext emptyList()
-            runCatching {
-                val raw = NativeSearchPlugin.nativeFuzzySearch(clean, limit.coerceIn(1, 20))
-                json.decodeFromString<List<FuzzySearchHit>>(raw)
-            }.getOrDefault(emptyList())
+            DawaTelemetry.traceSync("rust_jni_fuzzy_search") { trace ->
+                runCatching {
+                    val raw = NativeSearchPlugin.nativeFuzzySearch(clean, limit.coerceIn(1, 20))
+                    val list = json.decodeFromString<List<FuzzySearchHit>>(raw)
+                    trace?.putMetric("hits", list.size.toLong())
+                    list
+                }.getOrDefault(emptyList())
+            }
         }
 
     suspend fun checkInteractions(drugs: List<String>): List<ParsedInteraction> =
         withContext(Dispatchers.Default) {
             if (drugs.size < 2 || !isAvailable()) return@withContext emptyList()
-            runCatching {
-                val payload = json.encodeToString(drugs)
-                val raw = NativeSearchPlugin.nativeCheckInteractions(payload)
-                json.decodeFromString<List<ParsedInteraction>>(raw)
-            }.getOrDefault(emptyList())
+            DawaTelemetry.traceSync("rust_jni_interactions") { trace ->
+                runCatching {
+                    trace?.putMetric("drug_count", drugs.size.toLong())
+                    val payload = json.encodeToString(drugs)
+                    val raw = NativeSearchPlugin.nativeCheckInteractions(payload)
+                    val list = json.decodeFromString<List<ParsedInteraction>>(raw)
+                    trace?.putMetric("alerts", list.size.toLong())
+                    list
+                }.getOrDefault(emptyList())
+            }
         }
 
     suspend fun evaluateInteraction(medA: String, medB: String): ParsedInteraction? =
@@ -72,7 +89,11 @@ class NativeSearchEngine @Inject constructor(
             }.getOrNull()
             if (res != null && !res.isNaN()) return res
         }
-        return 0.0
+        // Fallback only for JVM unit tests where .so is not loaded
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+        return ((6371.0 * 2.0 * atan2(sqrt(a), sqrt(1.0 - a))) * 100.0).toInt() / 100.0
     }
 
     suspend fun computeAuditHash(prevHash: String, payload: String): String =
@@ -82,46 +103,59 @@ class NativeSearchEngine @Inject constructor(
                 .getOrDefault("")
         }
 
-    suspend fun loadOutlets(datasetId: Int, compactOutletsJson: String): Int =
+    suspend fun loadOutlets(datasetId: Int, outlets: List<OutletCompactInput>): Int =
         withContext(Dispatchers.Default) {
-            if (!isAvailable()) return@withContext -1
-            runCatching { NativeSearchPlugin.nativeLoadOutlets(datasetId, compactOutletsJson) }
-                .getOrDefault(-1)
+            if (!isAvailable() || outlets.isEmpty()) return@withContext -1
+            runCatching {
+                val compactJson = json.encodeToString(outlets)
+                NativeSearchPlugin.nativeLoadOutlets(datasetId, compactJson)
+            }.getOrDefault(-1)
         }
 
+    /**
+     * Queries pre-indexed NDA outlets in Rust (`pharmacy::OutletQuery`: `datasetId`, `userLat`,
+     * `userLng`, `radiusKm`, `district`, `query`, `onlyRetail`, `limit`, `ignoreRadius`).
+     */
     suspend fun queryOutlets(
         datasetId: Int,
-        lat: Double,
-        lon: Double,
-        radiusKm: Double,
-        query: String? = null,
-        district: String? = null,
+        userLat: Double,
+        userLng: Double,
+        radiusKm: Double = 25.0,
+        query: String = "",
+        district: String = "",
         onlyRetail: Boolean = false,
         limit: Int = 50,
+        ignoreRadius: Boolean = false,
     ): List<OutletQueryHit> = withContext(Dispatchers.Default) {
         if (!isAvailable()) return@withContext emptyList()
-        runCatching {
-            val req = buildJsonObject {
-                put("datasetId", datasetId)
-                put("lat", lat)
-                put("lon", lon)
-                put("radiusKm", radiusKm)
-                if (!query.isNullOrBlank()) put("query", query)
-                if (!district.isNullOrBlank()) put("district", district)
-                put("onlyRetail", onlyRetail)
-                put("limit", limit)
-            }.toString()
-            val raw = NativeSearchPlugin.nativeQueryOutlets(req)
-            json.decodeFromString<List<OutletQueryHit>>(raw)
-        }.getOrDefault(emptyList())
+        DawaTelemetry.traceSync("rust_jni_nda_outlets") { trace ->
+            runCatching {
+                val req = buildJsonObject {
+                    put("datasetId", datasetId)
+                    put("userLat", userLat)
+                    put("userLng", userLng)
+                    put("radiusKm", radiusKm)
+                    put("district", district)
+                    put("query", query)
+                    put("onlyRetail", onlyRetail)
+                    put("limit", limit)
+                    put("ignoreRadius", ignoreRadius)
+                }.toString()
+                val raw = NativeSearchPlugin.nativeQueryOutlets(req)
+                val hits = json.decodeFromString<List<OutletQueryHit>>(raw)
+                trace?.putMetric("hits", hits.size.toLong())
+                hits
+            }.getOrDefault(emptyList())
+        }
     }
 
-    suspend fun computeVitalitySummary(requestJson: String): List<VitalityDaySummary> =
+    suspend fun computeVitalitySummary(request: VitalityRequest): List<VitalityDataPoint> =
         withContext(Dispatchers.Default) {
             if (!isAvailable()) return@withContext emptyList()
             runCatching {
-                val raw = NativeSearchPlugin.nativeComputeVitality(requestJson)
-                json.decodeFromString<List<VitalityDaySummary>>(raw)
+                val reqJson = json.encodeToString(request)
+                val raw = NativeSearchPlugin.nativeComputeVitality(reqJson)
+                json.decodeFromString<List<VitalityDataPoint>>(raw)
             }.getOrDefault(emptyList())
         }
 }

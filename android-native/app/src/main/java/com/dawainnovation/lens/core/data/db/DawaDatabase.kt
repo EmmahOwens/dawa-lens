@@ -60,7 +60,8 @@ abstract class DawaDatabase : RoomDatabase() {
         private fun buildEncryptedDatabase(context: Context): DawaDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = getOrCreatePassphrase(context)
-            val factory = SupportOpenHelperFactory(passphrase)
+            // `clearPassphrase = true` zeroes raw key bytes in JVM heap immediately after open
+            val factory = SupportOpenHelperFactory(passphrase, null, true)
             return Room.databaseBuilder(context, DawaDatabase::class.java, DB_NAME)
                 .openHelperFactory(factory)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)

@@ -234,6 +234,72 @@ class NativeAppUpdater @Inject constructor(
         }.getOrNull()
     }
 
+    /**
+     * Resolves SHA-256 checksum for a release APK asset via:
+     * 1. GitHub native `asset.digest` (`sha256:...`)
+     * 2. Sibling checksum asset (`<apk>.sha256`, `SHA256SUMS.txt`, or `checksums.txt`)
+     * 3. Release notes body text
+     */
+    suspend fun resolveAssetSha256(
+        release: GitHubReleaseResponse,
+        apkAsset: com.dawainnovation.lens.core.network.GitHubReleaseAsset,
+    ): String? = withContext(Dispatchers.IO) {
+        val rawDigest = apkAsset.digest?.trim()
+        if (!rawDigest.isNullOrEmpty() && rawDigest.lowercase(Locale.ROOT).startsWith("sha256:")) {
+            val hex = rawDigest.substring(7).trim()
+            if (hex.length == 64) return@withContext hex
+        }
+
+        val checksumAsset = release.assets.firstOrNull { a ->
+            a.name.equals("${apkAsset.name}.sha256", ignoreCase = true) ||
+                a.name.equals("SHA256SUMS.txt", ignoreCase = true) ||
+                a.name.equals("checksums.txt", ignoreCase = true)
+        }
+        if (checksumAsset != null && checksumAsset.browser_download_url.isNotBlank()) {
+            val fromAsset = runCatching {
+                val req = Request.Builder()
+                    .url(checksumAsset.browser_download_url)
+                    .header("User-Agent", "DawaLens-AndroidNative")
+                    .build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val text = resp.body?.string().orEmpty()
+                    val lines = text.lines().filter { it.isNotBlank() }
+                    for (line in lines) {
+                        if (line.contains(apkAsset.name, ignoreCase = true) || lines.size == 1) {
+                            val match = Regex("\\b([a-fA-F0-9]{64})\\b").find(line)
+                            if (match != null) return@use match.groupValues[1]
+                        }
+                    }
+                    null
+                }
+            }.getOrNull()
+            if (!fromAsset.isNullOrBlank()) return@withContext fromAsset
+        }
+
+        if (release.body.isNotBlank()) {
+            val escaped = Regex.escape(apkAsset.name)
+            val bodyMatch = Regex("([a-fA-F0-9]{64})\\s+\\*?$escaped").find(release.body)
+                ?: Regex("$escaped[^a-fA-F0-9\\n]*([a-fA-F0-9]{64})").find(release.body)
+            if (bodyMatch != null) return@withContext bodyMatch.groupValues[1]
+        }
+
+        null
+    }
+
+    fun isNewerVersion(remote: String, local: String = BuildConfig.VERSION_NAME): Boolean {
+        val rParts = remote.replace(Regex("^[^\\d]+"), "").split(".", "-").mapNotNull { it.toIntOrNull() }
+        val lParts = local.replace(Regex("^[^\\d]+"), "").split(".", "-").mapNotNull { it.toIntOrNull() }
+        val maxLen = maxOf(rParts.size, lParts.size)
+        for (i in 0 until maxLen) {
+            val r = rParts.getOrElse(i) { 0 }
+            val l = lParts.getOrElse(i) { 0 }
+            if (r > l) return true
+            if (r < l) return false
+        }
+        return false
+    }
+
     fun downloadApk(downloadUrl: String, expectedSha256: String? = null): Flow<AppUpdateProgress> = flow {
         var currentUrl = downloadUrl.trim()
         val initialUri = URI(currentUrl)

@@ -7,7 +7,9 @@ import androidx.compose.ui.unit.dp
 
 object DawaShapes {
     val pill = CircleShape
+    val md = RoundedCornerShape(16.dp)
     val utilityCard = RoundedCornerShape(18.dp)
+    val xl = RoundedCornerShape(24.dp)
     val editorialCard = RoundedCornerShape(24.dp)
     val heroCard = RoundedCornerShape(28.dp)
     val sheetTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)

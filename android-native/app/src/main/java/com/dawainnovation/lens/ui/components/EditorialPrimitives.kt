@@ -30,10 +30,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -254,7 +255,10 @@ fun EditorialCard(
 
     Surface(
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .then(
                 if (onClick != null) {
                     Modifier.clickable(
@@ -276,12 +280,13 @@ fun EditorialCard(
     }
 }
 
-enum class JewelTone { ADAPTIVE_HERO, TEAL, EMERALD, INDIGO }
+enum class JewelTone { ADAPTIVE_HERO, SAPPHIRE, TEAL, EMERALD, INDIGO }
 
 @Composable
 fun EditorialPanelCard(
     modifier: Modifier = Modifier,
     tone: JewelTone = JewelTone.ADAPTIVE_HERO,
+    brush: Brush? = null,
     cornerRadius: Dp = 28.dp,
     contentPadding: PaddingValues = PaddingValues(24.dp),
     content: @Composable BoxScope.() -> Unit,
@@ -289,26 +294,38 @@ fun EditorialPanelCard(
     val palette = DawaTheme.palette
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
 
-    val (gradient, highlightColor, accentColor, border) = when (tone) {
-        JewelTone.ADAPTIVE_HERO -> PanelStyleSpec(
+    val (gradient, highlightColor, accentColor, border) = when {
+        brush != null -> PanelStyleSpec(
+            gradient = brush,
+            highlightColor = Color(0xFF38BDF8).copy(alpha = 0.28f),
+            accentColor = Color(0xFF818CF8).copy(alpha = 0.20f),
+            border = Color.White.copy(alpha = 0.18f),
+        )
+        tone == JewelTone.SAPPHIRE -> PanelStyleSpec(
+            gradient = DawaJewelBrushes.heroSapphire,
+            highlightColor = Color(0xFF38BDF8).copy(alpha = 0.28f),
+            accentColor = Color(0xFF818CF8).copy(alpha = 0.20f),
+            border = Color.White.copy(alpha = 0.18f),
+        )
+        tone == JewelTone.ADAPTIVE_HERO -> PanelStyleSpec(
             gradient = palette.heroGradient,
             highlightColor = palette.heroRadialHighlight,
             accentColor = palette.heroRadialAccent,
             border = palette.heroAccent.copy(alpha = 0.28f),
         )
-        JewelTone.TEAL -> PanelStyleSpec(
+        tone == JewelTone.TEAL -> PanelStyleSpec(
             gradient = DawaJewelBrushes.tealPanel,
             highlightColor = DawaJewelBrushes.tealAccent.copy(alpha = 0.28f),
             accentColor = Color(0xFF38BDF8).copy(alpha = 0.22f),
             border = DawaJewelBrushes.tealBorder,
         )
-        JewelTone.EMERALD -> PanelStyleSpec(
+        tone == JewelTone.EMERALD -> PanelStyleSpec(
             gradient = DawaJewelBrushes.emeraldPanel,
             highlightColor = DawaJewelBrushes.emeraldAccent.copy(alpha = 0.30f),
             accentColor = Color(0xFF2DD4BF).copy(alpha = 0.20f),
             border = DawaJewelBrushes.emeraldBorder,
         )
-        JewelTone.INDIGO -> PanelStyleSpec(
+        else -> PanelStyleSpec(
             gradient = DawaJewelBrushes.indigoPanel,
             highlightColor = DawaJewelBrushes.indigoAccent.copy(alpha = 0.36f),
             accentColor = Color(0xFF38BDF8).copy(alpha = 0.22f),
@@ -321,29 +338,29 @@ fun EditorialPanelCard(
             .clip(shape)
             .background(gradient)
             .border(1.dp, border, shape)
-    ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
+            .drawWithCache {
+                val c1 = Offset(size.width * 0.14f, 0f)
+                val r1 = size.maxDimension * 0.62f
+                val b1 = Brush.radialGradient(
                     colors = listOf(highlightColor, Color.Transparent),
-                    center = Offset(size.width * 0.14f, 0f),
-                    radius = size.maxDimension * 0.62f,
-                ),
-                radius = size.maxDimension * 0.62f,
-                center = Offset(size.width * 0.14f, 0f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
+                    center = c1,
+                    radius = r1.coerceAtLeast(1f),
+                )
+                val c2 = Offset(size.width * 0.92f, size.height * 0.12f)
+                val r2 = size.maxDimension * 0.55f
+                val b2 = Brush.radialGradient(
                     colors = listOf(accentColor, Color.Transparent),
-                    center = Offset(size.width * 0.92f, size.height * 0.12f),
-                    radius = size.maxDimension * 0.55f,
-                ),
-                radius = size.maxDimension * 0.55f,
-                center = Offset(size.width * 0.92f, size.height * 0.12f),
-            )
-        }
-        Box(modifier = Modifier.padding(contentPadding), content = content)
-    }
+                    center = c2,
+                    radius = r2.coerceAtLeast(1f),
+                )
+                onDrawBehind {
+                    drawCircle(brush = b1, radius = r1, center = c1)
+                    drawCircle(brush = b2, radius = r2, center = c2)
+                }
+            }
+            .padding(contentPadding),
+        content = content,
+    )
 }
 
 private data class PanelStyleSpec(
@@ -373,7 +390,10 @@ fun EditorialPillButton(
 
     Surface(
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -464,4 +484,20 @@ fun EditorialSegmentRail(
             }
         }
     }
+}
+
+@Composable
+fun <T> EditorialSegmentRail(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val idx = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+    EditorialSegmentRail(
+        options = options.map { it.second },
+        selectedIndex = idx,
+        onSelect = { i -> options.getOrNull(i)?.let { onSelect(it.first) } },
+        modifier = modifier,
+    )
 }

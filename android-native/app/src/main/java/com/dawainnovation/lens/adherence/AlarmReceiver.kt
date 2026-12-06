@@ -49,6 +49,14 @@ class AlarmReceiver : BroadcastReceiver() {
                 useAlarmAttributes: Boolean = false,
             ) {
                 val targetId = SoundPrefsReader.getChannelIdForCategory(context, categoryKey)
+                val prefix = "dawa_${categoryKey}_"
+                runCatching {
+                    for (existing in nm.notificationChannels) {
+                        if (existing.id.startsWith(prefix) && existing.id != targetId) {
+                            nm.deleteNotificationChannel(existing.id)
+                        }
+                    }
+                }
                 val resourceName = SoundPrefsReader.getResourceNameForCategory(context, categoryKey)
                 val isSilent = resourceName.isEmpty() || resourceName == "silent"
 
@@ -207,7 +215,14 @@ class AlarmReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
 
         if (!isEventNotification || notifType == "missed_alert" || notifType == "test_alarm") {
-            builder.setFullScreenIntent(contentIntent, true)
+            val canFsi = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                nm.canUseFullScreenIntent()
+            } else {
+                true
+            }
+            if (canFsi) {
+                builder.setFullScreenIntent(contentIntent, true)
+            }
         }
 
         if (!isEventNotification && reminderId.isNotEmpty()) {

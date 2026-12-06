@@ -1,6 +1,7 @@
 import { initializeApp } from "firebase/app";
 import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
 import { getAuth } from "firebase/auth";
+import { getPerformance, type FirebasePerformance } from "firebase/performance";
 import { Capacitor } from "@capacitor/core";
 import {
   initializeFirestore,
@@ -44,6 +45,17 @@ export const auth = getAuth(app);
 // Native apps (sandboxed per-user) and explicitly confirmed trusted devices use persistent cache.
 const isNative = Capacitor.isNativePlatform();
 const isTrustedWebDevice = typeof window !== "undefined" && localStorage.getItem("dawa_trusted_device") === "true";
+
+// Initialize Firebase Performance Monitoring on web (Android uses the native firebase-perf SDK)
+let perfInstance: FirebasePerformance | null = null;
+if (typeof window !== "undefined" && !isNative && import.meta.env.MODE !== "test") {
+  try {
+    perfInstance = getPerformance(app);
+  } catch (err) {
+    console.warn("[Firebase] Performance Monitoring could not be initialized:", err);
+  }
+}
+export const perf = perfInstance;
 
 export const db = initializeFirestore(app, {
   localCache: (isNative || isTrustedWebDevice)

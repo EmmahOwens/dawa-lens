@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
+import com.dawainnovation.lens.core.data.db.CapacitorUpgradeMigrator
 import com.dawainnovation.lens.core.data.db.DoseLogDao
 import com.dawainnovation.lens.core.data.db.DoseLogEntity
 import com.dawainnovation.lens.core.data.db.MedicineDao
@@ -29,12 +30,15 @@ import com.dawainnovation.lens.core.data.model.OfflineOp
 import com.dawainnovation.lens.core.data.model.Patient
 import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.model.ScheduleAuditLog
+import com.dawainnovation.lens.core.data.model.SmartScheduleSuggestion
+import com.dawainnovation.lens.core.data.model.StreakCelebration
 import com.dawainnovation.lens.core.data.model.UserProfile
 import com.dawainnovation.lens.core.data.model.WellnessLog
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.network.DawaApiService
+import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -84,6 +88,7 @@ class DawaRepository @Inject constructor(
     private val auditLogDao: ScheduleAuditLogDao,
     private val offlineOpDao: OfflineOpDao,
     private val userProfileDao: UserProfileDao,
+    private val capacitorMigrator: CapacitorUpgradeMigrator,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -129,6 +134,20 @@ class DawaRepository @Inject constructor(
     private val _userProfile = MutableStateFlow<UserProfile?>(null)
     val userProfile: StateFlow<UserProfile?> = _userProfile.asStateFlow()
 
+    private val _smartScheduleSuggestion = MutableStateFlow<SmartScheduleSuggestion?>(null)
+    val smartScheduleSuggestion: StateFlow<SmartScheduleSuggestion?> = _smartScheduleSuggestion.asStateFlow()
+
+    private val _streakCelebration = MutableStateFlow<StreakCelebration?>(null)
+    val streakCelebration: StateFlow<StreakCelebration?> = _streakCelebration.asStateFlow()
+
+    fun dismissSmartSuggestion() {
+        _smartScheduleSuggestion.value = null
+    }
+
+    fun dismissStreakCelebration() {
+        _streakCelebration.value = null
+    }
+
     // Scoped selectors matching active patient scope (null = Self)
     val scopedMedicines: StateFlow<List<Medicine>> =
         combine(medicines, prefsFlow) { meds, p ->
@@ -153,6 +172,9 @@ class DawaRepository @Inject constructor(
     private val snapshotListeners = mutableListOf<ListenerRegistration>()
 
     init {
+        scope.launch {
+            capacitorMigrator.migrateIfNeeded()
+        }
         observeNetwork()
         auth.addAuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
@@ -161,11 +183,13 @@ class DawaRepository @Inject constructor(
             scope.launch {
                 if (user != null) {
                     prefs.setStorageMode(StorageMode.CLOUD)
+                    DawaTelemetry.updateUserSession(user.uid, "cloud")
                     loadUserProfile(user.uid)
                     registerFcmToken(user.uid)
                     attachFirestoreListeners(user.uid)
                     flushOfflineQueue()
                 } else {
+                    DawaTelemetry.updateUserSession(null, "local")
                     detachFirestoreListeners()
                     _userProfile.value = null
                 }
@@ -174,6 +198,15 @@ class DawaRepository @Inject constructor(
         scope.launch {
             if (_isOnline.value) {
                 runCatching { apiService.warmHealth() }
+            }
+        }
+        scope.launch {
+            combine(reminders, doseLogs) { rems, logs -> rems to logs }.collect { (rems, logs) ->
+                if (rems.isEmpty() || logs.isEmpty()) return@collect
+                val invalidIds = ScheduleLogic.findInvalidMissedLogIds(logs, rems)
+                for (id in invalidIds) {
+                    runCatching { deleteDoseLog(id) }
+                }
             }
         }
     }
@@ -580,6 +613,9 @@ class DawaRepository @Inject constructor(
 
         if (reminder != null && reminder.repeatSchedule == "once" && action in listOf("taken", "skipped", "missed")) {
             deleteReminder(reminder.id)
+        } else if (action == "taken" && reminder != null) {
+            evaluateSmartScheduleSuggestion(reminder)
+            evaluateStreakMilestone(effPatientId)
         }
 
         if (uid != "local" && prefsFlow.value.storageMode == StorageMode.CLOUD) {
@@ -841,6 +877,219 @@ class DawaRepository @Inject constructor(
         is JsonObject -> jsonObjectToMap(el)
     }
 
+    private fun evaluateSmartScheduleSuggestion(reminder: Reminder) {
+        val recentTaken = doseLogs.value
+            .filter { it.reminderId == reminder.id && it.action == "taken" }
+            .sortedByDescending { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
+            .take(3)
+        if (recentTaken.size < 3) return
+        val offsets = recentTaken.mapNotNull { l ->
+            val act = ScheduleLogic.parseIsoToDate(l.actionTime)?.time ?: return@mapNotNull null
+            val sch = ScheduleLogic.parseIsoToDate(l.scheduledTime)?.time ?: return@mapNotNull null
+            ((act - sch) / 60_000L).toInt()
+        }
+        if (offsets.size < 3) return
+        val allLate = offsets.all { it > 5 }
+        val allEarly = offsets.all { it < -5 }
+        if (!allLate && !allEarly) return
+        val avg = offsets.sum() / offsets.size
+        val shifted = ScheduleLogic.parseReminderTimes(reminder.time).map { t ->
+            val (h, m) = t.split(":").map { it.toInt() }
+            val total = (((h * 60 + m + avg) % (24 * 60)) + 24 * 60) % (24 * 60)
+            String.format(java.util.Locale.US, "%02d:%02d", total / 60, total % 60)
+        }.joinToString(", ")
+        _smartScheduleSuggestion.value = SmartScheduleSuggestion(
+            reminderId = reminder.id,
+            medicineName = reminder.medicineName,
+            patientName = reminder.patientName,
+            avgOffsetMinutes = avg,
+            suggestedTimeStr = shifted,
+        )
+    }
+
+    private fun evaluateStreakMilestone(patientId: String?) {
+        val activeRems = reminders.value.filter { it.enabled && (it.patientId ?: "") == (patientId ?: "") }
+        if (activeRems.isEmpty()) return
+
+        val dayFmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val scopedLogs = doseLogs.value.filter { (it.patientId ?: "") == (patientId ?: "") && it.action == "taken" }
+
+        var streak = 0
+        for (offset in 0 until 365) {
+            val c = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -offset) }
+            val dayKey = dayFmt.format(c.time)
+            val allTakenOnDay = activeRems.all { rem ->
+                scopedLogs.any { log -> log.reminderId == rem.id && log.actionTime.startsWith(dayKey) }
+            }
+            if (allTakenOnDay) {
+                streak++
+            } else if (offset > 0) {
+                break
+            } else {
+                return
+            }
+        }
+
+        val milestones = setOf(3, 7, 14, 30, 60, 90, 180, 365)
+        if (streak !in milestones) return
+
+        val todayStr = dayFmt.format(Date())
+        val dedupePrefs = context.getSharedPreferences("dawa_streak_dedupe", Context.MODE_PRIVATE)
+        val dedupeKey = "streak_${patientId ?: "self"}_${streak}_$todayStr"
+        if (dedupePrefs.getBoolean(dedupeKey, false)) return
+        dedupePrefs.edit().putBoolean(dedupeKey, true).apply()
+
+        val subtitle = when (streak) {
+            3 -> "You have taken every scheduled dose for 3 days in a row. Keep the momentum going!"
+            7 -> "One full week of 100% medication adherence. Extraordinary consistency!"
+            14 -> "Two full weeks of consistent adherence — your routine is rock solid!"
+            30 -> "30 days of complete adherence! You are a health champion!"
+            else -> "$streak consecutive days of 100% medication adherence!"
+        }
+        val title = "$streak-Day Medication Streak!"
+        _streakCelebration.value = StreakCelebration(
+            title = title,
+            subtitle = subtitle,
+            emoji = if (streak >= 14) "💎" else "🏆",
+            streakDays = streak,
+        )
+        alarmManager.fireStreakNotification(streak, "🔥 $title", subtitle)
+    }
+
+    /**
+     * Merges Local-Only SQLCipher rows into the authenticated user's Firestore collections
+     * (matching `AppContext.tsx` `syncLocalToCloud`), preserving patient ID remapping and
+     * marking duplicate medication conflicts (`isConflict = true`).
+     */
+    suspend fun syncLocalToCloud(): Int {
+        val uid = _currentUserId.value ?: return 0
+        var syncedCount = 0
+        val localPats = patients.value.filter { it.managedBy == "local" }
+        val patientIdMap = mutableMapOf<String, String>()
+
+        for (pat in localPats) {
+            val newId = "pat-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
+            val migrated = pat.copy(id = newId, managedBy = uid)
+            patientDao.deleteById(pat.id)
+            patientDao.upsert(PatientEntity.fromModel(migrated, json))
+            patientIdMap[pat.id] = newId
+            val map = buildMap<String, Any?> {
+                put("id", newId)
+                put("name", migrated.name)
+                put("age", migrated.age)
+                put("dateOfBirth", migrated.dateOfBirth)
+                put("gender", migrated.gender)
+                put("weight", migrated.weight)
+                put("relation", migrated.relation)
+                put("type", migrated.type)
+                put("conditions", migrated.conditions)
+                put("allergies", migrated.allergies)
+                put("bloodType", migrated.bloodType)
+                put("color", migrated.color)
+                put("notes", migrated.notes)
+                put("managedBy", uid)
+                put("createdAt", migrated.createdAt.ifBlank { ScheduleLogic.nowIso() })
+            }.filterValues { it != null }
+            syncWriteOrQueue("add-patient", "patients", newId, map, uid)
+            syncedCount++
+        }
+
+        val cloudNames = medicines.value.filter { it.userId == uid }.map { it.name.lowercase() }.toMutableSet()
+        for (med in medicines.value.filter { it.userId == "local" }) {
+            if (cloudNames.contains(med.name.lowercase())) {
+                medicineDao.upsert(MedicineEntity.fromModel(med.copy(isConflict = true, userId = uid)))
+                continue
+            }
+            cloudNames += med.name.lowercase()
+            val mappedPat = med.patientId?.let { patientIdMap[it] ?: it }
+            val migrated = med.copy(userId = uid, patientId = mappedPat)
+            medicineDao.upsert(MedicineEntity.fromModel(migrated))
+            val map = buildMap<String, Any?> {
+                put("id", migrated.id)
+                put("name", migrated.name)
+                put("genericName", migrated.genericName)
+                put("dosage", migrated.dosage)
+                put("totalQuantity", migrated.totalQuantity)
+                put("currentQuantity", migrated.currentQuantity)
+                put("dosagePerDose", migrated.dosagePerDose)
+                put("unit", migrated.unit)
+                put("notes", migrated.notes)
+                put("patientId", mappedPat)
+                put("userId", uid)
+                put("addedAt", migrated.addedAt.ifBlank { ScheduleLogic.nowIso() })
+            }.filterValues { it != null }
+            syncWriteOrQueue("add-medicine", "medicines", migrated.id, map, uid)
+            syncedCount++
+        }
+
+        for (rem in reminders.value.filter { it.userId == "local" }) {
+            val mappedPat = rem.patientId?.let { patientIdMap[it] ?: it }
+            val migrated = rem.copy(userId = uid, patientId = mappedPat)
+            reminderDao.upsert(ReminderEntity.fromModel(migrated, json))
+            val map = buildMap<String, Any?> {
+                put("id", migrated.id)
+                put("medicineId", migrated.medicineId)
+                put("medicineName", migrated.medicineName)
+                put("dose", migrated.dose)
+                put("time", migrated.time)
+                put("repeatSchedule", migrated.repeatSchedule)
+                put("repeatDays", migrated.repeatDays)
+                put("enabled", migrated.enabled)
+                put("patientId", mappedPat)
+                put("patientName", migrated.patientName)
+                put("userId", uid)
+                put("createdAt", migrated.createdAt.ifBlank { ScheduleLogic.nowIso() })
+            }.filterValues { it != null }
+            syncWriteOrQueue("add-reminder", "reminders", migrated.id, map, uid)
+            syncedCount++
+        }
+
+        for (log in doseLogs.value.filter { it.userId == "local" }) {
+            val mappedPat = log.patientId?.let { patientIdMap[it] ?: it }
+            val migrated = log.copy(userId = uid, patientId = mappedPat)
+            doseLogDao.upsert(DoseLogEntity.fromModel(migrated))
+            val map = buildMap<String, Any?> {
+                put("id", migrated.id)
+                put("reminderId", migrated.reminderId)
+                put("medicineName", migrated.medicineName)
+                put("dose", migrated.dose)
+                put("scheduledTime", migrated.scheduledTime)
+                put("actionTime", migrated.actionTime)
+                put("action", migrated.action)
+                put("patientId", mappedPat)
+                put("userId", uid)
+            }.filterValues { it != null }
+            syncWriteOrQueue("add-dose-log", "doseLogs", migrated.id, map, uid)
+            syncedCount++
+        }
+
+        for (well in wellnessLogs.value.filter { it.userId == "local" }) {
+            val mappedPat = well.patientId?.let { patientIdMap[it] ?: it }
+            val migrated = well.copy(userId = uid, patientId = mappedPat)
+            wellnessLogDao.upsert(WellnessLogEntity.fromModel(migrated, json))
+            val map = buildMap<String, Any?> {
+                put("id", migrated.id)
+                put("type", migrated.type)
+                put("timestamp", migrated.timestamp)
+                put("mood", migrated.mood)
+                put("energy", migrated.energy)
+                put("symptoms", migrated.symptoms)
+                put("notes", migrated.notes)
+                put("patientId", mappedPat)
+                put("userId", uid)
+            }.filterValues { it != null }
+            syncWriteOrQueue("add-wellness-log", "wellnessLogs", migrated.id, map, uid)
+            syncedCount++
+        }
+
+        if (syncedCount > 0) {
+            prefs.setStorageMode(StorageMode.CLOUD)
+            prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+        }
+        return syncedCount
+    }
+
     suspend fun clearAllData() {
         reminders.value.forEach { alarmManager.cancelReminderAlarm(it.id) }
         NativeRecurrenceStore.clearAll(context)
@@ -865,93 +1114,107 @@ class DawaRepository @Inject constructor(
 
     // --- Firestore Document Mappers ---
 
-    private fun DocumentSnapshot.toMedicine(uid: String) = Medicine(
-        id = id,
-        name = getString("name") ?: return null,
-        genericName = getString("genericName"),
-        dosage = getString("dosage") ?: "",
-        form = getString("form"),
-        totalQuantity = getDouble("totalQuantity"),
-        currentQuantity = getDouble("currentQuantity"),
-        dosagePerDose = getDouble("dosagePerDose") ?: 1.0,
-        frequencyPerDay = getDouble("frequencyPerDay"),
-        unit = getString("unit") ?: "tablets",
-        imageUrl = getString("imageUrl"),
-        notes = getString("notes"),
-        rxcui = getString("rxcui"),
-        addedAt = getString("addedAt") ?: "",
-        updatedAt = getString("updatedAt"),
-        isConflict = getBoolean("isConflict"),
-        color = getString("color"),
-        icon = getString("icon"),
-        patientId = getString("patientId"),
-        userId = uid,
-    )
+    private fun DocumentSnapshot.toMedicine(uid: String): Medicine? {
+        val medName = getString("name") ?: return null
+        return Medicine(
+            id = id,
+            name = medName,
+            genericName = getString("genericName"),
+            dosage = getString("dosage") ?: "",
+            form = getString("form"),
+            totalQuantity = getDouble("totalQuantity"),
+            currentQuantity = getDouble("currentQuantity"),
+            dosagePerDose = getDouble("dosagePerDose") ?: 1.0,
+            frequencyPerDay = getDouble("frequencyPerDay"),
+            unit = getString("unit") ?: "tablets",
+            imageUrl = getString("imageUrl"),
+            notes = getString("notes"),
+            rxcui = getString("rxcui"),
+            addedAt = getString("addedAt") ?: "",
+            updatedAt = getString("updatedAt"),
+            isConflict = getBoolean("isConflict"),
+            color = getString("color"),
+            icon = getString("icon"),
+            patientId = getString("patientId"),
+            userId = uid,
+        )
+    }
 
-    private fun DocumentSnapshot.toReminder(uid: String) = Reminder(
-        id = id,
-        medicineId = getString("medicineId"),
-        medicineName = getString("medicineName") ?: return null,
-        dose = getString("dose") ?: "",
-        time = getString("time") ?: "08:00",
-        repeatSchedule = getString("repeatSchedule") ?: "daily",
-        repeatDays = (get("repeatDays") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() },
-        notes = getString("notes"),
-        enabled = getBoolean("enabled") ?: true,
-        createdAt = getString("createdAt") ?: "",
-        updatedAt = getString("updatedAt"),
-        color = getString("color"),
-        icon = getString("icon"),
-        patientId = getString("patientId"),
-        patientName = getString("patientName"),
-        userId = uid,
-    )
+    private fun DocumentSnapshot.toReminder(uid: String): Reminder? {
+        val medName = getString("medicineName") ?: return null
+        return Reminder(
+            id = id,
+            medicineId = getString("medicineId"),
+            medicineName = medName,
+            dose = getString("dose") ?: "",
+            time = getString("time") ?: "08:00",
+            repeatSchedule = getString("repeatSchedule") ?: "daily",
+            repeatDays = (get("repeatDays") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() },
+            notes = getString("notes"),
+            enabled = getBoolean("enabled") ?: true,
+            createdAt = getString("createdAt") ?: "",
+            updatedAt = getString("updatedAt"),
+            color = getString("color"),
+            icon = getString("icon"),
+            patientId = getString("patientId"),
+            patientName = getString("patientName"),
+            userId = uid,
+        )
+    }
 
-    private fun DocumentSnapshot.toDoseLog(uid: String) = DoseLog(
-        id = id,
-        reminderId = getString("reminderId") ?: "",
-        medicineId = getString("medicineId"),
-        medicineName = getString("medicineName") ?: return null,
-        dose = getString("dose") ?: "",
-        scheduledTime = getString("scheduledTime") ?: "",
-        actionTime = getString("actionTime") ?: "",
-        action = getString("action") ?: "taken",
-        isSnoozed = getBoolean("isSnoozed"),
-        snoozeUntil = getString("snoozeUntil"),
-        patientId = getString("patientId"),
-        userId = uid,
-        idempotencyKey = getString("idempotencyKey"),
-    )
+    private fun DocumentSnapshot.toDoseLog(uid: String): DoseLog? {
+        val medName = getString("medicineName") ?: return null
+        return DoseLog(
+            id = id,
+            reminderId = getString("reminderId") ?: "",
+            medicineId = getString("medicineId"),
+            medicineName = medName,
+            dose = getString("dose") ?: "",
+            scheduledTime = getString("scheduledTime") ?: "",
+            actionTime = getString("actionTime") ?: "",
+            action = getString("action") ?: "taken",
+            isSnoozed = getBoolean("isSnoozed"),
+            snoozeUntil = getString("snoozeUntil"),
+            patientId = getString("patientId"),
+            userId = uid,
+            idempotencyKey = getString("idempotencyKey"),
+        )
+    }
 
-    private fun DocumentSnapshot.toPatient(uid: String) = Patient(
-        id = id,
-        name = getString("name") ?: return null,
-        age = (get("age") as? Number)?.toInt(),
-        dateOfBirth = getString("dateOfBirth"),
-        gender = getString("gender"),
-        weight = (get("weight") as? Number)?.toDouble(),
-        relation = getString("relation"),
-        type = getString("type") ?: "family",
-        conditions = (get("conditions") as? List<*>)?.mapNotNull { it as? String },
-        allergies = (get("allergies") as? List<*>)?.mapNotNull { it as? String },
-        bloodType = getString("bloodType"),
-        color = getString("color") ?: "blue",
-        notes = getString("notes"),
-        managedBy = uid,
-        createdAt = getString("createdAt") ?: "",
-        updatedAt = getString("updatedAt"),
-    )
+    private fun DocumentSnapshot.toPatient(uid: String): Patient? {
+        val patName = getString("name") ?: return null
+        return Patient(
+            id = id,
+            name = patName,
+            age = (get("age") as? Number)?.toInt(),
+            dateOfBirth = getString("dateOfBirth"),
+            gender = getString("gender"),
+            weight = (get("weight") as? Number)?.toDouble(),
+            relation = getString("relation"),
+            type = getString("type") ?: "family",
+            conditions = (get("conditions") as? List<*>)?.mapNotNull { it as? String },
+            allergies = (get("allergies") as? List<*>)?.mapNotNull { it as? String },
+            bloodType = getString("bloodType"),
+            color = getString("color") ?: "blue",
+            notes = getString("notes"),
+            managedBy = uid,
+            createdAt = getString("createdAt") ?: "",
+            updatedAt = getString("updatedAt"),
+        )
+    }
 
-    private fun DocumentSnapshot.toWellnessLog(uid: String) = WellnessLog(
-        id = id,
-        type = getString("type") ?: "symptom",
-        timestamp = getString("timestamp") ?: "",
-        date = getString("date"),
-        mood = (get("mood") as? Number)?.toInt(),
-        energy = (get("energy") as? Number)?.toInt(),
-        symptoms = (get("symptoms") as? List<*>)?.mapNotNull { it as? String },
-        notes = getString("notes"),
-        userId = uid,
-        patientId = getString("patientId"),
-    )
+    private fun DocumentSnapshot.toWellnessLog(uid: String): WellnessLog? {
+        return WellnessLog(
+            id = id,
+            type = getString("type") ?: "symptom",
+            timestamp = getString("timestamp") ?: "",
+            date = getString("date"),
+            mood = (get("mood") as? Number)?.toInt(),
+            energy = (get("energy") as? Number)?.toInt(),
+            symptoms = (get("symptoms") as? List<*>)?.mapNotNull { it as? String },
+            notes = getString("notes"),
+            userId = uid,
+            patientId = getString("patientId"),
+        )
+    }
 }

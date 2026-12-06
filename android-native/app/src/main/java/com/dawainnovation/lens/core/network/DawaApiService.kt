@@ -11,8 +11,10 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Interceptor
@@ -125,6 +127,7 @@ data class GitHubReleaseAsset(
     val name: String = "",
     val browser_download_url: String = "",
     val size: Long = 0L,
+    val digest: String? = null,
 )
 
 @Serializable
@@ -185,7 +188,7 @@ interface DawaApiService {
 }
 
 sealed interface SseChatEvent {
-    data class Token(val delta: String) : SseChatEvent
+    data class PartialText(val visibleText: String) : SseChatEvent
     data class Complete(
         val text: String,
         val source: String?,
@@ -200,6 +203,88 @@ class SseChatClient @Inject constructor(
     private val okHttpClient: OkHttpClient,
     private val json: Json,
 ) {
+    private val metaDelimRegex = Regex(
+        "(?:###\\s*METADATA\\s*###|---\\s*METADATA\\s*---|###METADATA###|---METADATA---)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun extractVisibleStreamingText(allText: String): String {
+        val delimMatch = metaDelimRegex.find(allText)
+        var visible = if (delimMatch != null) {
+            allText.substring(0, delimMatch.range.first)
+        } else {
+            allText.replace(Regex("(?:###|---|###\\s*META?D?A?T?A?)\\s*$", RegexOption.IGNORE_CASE), "")
+        }
+        val trailingJson = Regex(
+            "\\n\\s*\\{\\s*\"(?:text|message|response|suggestions|source|action)\"",
+            RegexOption.IGNORE_CASE,
+        ).find(visible)
+        if (trailingJson != null) {
+            visible = visible.substring(0, trailingJson.range.first)
+        }
+        return visible
+            .replace(Regex("\\[(?:Previous\\s+)?suggestions(?:\\s+offered)?:\\s*.*?\\]", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+            .replace(Regex("(?:\\r?\\n\\s*[-*_]{3,}\\s*)+$"), "")
+    }
+
+    private fun splitFinalStream(allText: String): SseChatEvent.Complete {
+        val delimMatch = metaDelimRegex.find(allText)
+        var displayText: String
+        var rawMeta = ""
+
+        if (delimMatch != null) {
+            displayText = extractVisibleStreamingText(allText).trim()
+            rawMeta = allText.substring(delimMatch.range.last + 1).trim()
+        } else {
+            val trailingObj = Regex("(\\{[\\s\\S]*\\})\\s*$").find(allText)
+            if (trailingObj != null) {
+                val candidateRaw = trailingObj.groupValues[1]
+                val parsed = runCatching { json.parseToJsonElement(candidateRaw).jsonObject }.getOrNull()
+                if (parsed != null && (parsed.containsKey("suggestions") || parsed.containsKey("action") || parsed.containsKey("source") || parsed.containsKey("text"))) {
+                    rawMeta = candidateRaw
+                    displayText = extractVisibleStreamingText(allText.substring(0, trailingObj.range.first)).trim()
+                    if (displayText.isBlank()) {
+                        displayText = parsed["text"]?.jsonPrimitive?.content.orEmpty()
+                    }
+                } else {
+                    displayText = extractVisibleStreamingText(allText).trim()
+                }
+            } else {
+                displayText = extractVisibleStreamingText(allText).trim()
+            }
+        }
+
+        var source: String? = "Gemini"
+        var suggestions: List<String> = emptyList()
+        var action: AIAction? = null
+
+        if (rawMeta.isNotBlank()) {
+            val cleanJson = rawMeta
+                .replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("\\s*```$"), "")
+                .trim()
+            runCatching {
+                val obj = json.parseToJsonElement(cleanJson).jsonObject
+                source = obj["source"]?.jsonPrimitive?.content ?: source
+                suggestions = (obj["suggestions"] as? JsonArray)
+                    ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
+                    ?: emptyList()
+                action = obj["action"]?.let { actEl ->
+                    if (actEl is JsonObject) {
+                        runCatching { json.decodeFromJsonElement(AIAction.serializer(), actEl) }.getOrNull()
+                    } else null
+                }
+            }
+        }
+
+        return SseChatEvent.Complete(
+            text = displayText,
+            source = source,
+            suggestions = suggestions,
+            action = action,
+        )
+    }
+
     fun streamChat(payload: JsonObject): Flow<SseChatEvent> = callbackFlow {
         val mediaType = "application/json; charset=utf-8".toMediaType()
         val url = "${BuildConfig.API_BASE_URL.trimEnd('/')}/ai/chat/stream"
@@ -211,45 +296,70 @@ class SseChatClient @Inject constructor(
 
         val factory = EventSources.createFactory(okHttpClient)
         val buffer = StringBuilder()
+        var completed = false
 
         val source = factory.newEventSource(
             request,
             object : EventSourceListener() {
                 override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                    if (data == "[DONE]") {
-                        trySend(SseChatEvent.Complete(buffer.toString(), "Gemini", emptyList(), null))
+                    val trimmed = data.trim()
+                    if (trimmed == "[DONE]") {
+                        if (!completed) {
+                            completed = true
+                            trySend(splitFinalStream(buffer.toString()))
+                        }
                         close()
                         return
                     }
                     runCatching {
-                        val el: JsonElement = json.parseToJsonElement(data)
-                        val obj = el.jsonObject
-                        val delta = obj["delta"]?.jsonPrimitive?.content
+                        val obj = json.parseToJsonElement(trimmed).jsonObject
+                        val openAiDelta = (obj["choices"] as? JsonArray)
+                            ?.firstOrNull()
+                            ?.jsonObject
+                            ?.get("delta")
+                            ?.jsonObject
+                            ?.get("content")
+                            ?.jsonPrimitive
+                            ?.content
+                        val directDelta = obj["delta"]?.jsonPrimitive?.content
                             ?: obj["token"]?.jsonPrimitive?.content
-                        if (!delta.isNullOrEmpty()) {
-                            buffer.append(delta)
-                            trySend(SseChatEvent.Token(delta))
-                        }
-                        if (obj["done"]?.jsonPrimitive?.content == "true" || obj.containsKey("text")) {
-                            val fullText = obj["text"]?.jsonPrimitive?.content ?: buffer.toString()
+
+                        val chunk = openAiDelta ?: directDelta
+                        if (!chunk.isNullOrEmpty()) {
+                            buffer.append(chunk)
+                            trySend(SseChatEvent.PartialText(extractVisibleStreamingText(buffer.toString())))
+                        } else if (obj.containsKey("text")) {
+                            val full = obj["text"]?.jsonPrimitive?.content.orEmpty()
+                            buffer.clear()
+                            buffer.append(full)
+                            completed = true
                             val src = obj["source"]?.jsonPrimitive?.content
-                            val action = obj["action"]?.let {
+                            val suggs = (obj["suggestions"] as? JsonArray)
+                                ?.mapNotNull { runCatching { it.jsonPrimitive.content }.getOrNull() }
+                                ?: emptyList()
+                            val act = obj["action"]?.let {
                                 runCatching { json.decodeFromJsonElement(AIAction.serializer(), it) }.getOrNull()
                             }
-                            trySend(SseChatEvent.Complete(fullText, src, emptyList(), action))
+                            trySend(SseChatEvent.Complete(full, src, suggs, act))
                         }
-                    }.onFailure {
-                        buffer.append(data)
-                        trySend(SseChatEvent.Token(data))
                     }
                 }
 
                 override fun onClosed(eventSource: EventSource) {
+                    if (!completed && buffer.isNotEmpty()) {
+                        completed = true
+                        trySend(splitFinalStream(buffer.toString()))
+                    }
                     close()
                 }
 
                 override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                    trySend(SseChatEvent.Error(t?.message ?: "Stream error (${response?.code ?: 0})"))
+                    if (!completed && buffer.isNotEmpty()) {
+                        completed = true
+                        trySend(splitFinalStream(buffer.toString()))
+                    } else {
+                        trySend(SseChatEvent.Error(t?.message ?: "Stream error (${response?.code ?: 0})"))
+                    }
                     close()
                 }
             },

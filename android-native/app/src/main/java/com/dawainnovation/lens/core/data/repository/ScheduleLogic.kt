@@ -193,7 +193,6 @@ object ScheduleLogic {
 
         val cal = Calendar.getInstance()
         var streak = 0
-        // Count backward starting today (or yesterday if no dose yet today)
         if (!takenDays.contains(dayFmt.format(cal.time))) {
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }
@@ -202,5 +201,55 @@ object ScheduleLogic {
             cal.add(Calendar.DAY_OF_YEAR, -1)
         }
         return streak
+    }
+
+    /**
+     * Auto-healing: identifies phantom "missed" dose logs created on off-days
+     * for weekly/custom/once reminders (matching `filterInvalidMissedLogs` in `AppContext.tsx`).
+     */
+    fun findInvalidMissedLogIds(logs: List<DoseLog>, allReminders: List<Reminder>): List<String> {
+        val invalid = mutableListOf<String>()
+        val remMap = allReminders.associateBy { it.id }
+        for (log in logs) {
+            if (log.action != "missed") continue
+            val rem = remMap[log.reminderId] ?: continue
+            val logDate = parseIsoToDate(log.scheduledTime.ifBlank { log.actionTime }) ?: continue
+            val logCal = Calendar.getInstance().apply { time = logDate }
+            val scheduledDay = logCal.get(Calendar.DAY_OF_WEEK) - 1 // 0=Sun..6=Sat
+
+            if (rem.repeatSchedule == "custom" && !rem.repeatDays.isNullOrEmpty()) {
+                if (!rem.repeatDays.contains(scheduledDay)) {
+                    invalid += log.id
+                    continue
+                }
+            }
+            if (rem.repeatSchedule == "weekly") {
+                if (!rem.repeatDays.isNullOrEmpty()) {
+                    if (!rem.repeatDays.contains(scheduledDay)) {
+                        invalid += log.id
+                        continue
+                    }
+                } else {
+                    val createdDate = parseIsoToDate(rem.createdAt)
+                    if (createdDate != null) {
+                        val cCal = Calendar.getInstance().apply { time = createdDate }
+                        if (scheduledDay != cCal.get(Calendar.DAY_OF_WEEK) - 1) {
+                            invalid += log.id
+                            continue
+                        }
+                    }
+                }
+            }
+            if (rem.repeatSchedule == "once") {
+                val createdDate = parseIsoToDate(rem.createdAt)
+                if (createdDate != null) {
+                    val cCal = Calendar.getInstance().apply { time = createdDate }
+                    val sameDay = logCal.get(Calendar.YEAR) == cCal.get(Calendar.YEAR) &&
+                        logCal.get(Calendar.DAY_OF_YEAR) == cCal.get(Calendar.DAY_OF_YEAR)
+                    if (!sameDay) invalid += log.id
+                }
+            }
+        }
+        return invalid
     }
 }

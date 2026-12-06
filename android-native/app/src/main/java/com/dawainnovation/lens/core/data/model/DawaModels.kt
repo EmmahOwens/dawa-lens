@@ -157,6 +157,7 @@ data class NdaPharmacy(
     val verifiedByNda: Boolean? = null,
 )
 
+/** Matches Rust `search::DrugEntry` (`name`, `score`, `rxcui`) 1:1. */
 @Serializable
 data class FuzzySearchHit(
     val name: String,
@@ -164,30 +165,91 @@ data class FuzzySearchHit(
     val rxcui: String? = null,
 )
 
+/** Matches Rust `interaction::ClinicalDetails` (`camelCase`) 1:1. */
 @Serializable
-data class ParsedInteraction(
-    val drugA: String = "",
-    val drugB: String = "",
-    val severity: String = "moderate", // "high" | "moderate" | "low"
-    val description: String = "",
-    val recommendation: String? = null,
-    val source: String? = null,
+data class ClinicalDetails(
+    val title: String = "",
+    val mechanism: String = "",
+    val actionAdvice: String = "",
+    val spacingHours: Int? = null,
+    val organRisk: String = "",
 )
 
+/** Matches Rust `interaction::ParsedInteraction` (`drug1`, `drug2`, `severity`, `description`, `clinicalDetails`) 1:1. */
+@Serializable
+data class ParsedInteraction(
+    val drug1: String = "",
+    val drug2: String = "",
+    val severity: String = "moderate", // "high" | "warning" | "moderate" | "minor"
+    val description: String = "",
+    val clinicalDetails: ClinicalDetails = ClinicalDetails(),
+)
+
+/** Matches Rust `pharmacy::OutletInput` 1:1. */
+@Serializable
+data class OutletCompactInput(
+    val i: Int,
+    val la: Double,
+    val lo: Double,
+    val r: Boolean,
+    val d: String,
+    val s: String,
+)
+
+/** Matches Rust `pharmacy::OutletHit` 1:1. */
 @Serializable
 data class OutletQueryHit(
     val i: Int,
     val d: Double,
 )
 
+/** Matches Rust `scheduler::VitalityDoseEntry` (`camelCase`) 1:1. */
 @Serializable
-data class VitalityDaySummary(
-    val date: String,
-    val takenCount: Int = 0,
-    val totalScheduled: Int = 0,
-    val adherencePercent: Double = 0.0,
-    val avgMood: Double? = null,
-    val avgEnergy: Double? = null,
+data class VitalityDoseEntry(
+    val dayKey: Int,
+    val taken: Boolean,
+)
+
+/** Matches Rust `scheduler::VitalityWellnessEntry` (`camelCase`) 1:1. */
+@Serializable
+data class VitalityWellnessEntry(
+    val dayKey: Int,
+    val ts: Double,
+    val mood: Double? = null,
+    val energy: Double? = null,
+)
+
+/** Matches Rust `scheduler::VitalityRequest` (`camelCase`) 1:1. */
+@Serializable
+data class VitalityRequest(
+    val dayKeys: List<Int>,
+    val dayNames: List<String>,
+    val doseLogs: List<VitalityDoseEntry>,
+    val wellnessLogs: List<VitalityWellnessEntry>,
+)
+
+/** Matches Rust `scheduler::VitalityDataPoint` 1:1 (`energy` and `mood` are 20..100). */
+@Serializable
+data class VitalityDataPoint(
+    val name: String,
+    val adherence: Double = 100.0,
+    val energy: Int? = null,
+    val mood: Int? = null,
+)
+
+data class SmartScheduleSuggestion(
+    val reminderId: String,
+    val medicineName: String,
+    val patientName: String?,
+    val avgOffsetMinutes: Int,
+    val suggestedTimeStr: String,
+)
+
+data class StreakCelebration(
+    val title: String,
+    val subtitle: String,
+    val emoji: String = "🏆",
+    val streakDays: Int = 0,
 )
 
 @Serializable

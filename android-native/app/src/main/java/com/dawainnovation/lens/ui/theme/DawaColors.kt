@@ -54,6 +54,10 @@ data class DawaPalette(
 }
 
 object DawaJewelBrushes {
+    val heroSapphire = Brush.linearGradient(
+        colors = listOf(Color(0xFF0A4D9B), Color(0xFF0A3266), Color(0xFF071E3D))
+    )
+
     val tealPanel = Brush.linearGradient(
         colors = listOf(Color(0xFF0F4C5C), Color(0xFF0D3A49), Color(0xFF092936))
     )

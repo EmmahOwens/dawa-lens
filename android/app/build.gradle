@@ -8,9 +8,10 @@ try {
         hasGoogleServices = true
         apply plugin: 'com.google.gms.google-services'
         apply plugin: 'com.google.firebase.crashlytics'
+        apply plugin: 'com.google.firebase.firebase-perf'
     }
 } catch (Exception e) {
-    logger.info("google-services.json not found, google-services and Crashlytics plugins not applied.")
+    logger.info("google-services.json not found, google-services, Crashlytics, and Performance plugins not applied.")
 }
 
 android {
@@ -104,10 +105,11 @@ dependencies {
     // Security crypto (EncryptedSharedPreferences, available for future use)
     implementation "androidx.security:security-crypto:1.1.0-alpha06"
 
-    // Firebase BoM & Crashlytics (JVM/Kotlin + NDK for Rust JNI libraries)
+    // Firebase BoM, Crashlytics (JVM/Kotlin + NDK for Rust JNI libraries), & Performance Monitoring
     implementation platform('com.google.firebase:firebase-bom:35.2.0')
     implementation 'com.google.firebase:firebase-crashlytics'
     implementation 'com.google.firebase:firebase-crashlytics-ndk'
+    implementation 'com.google.firebase:firebase-perf'
 }
 
 apply from: 'capacitor.build.gradle'
