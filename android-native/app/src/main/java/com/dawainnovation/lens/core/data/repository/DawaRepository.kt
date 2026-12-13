@@ -664,6 +664,26 @@ class DawaRepository @Inject constructor(
         }
 
         if (uid != "local" && prefsFlow.value.storageMode == StorageMode.CLOUD) {
+            val nestedData = buildMap<String, Any?> {
+                put("mood", item.mood)
+                put("energy", item.energy)
+                put("symptoms", item.symptoms)
+                item.data?.forEach { (k, v) ->
+                    when (v) {
+                        is JsonPrimitive -> put(k, v.content)
+                        is JsonObject -> {
+                            put(
+                                k,
+                                v.entries.associate { (ik, iv) ->
+                                    ik to (iv as? JsonPrimitive)?.content
+                                },
+                            )
+                        }
+                        else -> {}
+                    }
+                }
+            }.filterValues { it != null }
+
             val map = buildMap<String, Any?> {
                 put("id", item.id)
                 put("type", item.type)
@@ -673,6 +693,7 @@ class DawaRepository @Inject constructor(
                 put("energy", item.energy)
                 put("symptoms", item.symptoms)
                 put("notes", item.notes)
+                if (nestedData.isNotEmpty()) put("data", nestedData)
                 put("patientId", item.patientId)
                 put("userId", uid)
             }.filterValues { it != null }
@@ -1203,16 +1224,50 @@ class DawaRepository @Inject constructor(
         )
     }
 
+    private fun mapToJsonObject(raw: Map<*, *>): JsonObject = buildJsonObject {
+        raw.forEach { (k, v) ->
+            val key = k as? String ?: return@forEach
+            when (v) {
+                is String -> put(key, v)
+                is Number -> put(key, v.toDouble())
+                is Boolean -> put(key, v)
+                is Map<*, *> -> put(key, mapToJsonObject(v))
+                is List<*> -> put(
+                    key,
+                    kotlinx.serialization.json.JsonArray(
+                        v.mapNotNull { el ->
+                            when (el) {
+                                is String -> JsonPrimitive(el)
+                                is Number -> JsonPrimitive(el.toDouble())
+                                is Boolean -> JsonPrimitive(el)
+                                is Map<*, *> -> mapToJsonObject(el)
+                                else -> null
+                            }
+                        }
+                    ),
+                )
+            }
+        }
+    }
+
     private fun DocumentSnapshot.toWellnessLog(uid: String): WellnessLog? {
+        val dataMap = get("data") as? Map<*, *>
+        val resolvedMood = (get("mood") as? Number)?.toInt()
+            ?: (dataMap?.get("mood") as? Number)?.toInt()
+        val resolvedEnergy = (get("energy") as? Number)?.toInt()
+            ?: (dataMap?.get("energy") as? Number)?.toInt()
+        val resolvedSymptoms = ((get("symptoms") as? List<*>) ?: (dataMap?.get("symptoms") as? List<*>))
+            ?.mapNotNull { it as? String }
         return WellnessLog(
             id = id,
             type = getString("type") ?: "symptom",
             timestamp = getString("timestamp") ?: "",
             date = getString("date"),
-            mood = (get("mood") as? Number)?.toInt(),
-            energy = (get("energy") as? Number)?.toInt(),
-            symptoms = (get("symptoms") as? List<*>)?.mapNotNull { it as? String },
-            notes = getString("notes"),
+            mood = resolvedMood,
+            energy = resolvedEnergy,
+            symptoms = resolvedSymptoms,
+            notes = getString("notes") ?: (dataMap?.get("meal") as? String),
+            data = dataMap?.let { mapToJsonObject(it) },
             userId = uid,
             patientId = getString("patientId"),
         )

@@ -25,17 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -64,11 +53,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 
@@ -116,8 +106,8 @@ fun AuthScreen(
                             .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(14.dp))
                             .padding(7.dp),
                     ) {
-                        AsyncImage(
-                            model = "file:///android_asset/images/logo.webp",
+                        DawaAssetImage(
+                            assetPath = "images/logo.webp",
                             contentDescription = "Dawa Lens",
                             modifier = Modifier.fillMaxSize(),
                         )
@@ -131,7 +121,7 @@ fun AuthScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    Icon(Icons.Default.Shield, contentDescription = null, tint = palette.success, modifier = Modifier.size(13.dp))
+                    Icon(DawaIcons.ShieldDone, contentDescription = null, tint = palette.success, modifier = Modifier.size(13.dp))
                     Text("ENCRYPTED", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.success))
                 }
             }
@@ -215,7 +205,7 @@ fun AuthScreen(
                                 value = state.name,
                                 onValueChange = viewModel::onNameChange,
                                 placeholder = { Text("e.g. Sarah Nakato") },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                                leadingIcon = { Icon(DawaIcons.User, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 singleLine = true,
                                 shape = DawaShapes.inputField,
                                 colors = fieldColors,
@@ -230,7 +220,7 @@ fun AuthScreen(
                             value = state.email,
                             onValueChange = viewModel::onEmailChange,
                             placeholder = { Text("you@example.com") },
-                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                            leadingIcon = { Icon(DawaIcons.Mail, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                             shape = DawaShapes.inputField,
@@ -258,12 +248,13 @@ fun AuthScreen(
                             value = state.password,
                             onValueChange = viewModel::onPasswordChange,
                             placeholder = { Text("••••••••") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+                            leadingIcon = { Icon(DawaIcons.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             trailingIcon = {
                                 IconButton(onClick = viewModel::toggleShowPassword) {
                                     Icon(
-                                        if (state.showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        if (state.showPassword) DawaIcons.EyeOff else DawaIcons.Eye,
                                         contentDescription = "Toggle password visibility",
+                                        modifier = Modifier.size(18.dp),
                                     )
                                 }
                             },
@@ -303,7 +294,7 @@ fun AuthScreen(
                             if (state.loading) {
                                 CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.primary)
                             } else {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                                Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
                             }
                         },
                     )
@@ -343,7 +334,7 @@ fun AuthScreen(
                         onClick = { viewModel.continueLocalOnly(onContinueLocal) },
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                     ) {
-                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.mutedForeground)
+                        Icon(DawaIcons.ShieldDone, contentDescription = null, modifier = Modifier.size(14.dp), tint = palette.mutedForeground)
                         Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Use Encrypted Local-Only Mode (Offline)",
@@ -359,7 +350,7 @@ fun AuthScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.clickable { viewModel.setStage(AuthStage.FORM) },
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                                Icon(DawaIcons.ArrowLeft, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("BACK TO SIGN IN", style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 10.sp))
                             }
@@ -380,7 +371,7 @@ fun AuthScreen(
                                 value = state.email,
                                 onValueChange = viewModel::onEmailChange,
                                 placeholder = { Text("you@example.com") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
+                                leadingIcon = { Icon(DawaIcons.Mail, contentDescription = null, modifier = Modifier.size(18.dp)) },
                                 singleLine = true,
                                 shape = DawaShapes.inputField,
                                 modifier = Modifier.fillMaxWidth(),
@@ -391,7 +382,7 @@ fun AuthScreen(
                                 onClick = viewModel::sendPasswordReset,
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingChip = {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                                    Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
                                 },
                             )
                         }
@@ -412,7 +403,7 @@ fun AuthScreen(
                                     .border(1.dp, palette.border, RoundedCornerShape(18.dp)),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Default.Email, contentDescription = null, tint = palette.primary, modifier = Modifier.size(26.dp))
+                                Icon(DawaIcons.Mail, contentDescription = null, tint = palette.primary, modifier = Modifier.size(26.dp))
                             }
                             EditorialEyebrow(index = "02", label = "Email Verification", dotColor = palette.primary)
                             Text(
@@ -435,7 +426,7 @@ fun AuthScreen(
                                 onClick = { viewModel.checkEmailVerified(onAuthenticated) },
                                 modifier = Modifier.fillMaxWidth(),
                                 trailingChip = {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                                    Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
                                 },
                             )
                             Surface(
@@ -448,7 +439,7 @@ fun AuthScreen(
                                 border = BorderStroke(1.dp, palette.border),
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(DawaIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(if (state.resending) "Resending..." else "Resend Verification Email", style = typo.caption.copy(fontSize = 13.sp))
                                 }

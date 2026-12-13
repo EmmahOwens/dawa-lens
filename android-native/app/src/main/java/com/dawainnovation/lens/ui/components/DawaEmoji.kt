@@ -1,14 +1,12 @@
 package com.dawainnovation.lens.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -25,14 +23,16 @@ import app.rive.runtime.kotlin.core.Fit
 import com.airbnb.lottie.compose.LottieAnimation
 import com.airbnb.lottie.compose.LottieCompositionSpec
 import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.dawainnovation.lens.R
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 
 /**
- * Offline Noto Emoji Lottie composable backed directly by `res/raw/lottie_mood_*.json`.
- * Zero network fetches, frame-0 static emoji shown instantly underneath.
+ * Offline Google Noto Animated Emoji composable backed directly by `res/raw/lottie_mood_*.json`.
+ * Animates smoothly at 60fps for all mood faces on both Dashboard Mood Selector and Wellness Hub,
+ * without intercepting parent click targets.
  */
 @Composable
 fun LottieMoji(
@@ -43,35 +43,40 @@ fun LottieMoji(
     grayscaleInactive: Boolean = false,
 ) {
     val rawRes = when (emoji) {
-        "😔" -> R.raw.lottie_mood_1f614
-        "😕" -> R.raw.lottie_mood_1f615
+        "😔", "😢" -> R.raw.lottie_mood_1f614
+        "😕", "🙁" -> R.raw.lottie_mood_1f615
         "😐" -> R.raw.lottie_mood_1f610
-        "🙂" -> R.raw.lottie_mood_1f642
-        "🤩" -> R.raw.lottie_mood_1f929
+        "🙂", "😊" -> R.raw.lottie_mood_1f642
+        "🤩", "💎", "Great" -> R.raw.lottie_mood_1f929
         else -> null
     }
 
     val reducedMotion = rememberReducedMotion()
-    var replayNonce by remember { mutableIntStateOf(0) }
     val scale by animateFloatAsState(
-        targetValue = if (active) 1.08f else 1f,
+        targetValue = if (active) 1.12f else 1f,
         animationSpec = DawaMotion.tactileSpring(),
         label = "emojiScale",
     )
 
     if (rawRes == null) {
-        Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-            Text(text = emoji, fontSize = (size.value * 0.72f).sp)
-        }
+        // Delegate non-Noto emojis to RiveMoji so Wellness Hub badges also animate
+        RiveMoji(emoji = emoji, modifier = modifier, size = size)
         return
     }
 
-    val composition by rememberLottieComposition(
-        LottieCompositionSpec.RawRes(rawRes),
-        cacheKey = "$rawRes-$replayNonce",
+    val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
+    val progress by animateLottieCompositionAsState(
+        composition = composition,
+        isPlaying = !reducedMotion,
+        iterations = LottieConstants.IterateForever,
+        speed = if (active) 1.05f else 0.85f,
     )
 
-    val inactiveAlpha = if (!active && grayscaleInactive) 0.45f else if (active) 1f else 0.85f
+    val alphaVal = when {
+        active -> 1f
+        grayscaleInactive -> 0.55f
+        else -> 0.92f
+    }
 
     Box(
         modifier = modifier
@@ -79,32 +84,33 @@ fun LottieMoji(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
-                alpha = inactiveAlpha
-            }
-            .clickable(enabled = active) { replayNonce++ },
+                alpha = alphaVal
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (composition == null || reducedMotion || !active) {
+        if (composition == null || reducedMotion) {
             Text(text = emoji, fontSize = (size.value * 0.72f).sp)
-        }
-        if (composition != null && !reducedMotion && active) {
+        } else {
             LottieAnimation(
                 composition = composition,
-                iterations = LottieConstants.IterateForever,
-                isPlaying = true,
+                progress = { progress },
+                enableMergePaths = true,
                 modifier = Modifier.fillMaxSize(),
             )
         }
     }
 }
 
+/**
+ * Validated against the exact artboards embedded in `res/raw/animated_emoji_pack.riv`:
+ * `Crying`, `Happy`, `Laughing`, `Smiling`, `Surprise`, `Winking`.
+ */
 fun riveArtboardForEmoji(emoji: String): String = when (emoji) {
     "😔", "❌", "📉", "💉", "⚡", "🪫" -> "Crying"
-    "😕", "😐", "👤", "👥", "🏥", "💊", "🛡️", "📊", "📄", "📦", "🛰️" -> "Smiling"
+    "😕", "😐", "👤", "👥", "🏥", "💊", "🛡️", "📊", "📄", "📦", "🛰️", "🥗", "💧" -> "Smiling"
     "🙂", "😊", "🏆", "🆕", "✅", "✔", "✈️", "🎯", "🔋", "📈" -> "Happy"
-    "💎", "Great" -> "Laughing"
-    "💡", "🧠" -> "Wow"
-    "⚠️", "🚨" -> "Surprise"
+    "🤩", "💎", "🎉", "Great" -> "Laughing"
+    "💡", "🧠", "⚠️", "🚨" -> "Surprise"
     "✨", "📍", "📷", "🤖", "🔍", "⏰", "🔔" -> "Winking"
     else -> "Smiling"
 }
@@ -116,6 +122,12 @@ fun RiveMoji(
     size: Dp = 36.dp,
     autoplay: Boolean = true,
 ) {
+    // Use crisp 60fps Noto Lottie for the 5 primary mood faces
+    if (emoji == "😔" || emoji == "😕" || emoji == "😐" || emoji == "🙂" || emoji == "🤩") {
+        LottieMoji(emoji = emoji, modifier = modifier, size = size, active = autoplay)
+        return
+    }
+
     val reducedMotion = rememberReducedMotion()
     val artboard = remember(emoji) { riveArtboardForEmoji(emoji) }
     var loadFailed by remember(emoji) { mutableStateOf(false) }

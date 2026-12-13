@@ -1,7 +1,6 @@
 package com.dawainnovation.lens.feature.settings
 
 import android.content.Context
-import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,34 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Smartphone
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -57,7 +28,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -94,7 +64,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
-import com.dawainnovation.lens.BuildConfig
 import com.dawainnovation.lens.adherence.AdherenceGuardianService
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.OemReliabilityInfo
@@ -103,19 +72,17 @@ import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.data.repository.DawaRepository
-import com.dawainnovation.lens.core.telemetry.DawaTelemetry
-import com.dawainnovation.lens.core.network.GitHubReleaseAsset
-import com.dawainnovation.lens.core.network.GitHubReleaseResponse
-import com.dawainnovation.lens.core.util.AppUpdateProgress
 import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.HapticNotifyType
-import com.dawainnovation.lens.core.util.NativeAppUpdater
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
+import com.dawainnovation.lens.ui.components.ScreenHeroImage
+import com.dawainnovation.lens.ui.components.ScreenHeroMetric
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
@@ -149,7 +116,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Medication Dose Alarms",
         description = "Scheduled pill reminders and high-priority dose notifications",
         defaultSoundId = "mixkit_software_interface_start_2574",
-        icon = Icons.Default.Medication,
+        icon = DawaIcons.Pill,
         accent = Color(0xFF0066CC),
     ),
     SoundCategoryMeta(
@@ -157,7 +124,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Hydration Nudges",
         description = "Morning and evening water intake dissolution prompts",
         defaultSoundId = "mixkit_long_pop_2358",
-        icon = Icons.Default.WaterDrop,
+        icon = DawaIcons.Droplets,
         accent = Color(0xFF0891B2),
     ),
     SoundCategoryMeta(
@@ -165,7 +132,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Wellness & Mindful Breaks",
         description = "Posture, eye rest, nutrition, and wind-down wellness touchpoints",
         defaultSoundId = "mixkit_uplifting_flute_notification_2317",
-        icon = Icons.Default.AutoAwesome,
+        icon = DawaIcons.Sparkles,
         accent = Color(0xFFD97706),
     ),
     SoundCategoryMeta(
@@ -173,7 +140,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Dose Taken Confirmation",
         description = "Positive chime when marking a scheduled dose as taken",
         defaultSoundId = "mixkit_positive_notification_951",
-        icon = Icons.Default.CheckCircle,
+        icon = DawaIcons.CheckCircle,
         accent = Color(0xFF059669),
     ),
     SoundCategoryMeta(
@@ -181,7 +148,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Dose Skipped / Snoozed",
         description = "Subtle acknowledgement when skipping or snoozing a dose",
         defaultSoundId = "mixkit_software_interface_back_2575",
-        icon = Icons.Default.SkipNext,
+        icon = DawaIcons.SkipForward,
         accent = Color(0xFF64748B),
     ),
     SoundCategoryMeta(
@@ -189,7 +156,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Missed Dose Escalation",
         description = "Alert tone when a scheduled medication window is missed",
         defaultSoundId = "mixkit_urgent_simple_tone_loop_2976",
-        icon = Icons.Default.Warning,
+        icon = DawaIcons.Danger,
         accent = Color(0xFFE11D48),
     ),
     SoundCategoryMeta(
@@ -197,7 +164,7 @@ private val SOUND_CATEGORIES_META = listOf(
         label = "Med Vault Low-Stock Alert",
         description = "Refill reminder when pill inventory drops below 5 days",
         defaultSoundId = "mixkit_guitar_notification_alert_2320",
-        icon = Icons.Default.Inventory2,
+        icon = DawaIcons.Package,
         accent = Color(0xFF7C3AED),
     ),
 )
@@ -241,20 +208,6 @@ private val WELLNESS_PREVIEWS = listOf(
     ),
 )
 
-data class UpdateCheckState(
-    val isChecking: Boolean = false,
-    val latestVersion: String? = null,
-    val isUpdateAvailable: Boolean = false,
-    val matchedAssetName: String? = null,
-    val downloadUrl: String? = null,
-    val sha256: String? = null,
-    val releaseNotes: String? = null,
-    val downloadPercent: Int? = null,
-    val readyApkUri: Uri? = null,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null,
-)
-
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context,
@@ -263,7 +216,6 @@ class SettingsViewModel @Inject constructor(
     val alarmManager: NativeAlarmManager,
     val soundManager: NativeSoundManager,
     val haptics: NativeHapticsManager,
-    val appUpdater: NativeAppUpdater,
 ) : ViewModel() {
 
     val prefsFlow = repository.prefsFlow
@@ -286,9 +238,6 @@ class SettingsViewModel @Inject constructor(
 
     private val _isSyncingCloud = MutableStateFlow(false)
     val isSyncingCloud: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
-
-    private val _updateState = MutableStateFlow(UpdateCheckState())
-    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
 
     private var countdownJob: Job? = null
 
@@ -323,17 +272,6 @@ class SettingsViewModel @Inject constructor(
                 "Adaptive Mood Theme enabled — UI colors sync with your daily mood check-in."
             } else {
                 "Adaptive Mood Theme disabled — restored standard Dawa Lens palette."
-            }
-        }
-    }
-
-    fun setProfessionalMode(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setIsProfessionalMode(enabled)
-            _bannerMessage.value = if (enabled) {
-                "Community Health Worker (CHW) mode enabled."
-            } else {
-                "Personal & Family Caregiver mode active."
             }
         }
     }
@@ -408,73 +346,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun checkForUpdates() {
-        if (_updateState.value.isChecking) return
-        viewModelScope.launch {
-            _updateState.value = UpdateCheckState(isChecking = true)
-            val release = appUpdater.fetchLatestRelease()
-            if (release == null) {
-                _updateState.value = UpdateCheckState(
-                    isChecking = false,
-                    errorMessage = "Could not reach GitHub Releases. Check your connection and try again.",
-                )
-                return@launch
-            }
-            val latestVer = release.tag_name.removePrefix("v").trim()
-            val currentVer = BuildConfig.VERSION_NAME.removePrefix("v").trim()
-            val newer = appUpdater.isNewerVersion(latestVer, currentVer)
-            val abi = appUpdater.primaryAbi()
-            val matchedAsset = pickBestApkAsset(release, abi)
-            val extractedSha = matchedAsset?.let { appUpdater.resolveAssetSha256(release, it) }
-
-            _updateState.value = UpdateCheckState(
-                isChecking = false,
-                latestVersion = latestVer.ifBlank { currentVer },
-                isUpdateAvailable = newer && matchedAsset != null,
-                matchedAssetName = matchedAsset?.name,
-                downloadUrl = matchedAsset?.browser_download_url,
-                sha256 = extractedSha,
-                releaseNotes = release.body.takeIf { it.isNotBlank() },
-                statusMessage = when {
-                    newer && matchedAsset != null -> "New release v$latestVer available for $abi (${matchedAsset.name})."
-                    newer -> "Release v$latestVer found on GitHub, no direct APK asset attached yet."
-                    else -> "You are running the latest version (v$currentVer · $abi)."
-                },
-            )
-        }
-    }
-
-    fun downloadAndInstallUpdate() {
-        val st = _updateState.value
-        val url = st.downloadUrl ?: return
-        viewModelScope.launch {
-            appUpdater.downloadApk(url, st.sha256).collect { progress ->
-                when (progress) {
-                    is AppUpdateProgress.Downloading -> {
-                        _updateState.value = _updateState.value.copy(
-                            downloadPercent = progress.percent,
-                            errorMessage = null,
-                        )
-                    }
-                    is AppUpdateProgress.ReadyToInstall -> {
-                        _updateState.value = _updateState.value.copy(
-                            downloadPercent = 100,
-                            readyApkUri = progress.uri,
-                            statusMessage = "APK verified and ready to install.",
-                        )
-                        appUpdater.launchInstaller(progress.uri)
-                    }
-                    is AppUpdateProgress.Error -> {
-                        _updateState.value = _updateState.value.copy(
-                            downloadPercent = null,
-                            errorMessage = progress.message,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
     fun signOut(onSignedOut: () -> Unit) {
         viewModelScope.launch {
             repository.logout()
@@ -489,35 +360,6 @@ class SettingsViewModel @Inject constructor(
             _bannerMessage.value = "All local data and preferences have been permanently erased."
             onCleared()
         }
-    }
-
-    private fun pickBestApkAsset(release: GitHubReleaseResponse, abi: String): GitHubReleaseAsset? {
-        val apks = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
-        if (apks.isEmpty()) return null
-        return apks.firstOrNull { it.name.contains(abi, ignoreCase = true) }
-            ?: apks.firstOrNull { it.name.contains("universal", ignoreCase = true) }
-            ?: apks.first()
-    }
-
-    private fun extractSha256FromReleaseBody(body: String, assetName: String): String? {
-        if (body.isBlank()) return null
-        val escaped = Regex.escape(assetName)
-        val lineMatch = Regex("([a-fA-F0-9]{64})\\s+\\*?$escaped").find(body)
-            ?: Regex("$escaped[^a-fA-F0-9\\n]*([a-fA-F0-9]{64})").find(body)
-        return lineMatch?.groupValues?.getOrNull(1)
-    }
-
-    private fun isNewerSemanticVersion(latest: String, current: String): Boolean {
-        val lParts = latest.split(".", "-").mapNotNull { it.toIntOrNull() }
-        val cParts = current.split(".", "-").mapNotNull { it.toIntOrNull() }
-        val maxLen = maxOf(lParts.size, cParts.size)
-        for (i in 0 until maxLen) {
-            val l = lParts.getOrElse(i) { 0 }
-            val c = cParts.getOrElse(i) { 0 }
-            if (l > c) return true
-            if (l < c) return false
-        }
-        return false
     }
 }
 
@@ -541,7 +383,6 @@ fun SettingsScreen(
     val testCountdown by viewModel.testCountdown.collectAsState()
     val bannerMessage by viewModel.bannerMessage.collectAsState()
     val isSyncingCloud by viewModel.isSyncingCloud.collectAsState()
-    val updateState by viewModel.updateState.collectAsState()
 
     var showOemGuide by remember { mutableStateOf(false) }
     var clearDialogOpen by remember { mutableStateOf(false) }
@@ -592,21 +433,21 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Editorial Header
+        // Editorial Header matching SettingsPage.tsx
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditorialEyebrow(index = "01", label = "System Preferences", dotColor = palette.primary)
-                Text(
-                    text = "Settings",
-                    style = DawaTheme.typography.displayMedium,
-                    color = palette.foreground,
-                )
-                Text(
-                    text = "Manage your profile, adaptive visual theme, alarm reliability, and data security.",
-                    style = DawaTheme.typography.bodyMedium,
-                    color = palette.mutedForeground,
-                )
-            }
+            ScreenHeroImage(
+                assetPath = "images/screens/family-hub.webp",
+                alt = "System Preferences",
+                indexLabel = "01",
+                eyebrow = "System Preferences",
+                title = "Personalize your lens.",
+                accentWord = "lens.",
+                subtitle = "Manage your profile, adaptive visual theme, alarm reliability, and data security.",
+                metrics = listOf(
+                    ScreenHeroMetric("STORAGE", if (prefs.storageMode == StorageMode.CLOUD) "Cloud Sync" else "SQLCipher"),
+                    ScreenHeroMetric("ALARMS", if (reliability.canExactAlarms) "Exact" else "Standard"),
+                ),
+            )
         }
 
         // Transient feedback toast banner
@@ -626,7 +467,7 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.CheckCircle,
+                            imageVector = DawaIcons.CheckCircle,
                             contentDescription = null,
                             tint = palette.primary,
                             modifier = Modifier.size(18.dp),
@@ -659,7 +500,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Person,
+                                imageVector = DawaIcons.User,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp),
@@ -760,7 +601,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Default.DarkMode,
+                                imageVector = DawaIcons.Moon,
                                 contentDescription = null,
                                 tint = Color(0xFFD97706),
                                 modifier = Modifier.size(19.dp),
@@ -803,36 +644,6 @@ fun SettingsScreen(
                             viewModel.setAdaptiveMood(enabled)
                         },
                     )
-
-                    HorizontalDivider(color = palette.border)
-
-                    // Community Health Worker (CHW) Professional Mode
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Community Health Worker (CHW) Mode",
-                                style = DawaTheme.typography.titleSmall,
-                                color = palette.foreground,
-                            )
-                            Text(
-                                text = "Uses clinical caseload labels ('Client Profiles') across Family Hub & Care Reports.",
-                                style = DawaTheme.typography.bodySmall,
-                                color = palette.mutedForeground,
-                            )
-                        }
-                        Switch(
-                            checked = prefs.isProfessionalMode,
-                            onCheckedChange = {
-                                viewModel.haptics.selection(view)
-                                viewModel.setProfessionalMode(it)
-                            },
-                            colors = SwitchDefaults.colors(checkedTrackColor = palette.primary),
-                        )
-                    }
                 }
             }
         }
@@ -898,7 +709,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CloudSync,
+                                    imageVector = DawaIcons.RefreshCw,
                                     contentDescription = null,
                                     tint = palette.primary,
                                     modifier = Modifier.size(22.dp),
@@ -958,7 +769,7 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Lock,
+                                    imageVector = DawaIcons.Lock,
                                     contentDescription = null,
                                     tint = palette.primary,
                                     modifier = Modifier.size(17.dp),
@@ -1011,7 +822,7 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = if (exempt) Icons.Default.Security else Icons.Default.Warning,
+                                    imageVector = if (exempt) DawaIcons.ShieldDone else DawaIcons.Danger,
                                     contentDescription = null,
                                     tint = if (exempt) palette.success else palette.warning,
                                     modifier = Modifier.size(18.dp),
@@ -1093,7 +904,7 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Smartphone,
+                                    imageVector = DawaIcons.Smartphone,
                                     contentDescription = null,
                                     tint = palette.primary,
                                     modifier = Modifier.size(12.dp),
@@ -1170,7 +981,7 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                imageVector = DawaIcons.ExternalLink,
                                 contentDescription = null,
                                 tint = palette.warning,
                                 modifier = Modifier.size(14.dp),
@@ -1206,7 +1017,7 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Smartphone,
+                                        imageVector = DawaIcons.Smartphone,
                                         contentDescription = null,
                                         tint = palette.warning,
                                         modifier = Modifier.size(16.dp),
@@ -1218,7 +1029,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Default.ExpandMore,
+                                    imageVector = DawaIcons.ChevronDown,
                                     contentDescription = null,
                                     tint = palette.mutedForeground,
                                     modifier = Modifier.size(18.dp),
@@ -1270,7 +1081,7 @@ fun SettingsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Bolt,
+                                    imageVector = DawaIcons.Bolt,
                                     contentDescription = null,
                                     tint = if (guardianRunning) palette.success else palette.primary,
                                     modifier = Modifier.size(19.dp),
@@ -1332,7 +1143,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Favorite,
+                                        imageVector = DawaIcons.Heart,
                                         contentDescription = null,
                                         tint = Color(0xFFE11D48),
                                         modifier = Modifier.size(15.dp),
@@ -1351,31 +1162,31 @@ fun SettingsScreen(
                             }
 
                             WellnessTouchpointRow(
-                                icon = Icons.Default.WaterDrop,
+                                icon = DawaIcons.Droplets,
                                 accent = Color(0xFF0891B2),
                                 title = "Hydration & Metabolism",
                                 detail = "08:00 & 18:00 · Assists tablet dissolution & clearance",
                             )
                             WellnessTouchpointRow(
-                                icon = Icons.Default.Bolt,
+                                icon = DawaIcons.Bolt,
                                 accent = Color(0xFF059669),
                                 title = "Movement & Posture Break",
                                 detail = "10:00 · Spinal decompression & circulation boost",
                             )
                             WellnessTouchpointRow(
-                                icon = Icons.Default.AutoAwesome,
+                                icon = DawaIcons.Sparkles,
                                 accent = Color(0xFFD97706),
                                 title = "Balanced Fuel & Nutrition",
                                 detail = "12:00 · GI protection & midday stamina",
                             )
                             WellnessTouchpointRow(
-                                icon = Icons.Default.Visibility,
+                                icon = DawaIcons.Eye,
                                 accent = Color(0xFF2563EB),
                                 title = "20-20-20 Eye Rest",
                                 detail = "14:00 · Relaxes ciliary muscles & screen strain",
                             )
                             WellnessTouchpointRow(
-                                icon = Icons.Default.DarkMode,
+                                icon = DawaIcons.Moon,
                                 accent = Color(0xFF4F46E5),
                                 title = "Wind-Down & Sleep Hygiene",
                                 detail = "16:00 Breath Reset & 21:30 Overnight Repair",
@@ -1407,7 +1218,7 @@ fun SettingsScreen(
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.PlayArrow,
+                                        imageVector = DawaIcons.Play,
                                         contentDescription = null,
                                         tint = palette.primary,
                                         modifier = Modifier.size(15.dp),
@@ -1437,7 +1248,7 @@ fun SettingsScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Schedule,
+                                        imageVector = DawaIcons.Clock,
                                         contentDescription = null,
                                         tint = palette.primary,
                                         modifier = Modifier.size(15.dp),
@@ -1507,7 +1318,7 @@ fun SettingsScreen(
                                 viewModel.showBanner("Restored recommended notification chimes.")
                             },
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(DawaIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Reset", style = DawaTheme.typography.labelMedium)
                         }
@@ -1526,7 +1337,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                imageVector = if (soundEnabled) DawaIcons.VolumeUp else DawaIcons.VolumeOff,
                                 contentDescription = null,
                                 tint = if (soundEnabled) palette.primary else palette.mutedForeground,
                                 modifier = Modifier.size(22.dp),
@@ -1621,185 +1432,11 @@ fun SettingsScreen(
             }
         }
 
-        // 6. Self-Update Center (GitHub Releases + ABI Splits + SHA-256)
+        // 6. Session / Account Management
         item {
             EditorialCard {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            EditorialEyebrow(index = "05", label = "Over-The-Air Updates", dotColor = palette.primary)
-                            Text(
-                                text = "GitHub Release Updater",
-                                style = DawaTheme.typography.headlineSmall,
-                                color = palette.foreground,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(DawaShapes.pill)
-                                .background(palette.secondary)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME} · ${viewModel.appUpdater.primaryAbi()}",
-                                style = DawaTheme.typography.monoSmall,
-                                color = palette.foreground,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Verifies SHA-256 checksums and downloads the exact ABI-split APK built for your processor.",
-                        style = DawaTheme.typography.bodySmall,
-                        color = palette.mutedForeground,
-                    )
-
-                    updateState.statusMessage?.let { msg ->
-                        Text(
-                            text = msg,
-                            style = DawaTheme.typography.bodySmall,
-                            color = if (updateState.isUpdateAvailable) palette.primary else palette.success,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    updateState.errorMessage?.let { err ->
-                        Text(
-                            text = err,
-                            style = DawaTheme.typography.bodySmall,
-                            color = palette.destructive,
-                        )
-                    }
-
-                    if (updateState.downloadPercent != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            LinearProgressIndicator(
-                                progress = { (updateState.downloadPercent ?: 0) / 100f },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(DawaShapes.pill),
-                                color = palette.primary,
-                            )
-                            Text(
-                                text = "Downloading APK… ${updateState.downloadPercent}%",
-                                style = DawaTheme.typography.monoSmall,
-                                color = palette.mutedForeground,
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { viewModel.checkForUpdates() },
-                            enabled = !updateState.isChecking,
-                            shape = DawaShapes.pill,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (updateState.isChecking) "Checking…" else "Check for Updates",
-                                style = DawaTheme.typography.labelMedium,
-                            )
-                        }
-                        if (updateState.isUpdateAvailable && updateState.downloadUrl != null) {
-                            Button(
-                                onClick = { viewModel.downloadAndInstallUpdate() },
-                                enabled = updateState.downloadPercent == null || updateState.downloadPercent == 100,
-                                shape = DawaShapes.pill,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = if (updateState.readyApkUri != null) "Install Update" else "Download & Install",
-                                    style = DawaTheme.typography.labelMedium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 6b. Firebase Crashlytics & Performance Monitoring Telemetry Card
-        item {
-            EditorialCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            EditorialEyebrow(index = "06", label = "Observability", dotColor = palette.success)
-                            Text(
-                                text = "Crashlytics & Performance",
-                                style = DawaTheme.typography.headlineSmall,
-                                color = palette.foreground,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(DawaShapes.pill)
-                                .background(palette.success.copy(alpha = 0.12f))
-                                .border(1.dp, palette.success.copy(alpha = 0.28f), DawaShapes.pill)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = "JVM + NDK ACTIVE",
-                                style = DawaTheme.typography.eyebrow,
-                                color = palette.success,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Monitors Kotlin Compose frames, OkHttp API latency, and Rust JNI native symbols with zero PII.",
-                        style = DawaTheme.typography.bodySmall,
-                        color = palette.mutedForeground,
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                DawaTelemetry.sendTestNonFatalEvent()
-                                viewModel.showBanner("Sent Crashlytics Non-Fatal verification event to Firebase Console.")
-                            },
-                            shape = DawaShapes.pill,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Send Non-Fatal Ping", style = DawaTheme.typography.labelMedium)
-                        }
-
-                        if (BuildConfig.DEBUG) {
-                            OutlinedButton(
-                                onClick = {
-                                    throw RuntimeException("Dawa Lens Crashlytics Verification Test Crash (Debug)")
-                                },
-                                shape = DawaShapes.pill,
-                                border = BorderStroke(1.dp, palette.destructive.copy(alpha = 0.45f)),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(
-                                    text = "Test Crash (Debug)",
-                                    style = DawaTheme.typography.labelMedium,
-                                    color = palette.destructive,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 7. Session / Account Management
-        item {
-            EditorialCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EditorialEyebrow(index = "06", label = "Session", dotColor = Color(0xFF6366F1))
+                    EditorialEyebrow(index = "05", label = "Session", dotColor = Color(0xFF6366F1))
                     Text(
                         text = "Account",
                         style = DawaTheme.typography.headlineSmall,
@@ -1885,7 +1522,7 @@ fun SettingsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Default.DeleteForever,
+                                imageVector = DawaIcons.Delete,
                                 contentDescription = null,
                                 tint = palette.destructive,
                                 modifier = Modifier.size(20.dp),
@@ -2030,7 +1667,7 @@ private fun AdaptiveMoodThemeSection(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Default.AutoAwesome,
+                    imageVector = DawaIcons.Sparkles,
                     contentDescription = null,
                     tint = palette.primary,
                     modifier = Modifier.size(18.dp),
@@ -2228,7 +1865,7 @@ private fun SoundCategorySelectorRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.MusicNote,
+                                    imageVector = DawaIcons.MusicNote,
                                     contentDescription = null,
                                     tint = palette.primary,
                                     modifier = Modifier.size(14.dp),
@@ -2240,7 +1877,7 @@ private fun SoundCategorySelectorRow(
                                 )
                             }
                             Icon(
-                                imageVector = Icons.Default.ExpandMore,
+                                imageVector = DawaIcons.ChevronDown,
                                 contentDescription = null,
                                 tint = palette.mutedForeground,
                                 modifier = Modifier.size(16.dp),
@@ -2276,7 +1913,7 @@ private fun SoundCategorySelectorRow(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                        imageVector = if (isPlaying) DawaIcons.StopSquare else DawaIcons.Play,
                         contentDescription = if (isPlaying) "Stop preview" else "Play preview",
                         tint = palette.primary,
                         modifier = Modifier.size(16.dp),

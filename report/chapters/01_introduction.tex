@@ -1,84 +1,89 @@
 \chapter{Introduction}
 \label{ch:intro}
 
-This chapter introduces the research project, establishing the clinical background, technical constraints, and social context of outpatient medication management in Uganda. It articulates the core problem of medication non-adherence and pharmaceutical errors in resource-constrained environments, presents general and specific engineering objectives, outlines research questions, and justifies the necessity and scope of the proposed system.
-
 \section{Background}
 
-Human-centered computer engineering plays a direct role in addressing systemic challenges within healthcare delivery, particularly in developing nations where public health infrastructure faces chronic resource limitations \cite{who2017medication, mechael2009case}. In Uganda, outpatient clinical care is characterized by institutional fragmentation across national and regional referral hospitals (such as Mulago and Soroti Regional Referral Hospitals), private clinics, health centre dispensaries, and retail drug outlets \cite{moh2023performance, kintu2021development}. In the absence of an interoperable Electronic Health Record (EHR) infrastructure, medical histories and dosing instructions exist almost exclusively in physical, hand-written paper exercise booklets carried by patients \cite{kintu2021development}. This structural reality places the operational burden of medication compliance upon patients and their informal domestic caregivers \cite{ware2009social}.
+Outpatient care across Uganda relies heavily on paper exercise books, loose handwritten prescription slips, and truncated generic blister packs \cite{kintu2021development, who2017medication}. Patients treated at regional referral hospitals such as Soroti and Mulago, private clinics, and community drug shops rarely receive unified electronic medication histories. Instead, dosing schedules and clinical instructions stay on handwritten sheets carried home by the patient or a family member \cite{moh2023performance}.
 
-This challenge is compounded by the high prevalence of co-morbid chronic conditions. Non-communicable diseases such as hypertension and type-2 diabetes frequently co-exist with chronic infectious diseases including HIV/AIDS and Tuberculosis (TB), alongside recurrent acute episodes of malaria \cite{moh2023guidelines}. Outpatients are routinely prescribed polypharmacy regimens consisting of concurrent antiretroviral therapy (ARV), antihypertensives, oral hypoglycemic agents, and antibiotics \cite{muddu2021hypertension}. Managing these complex combinations requires strict adherence to variable dosing intervals, meal-timing instructions, and dietary precautions.
+This paper-based workflow breaks down quickly when patients manage multiple chronic conditions at once. Hypertension and type-2 diabetes often co-occur with HIV/AIDS, Tuberculosis (TB), and recurrent malaria \cite{moh2023guidelines, muddu2021hypertension}. Outpatients on polypharmacy regimens must track overlapping dose intervals, tablet strengths, and meal-spacing rules while deciphering hurried clinician handwriting and unlabelled foil strips cut from bulk boxes \cite{parker2016health}.
 
-Despite the importance of treatment compliance, physical packaging conventions in community pharmacies create severe barriers to safe usage. Due to economic constraints, community pharmacies frequently dispense generic pharmaceuticals by cutting multi-dose blister foils into smaller strips or repackaging loose tablets into unmarked paper envelopes devoid of manufacturer outer packaging or Patient Information Leaflets (PILs) \cite{who2017medication, nda2024register}. Patients with low health literacy or visual impairments cannot decipher pharmaceutical names, strengths, expiration dates, or contraindications \cite{parker2016health}. Furthermore, outpatients face unique biochemical challenges ignored by standard medical literature, which documents drug interactions almost exclusively against Western diets \cite{bushra2011food, bailey2013grapefruit}. In contrast, Ugandan staples such as steamed green bananas (\textit{Matooke}) and silver fish (\textit{Mukene}) possess potent pharmacokinetic properties---specifically high potassium concentrations in \textit{Matooke} and multivalent calcium/iron chelation in \textit{Mukene}---that directly alter drug efficacy and safety \cite{fao2019food, bushra2011food}. While smartphone adoption is expanding across Uganda \cite{dayer2013smartphone}, existing commercial adherence applications are cloud-tethered, cease functioning during routine network outages, consume costly data bundles, and omit indigenous dietary safety \cite{kintu2021development}. To address this gap, an offline-first smart reminder tool is required.
+Two technical gaps make existing mobile adherence tools unreliable in this setting. First, printed-text optical character recognition (OCR) libraries such as Tesseract \cite{smith2007tesseract} perform poorly on cursive handwritten prescriptions, while cloud vision models fail during cellular blackouts and consume costly mobile data bundles \cite{kintu2021development}. Second, commercial reminder apps omit local dietary pharmacology. Standard clinical references focus on Western foods such as grapefruit \cite{bailey2013grapefruit}, whereas Ugandan staples carry documented pharmacokinetic risks: steamed green bananas (\textit{Matooke}) contain 350--450\,mg of potassium per 100\,g and can trigger hyperkalemia with ACE inhibitors, while sun-dried silver fish (\textit{Mukene}) supplies calcium and iron cations that chelate ciprofloxacin and tetracyclines \cite{fao2019food, bushra2011food}. On top of connectivity losses, aggressive battery managers on budget Android phones (including Tecno and Infinix handsets) routinely kill background web timers, silencing scheduled reminders \cite{android2024doze}.
+
+Addressing these problems requires an offline-first mobile architecture built around a domain-adapted edge deep learning model for handwritten prescriptions, a local clinical interaction engine calibrated for Ugandan diets, and an operating-system-resilient reminder scheduler.
 
 \section{Problem Statement}
 
-Medication non-adherence and unintentional pharmacological errors represent an alarming public health crisis in Uganda, leading directly to preventable therapeutic failures, drug toxicity, accelerated antimicrobial resistance, and avoidable hospital readmissions \cite{who2017medication, muddu2021hypertension}. In outpatient environments across the country, patients managing multi-drug therapies face four critical hurdles:
+Medication non-adherence and dosing errors remain major causes of preventable treatment failure, drug toxicity, and antimicrobial resistance among Ugandan outpatients \cite{who2017medication, muddu2021hypertension}. Current digital adherence systems leave three concrete engineering problems unresolved:
 \begin{enumerate}[noitemsep,topsep=2pt]
-  \item \textbf{Packaging Illegibility and Identification Failure:} Generic pharmaceuticals widely dispensed in truncated blister strips or unmarked paper envelopes lack legible dosing instructions or manufacturer authentication, causing dosing mistakes and premature discontinuation \cite{parker2016health}.
-  \item \textbf{Unmonitored Indigenous Dietary Contraindications:} Outpatients lack tools to identify adverse biochemical interactions between prescribed medications and staple Ugandan foods (such as fatal hyperkalemia risks when \textit{Matooke} is combined with ACE inhibitors, or antibiotic chelation by calcium-rich \textit{Mukene}) \cite{bushra2011food}.
-  \item \textbf{Unreliable Reminder Delivery and Connectivity Dependency:} Existing smartphone reminder applications depend on persistent cloud connectivity, failing to deliver critical alerts during routine cellular outages and electrical blackouts in Uganda \cite{kintu2021development}.
-  \item \textbf{Caregiver Isolation and Unverified Outlets:} Family caregivers lack remote telemetry to verify whether vulnerable relatives have taken scheduled doses, while consumers lack integrated tools to authenticate licensed pharmacies against the National Drug Authority (NDA) registry \cite{nda2024register}.
+  \item \textbf{Failure of Offline Handwritten Prescription Recognition:} Off-the-shelf mobile OCR engines misread cursive clinician handwriting and dispensing shorthand (\texttt{BD}, \texttt{TDS}, \texttt{2x3}), whereas server-hosted deep learning models require stable internet connectivity unavailable to many outpatients \cite{kintu2021development, kulathunga2020patientcare}.
+  \item \textbf{Absence of Local Dietary and Drug Interaction Screening:} Standard adherence apps do not evaluate biochemical interactions between prescribed essential medicines and Ugandan staples such as \textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}, nor do they screen for drug-drug interactions offline \cite{bushra2011food, fao2019food}.
+  \item \textbf{Unreliable Offline Reminder Execution on Budget Handsets:} Cloud-dependent reminder apps lose state during network drops, and standard mobile notification timers are frequently deferred or terminated by Android Doze and vendor battery-saving policies \cite{android2024doze, dayer2013smartphone}.
 \end{enumerate}
 
 \section{Objectives of the Study}
 
 \subsection{General Objective}
 
-The general objective of this research project is to develop and evaluate \textbf{Dawa Lens}, an offline-first smart medicine reminder application that integrates on-device optical character recognition, localized dietary and drug interaction intelligence, deterministic offline alarm scheduling, and caregiver synchronization to improve medication adherence and safety in low-resource outpatient settings.
+The general objective of this study is to develop and evaluate a lightweight edge deep learning pipeline integrated into an offline-first Android system (\textbf{Dawa Lens}) for handwritten medical prescription recognition, localized Ugandan food-drug screening, and reliable medication adherence scheduling.
 
 \subsection{Specific Objectives}
 
-To achieve the general objective, the project will pursue the following specific objectives:
+The study will achieve the general objective through four specific objectives:
 \begin{enumerate}[label=(\roman*),noitemsep,topsep=2pt]
-  \item To elicit clinical guidelines, technical requirements, and user needs for an offline-first medication management system tailored to Ugandan outpatient realities, incorporating National Drug Authority (NDA) licensing datasets and indigenous dietary interaction profiles.
-  \item To design and implement an edge-compatible computer vision and optical character recognition (OCR) pipeline capable of accurately identifying drug names, dosage strengths, and packaging labels from physical packaging and blister strips on standard mobile devices.
-  \item To develop the offline-first application architecture, implementing local relational caching, deterministic offline reminder scheduling, and an indigenous food-drug interaction screening engine.
-  \item To integrate a multi-profile Family Hub synchronization module and a web-based clinical dashboard extension that enables caregivers and healthcare providers to monitor longitudinal adherence trends and generate clinical summary reports.
-  \item To evaluate the functional performance, reminder reliability, and user acceptance of the complete system using technical benchmarks and the standardized System Usability Scale (SUS).
+  \item To preprocess and combine the open-access RxHandBD and Doctor's Handwritten Prescription BD corpora for character-level sequence training, alongside compiling a locally collected Ugandan EMLU handwritten test set for cross-regional evaluation.
+  \item To fine-tune and quantize a lightweight neural Handwritten Text Recognition (HTR) model (MobileNetV3-Small--BiLSTM--CTC) paired with a compiled Rust Uganda Essential Medicines List (EMLU) lexicon decoder for offline mobile inference.
+  \item To integrate the edge HTR pipeline into an Android application running locally without internet, combining a Rust engine for Ugandan dietary and drug interactions with an exact-alarm reminder scheduler that survives system sleep.
+  \item To benchmark the trained model against Tesseract.js using Character Error Rate (CER), Word Error Rate (WER), drug-entity F1-score, model footprint, and latency, alongside alarm timing reliability and usability (SUS) on budget Android devices.
 \end{enumerate}
 
 \section{Research Questions}
 
-The study seeks to address four research questions corresponding to the specific objectives:
+Four research questions correspond directly to the specific objectives:
 \begin{enumerate}[label=RQ\arabic*:,noitemsep,topsep=2pt]
-  \item What clinical guidelines, dietary factors, and operational constraints must be satisfied to support effective, culturally grounded outpatient medication management in Uganda?
-  \item How effectively can on-device optical character recognition identify generic medication packaging under variable smartphone camera resolutions and ambient lighting conditions?
-  \item How can an offline-first data persistence architecture guarantee deterministic reminder delivery and accurate dietary interaction checks during total network disconnection?
-  \item What is the measured usability, user satisfaction, and perceived utility of the integrated smart reminder application among patients and family caregivers in Uganda?
+  \item What image preprocessing and data augmentation pipeline best prepares public handwritten prescription corpora (RxHandBD and Doctor's Handwritten Prescription BD) and local Ugandan EMLU samples for lightweight sequence learning?
+  \item How accurately and rapidly can an INT8-quantized MobileNetV3-Small--BiLSTM--CTC model coupled with a Rust EMLU fuzzy decoder recognize handwritten drug names and dosage shorthand on entry-level Android hardware compared to Tesseract.js?
+  \item How reliably can a local relational store, a compiled Rust interaction engine, and native Android exact-alarm APIs deliver food-drug screening and on-time reminders under total network disconnection and Android Doze standby?
+  \item What level of usability and clinical acceptability does the integrated three-pillar offline system achieve among Ugandan outpatients and community pharmacists?
 \end{enumerate}
 
-Table~\ref{tab:rq_alignment} synthesizes the direct alignment connecting each research question to its objective, engineering methodology, and verifiable deliverable.
+Table~\ref{tab:rq_alignment} maps each research question to its objective, technical method, and measurable verification target.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Alignment matrix linking research questions to objectives, engineering methods, and deliverables.}
+  \caption{Alignment matrix linking research questions to objectives, methods, and target metrics.}
   \label{tab:rq_alignment}
   \footnotesize
   \setlength{\tabcolsep}{3.5pt}
-  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{3.2cm} >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}X @{}}
+  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{3.8cm} >{\raggedright\arraybackslash}X @{}}
     \toprule
-    \textbf{Question} & \textbf{Specific Objective} & \textbf{Engineering Methodology} & \textbf{Expected Deliverable / Metric} \\
+    \textbf{RQ} & \textbf{Specific Objective} & \textbf{Technical Method} & \textbf{Verification Target / Deliverable} \\
     \midrule
-    \textbf{RQ1} & Obj.~(i): Requirements Elicitation & Document review \& stakeholder consultations & Formal SRS document, with a calibrated Ugandan food-drug interaction dataset. \\
+    \textbf{RQ1} & Obj.~(i): Dataset Preparation & CLAHE normalization, deskewing, 70/15/15 split, and local Ugandan test curation & Clean partitions of RxHandBD + BD datasets (10,258 images) and an anonymized Ugandan EMLU test set. \\
     \midrule
-    \textbf{RQ2} & Obj.~(ii): Computer Vision Pipeline & Tesseract.js Wasm edge OCR \& fuzzy lexical matching & Character Error Rate (CER) $< 5\%$, with entity extraction F1-score $\ge 0.92$. \\
+    \textbf{RQ2} & Obj.~(ii): Edge HTR Model & Transfer-learned MobileNetV3-Small--BiLSTM--CTC, INT8 ONNX export, and Rust EMLU matcher & $\text{CER} < 8\%$, drug-entity $\text{F1} \ge 0.90$, model size $\le 15\,\text{MB}$, latency $\le 500\,\text{ms}$/word. \\
     \midrule
-    \textbf{RQ3} & Obj.~(iii): Offline Architecture & IndexedDB local caching \& deterministic exact alarms & 100\% offline availability, with alarm trigger fidelity $\ge 99.5\%$. \\
+    \textbf{RQ3} & Obj.~(iii): Offline System & Compiled Rust interaction engine + local store + Kotlin exact-alarm watchdog & 100\% offline rule recall, 100\% offline uptime, Doze alarm jitter $\Delta t \le 1.0\,\text{s}$. \\
     \midrule
-    \textbf{RQ4} & Obj.~(iv) \& (v): Evaluation & Family Hub telemetry \& standardized SUS survey & Usability score $\ge 75/100$, with measured adherence lift $\ge 35\%$. \\
+    \textbf{RQ4} & Obj.~(iv): Evaluation & Held-out ablation vs.~Tesseract.js, Doze tests, and SUS pilot ($N=30$) & Statistically lower CER than Tesseract.js and mean SUS score $\ge 75/100$. \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \section{Justification and Significance of the Study}
 
-Undertaking this research addresses the severe clinical and economic consequences of medication mismanagement in Uganda. Sub-optimal adherence accelerates chronic disease progression, precipitates diabetic crises, and causes therapeutic failure in HIV and TB care \cite{who2003adherence, haberer2013realtime}, imposing severe hospitalization costs on impoverished households \cite{moh2023performance}. Existing commercial solutions fail because they depend on ubiquitous broadband, ignore Sub-Saharan diets, and charge unsustainable subscription fees. By applying mobile edge computing to perform offline OCR, local biochemical screening, and independent device-level alarm execution, this project directly addresses the root causes of adherence failure in low-resource settings.
+Missed doses and unrecognized food-drug interactions increase hospital readmissions, worsen HIV and TB treatment outcomes, and raise household medical costs in Uganda \cite{who2003adherence, moh2023performance}. Most commercial reminder apps assume continuous mobile broadband, paid subscriptions, and Western dietary habits. Moving handwritten prescription recognition, local dietary screening, and exact scheduling directly onto the smartphone removes cellular data costs and keeps patient health records on the device.
 
-The outcomes benefit key stakeholders: (1)~\textbf{Patients} gain a culturally tailored tool that simplifies regimens, warns against dietary hazards, and ensures timely doses; (2)~\textbf{Family Caregivers} receive remote telemetry over dependents' adherence; (3)~\textbf{Practitioners} obtain doctor-ready longitudinal adherence reports; (4)~\textbf{National Drug Authority (NDA)} gains public support in directing citizens toward licensed pharmacies; and (5)~\textbf{Academic Community} gains empirical benchmarks for on-device mobile health computing in Africa.
+The study contributes to three groups: (1)~\textbf{Outpatients} receive automated prescription digitization, local meal-spacing warnings, and reliable reminders without mobile data; (2)~\textbf{Pharmacists and Clinicians} gain a structured patient adherence tool aligned with the Uganda Clinical Guidelines \cite{moh2023guidelines}; and (3)~\textbf{Computer Engineering Researchers} obtain reproducible edge HTR ablation benchmarks comparing quantized CRNN inference and lexicon-guided Rust decoding against general-purpose OCR on Ugandan medical handwriting.
 
-\section{Scope and Organization of the Report}
+\section{Scope and Delimitations}
 
-The technical scope encompasses a hybrid Android mobile application packaged via Capacitor 8 and a companion web PWA, featuring on-device Wasm OCR, offline IndexedDB storage with Firestore sync, indigenous food-drug interaction screening (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, \textit{G-nut sauce}, \textit{Nakati}, \textit{Dodo}), deterministic local notifications, an NDA pharmacy locator, and clinical PDF report generation. Robotic hardware and autonomous diagnostic prescribing are explicitly excluded. The geographical scope focuses on outpatient cohorts in Eastern Uganda (Soroti) and Central Uganda (Kampala/Wakiso), executed over an eight-month period across the 2026/2027 academic year.
+To complete the research rigorously within one academic year (2026/2027) at Soroti University, the scope is restricted to three core engineering subsystems operating entirely offline on Android:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Edge Handwritten Prescription Recognition:} Training and INT8 quantization of a character-level MobileNetV3-Small--BiLSTM--CTC model on the RxHandBD \cite{islam2026rxhandbd} and Doctor's Handwritten Prescription BD \cite{mia2024prescription} datasets, paired with the compiled Rust EMLU fuzzy decoder (\texttt{libdawa\_search.so}), dosage shorthand parser, and evaluation on a locally collected Ugandan EMLU test set (with parallel inquiry to Makerere AI Health Lab for any institutional Ugandan prescription records).
+  \item \textbf{Offline Clinical Interaction Screening:} A compiled Rust rule engine screening recognized regimens against active cabinet drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five documented Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}).
+  \item \textbf{Deterministic Offline Reminder Scheduling:} Local relational storage paired with native Kotlin exact-alarm APIs (\texttt{AlarmManager.setExactAndAllowWhileIdle()}) and a foreground watchdog service engineered to survive OEM battery restrictions.
+\end{enumerate}
 
-The remainder of this report is organized across three chapters and an appendix. Chapter~\ref{ch:litreview} reviews relevant literature, existing systems, and theoretical frameworks. Chapter~\ref{ch:methodology} presents the system architecture, development approach, testing protocols, and risk register. Chapter~\ref{ch:conclusion} concludes the proposal, while the Appendices provide the workplan schedule, research instruments, and technical specifications.
+The following features are explicitly excluded from the research and evaluation scope of this proposal: cloud-based conversational AI assistants, multi-user cloud caregiver synchronization, GPS pharmacy locators, travel timezone maps, standalone web clinical reporting portals, robotic dispensing hardware, and autonomous medical prescribing. Field usability testing is bounded to outpatient and community pharmacist participants ($N=30$) in Soroti Municipality and Kampala.
+
+The rest of this proposal is organized as follows: Chapter~\ref{ch:litreview} reviews related empirical studies and defines the research gap, Chapter~\ref{ch:methodology} details the dataset preparation, model architecture, training, quantization, and testing protocols, Chapter~\ref{ch:conclusion} concludes the proposal, and the Appendices contain the project workplan, data dictionary, usability instrument, and dietary rule matrix.

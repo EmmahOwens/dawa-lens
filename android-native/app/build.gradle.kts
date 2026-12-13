@@ -121,7 +121,16 @@ android {
         buildConfig = true
     }
 
+    androidResources {
+        localeFilters += listOf("en")
+    }
+
     packaging {
+        jniLibs {
+            // DEFLATE-compresses native .so libraries inside standalone GitHub Release APKs,
+            // shrinking each ABI APK download by ~16 MB while keeping minSdk 24 compatibility.
+            useLegacyPackaging = true
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
@@ -148,7 +157,6 @@ dependencies {
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.animation)
     implementation(libs.compose.foundation)
     debugImplementation(libs.compose.ui.tooling)

@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,21 +27,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DirectionsBike
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.Navigation
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,9 +41,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -75,6 +70,7 @@ import com.dawainnovation.lens.core.util.NativeMapsNavigationManager
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.google.firebase.auth.FirebaseAuth
@@ -91,13 +87,20 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import javax.inject.Inject
@@ -126,8 +129,6 @@ class NdaPharmacyService @Inject constructor(
 ) {
     @Volatile private var pharmaciesCache: List<NdaPharmacy>? = null
     @Volatile private var drugShopsCache: List<NdaPharmacy>? = null
-    @Volatile private var pharmaciesIndexed = false
-    @Volatile private var drugShopsIndexed = false
 
     private suspend fun ensureDatasetLoaded(datasetId: Int): List<NdaPharmacy> = withContext(Dispatchers.IO) {
         if (datasetId == 0) {
@@ -144,10 +145,10 @@ class NdaPharmacyService @Inject constructor(
                     lo = o.longitude,
                     r = o.isRetail,
                     d = o.district,
-                    s = "${o.name}\u001f${o.address}\u001f${o.street}\u001f${o.pharmacist}\u001f${o.district}",
+                    s = "${o.name}\u001f${o.address}\u001f${o.street}\u001f${o.pharmacist}\u001f${o.district}\u001f${o.premiseNo}",
                 )
             }
-            if (searchEngine.loadOutlets(0, compact) > 0) pharmaciesIndexed = true
+            searchEngine.loadOutlets(0, compact)
             list
         } else {
             drugShopsCache?.let { return@withContext it }
@@ -163,10 +164,10 @@ class NdaPharmacyService @Inject constructor(
                     lo = o.longitude,
                     r = o.isRetail,
                     d = o.district,
-                    s = "${o.name}\u001f${o.district}\u001f${o.address}\u001f${o.region}",
+                    s = "${o.name}\u001f${o.district}\u001f${o.address}\u001f${o.region}\u001f${o.premiseNo}",
                 )
             }
-            if (searchEngine.loadOutlets(1, compact) > 0) drugShopsIndexed = true
+            searchEngine.loadOutlets(1, compact)
             list
         }
     }
@@ -176,30 +177,37 @@ class NdaPharmacyService @Inject constructor(
         userLat: Double,
         userLng: Double,
         query: String = "",
+        district: String = "",
+        onlyRetail: Boolean = false,
         radiusKm: Double = 30.0,
-        limit: Int = 40,
+        limit: Int = 50,
     ): List<NdaPharmacy> {
         val list = ensureDatasetLoaded(datasetId)
+        val cleanQuery = query.trim()
+        val cleanDistrict = district.trim()
         val hits = searchEngine.queryOutlets(
             datasetId = datasetId,
             userLat = userLat,
             userLng = userLng,
             radiusKm = radiusKm,
-            query = query.trim(),
+            query = cleanQuery,
+            district = cleanDistrict,
+            onlyRetail = onlyRetail,
             limit = limit,
-            ignoreRadius = query.isNotBlank(),
+            ignoreRadius = cleanQuery.isNotEmpty() || (cleanDistrict.isNotEmpty() && cleanDistrict != "all"),
         )
         if (hits.isNotEmpty()) {
             return hits.mapNotNull { h ->
                 list.getOrNull(h.i)?.copy(distanceKm = h.d)
             }
         }
-        // Fallback widen if user is outside 30km radius
         val topHits = searchEngine.queryOutlets(
             datasetId = datasetId,
             userLat = userLat,
             userLng = userLng,
-            query = query.trim(),
+            query = cleanQuery,
+            district = cleanDistrict,
+            onlyRetail = onlyRetail,
             limit = limit,
             ignoreRadius = true,
         )
@@ -211,7 +219,7 @@ class NdaPharmacyService @Inject constructor(
         userLng: Double,
         destLat: Double,
         destLng: Double,
-        mode: String, // "boda_boda" | "driving" | "walking"
+        mode: String,
     ): RouteGeometryResult = withContext(Dispatchers.IO) {
         val osrmProfile = if (mode == "walking") "foot" else "driving"
         val url = "https://router.project-osrm.org/route/v1/$osrmProfile/$userLng,$userLat;$destLng,$destLat?overview=full&geometries=geojson"
@@ -232,6 +240,7 @@ class NdaPharmacyService @Inject constructor(
                     val lat = arr.getOrNull(1)?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@mapNotNull null
                     lng to lat
                 }
+                if (pts.size < 2) return@runCatching null
                 val km = ((distMeters / 1000.0) * 100.0).toInt() / 100.0
                 val mins = when (mode) {
                     "boda_boda" -> ((durSecs * 0.72) / 60.0).toInt().coerceAtLeast(1)
@@ -284,28 +293,43 @@ class NdaPharmacyService @Inject constructor(
     }
 }
 
-private const val OSM_RASTER_STYLE_JSON = """
-{
-  "version": 8,
-  "sources": {
-    "osm": {
-      "type": "raster",
-      "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      "tileSize": 256,
-      "attribution": "© OpenStreetMap contributors"
-    }
-  },
-  "layers": [
+private val UGANDA_DISTRICTS = listOf(
+    "All", "Kampala", "Wakiso", "Mukono", "Jinja", "Mbarara", "Gulu", "Mbale", "Lira", "Masaka", "Entebbe", "Fort Portal", "Arua", "Hoima", "Kabale", "Soroti"
+)
+
+private fun buildPharmacyMapStyleJson(isDark: Boolean): String {
+    val bgHex = if (isDark) "#0E1525" else "#EDF2F7"
+    return """
     {
-      "id": "osm-layer",
-      "type": "raster",
-      "source": "osm",
-      "minzoom": 0,
-      "maxzoom": 19
+      "version": 8,
+      "sources": {
+        "osm": {
+          "type": "raster",
+          "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+          "tileSize": 256,
+          "attribution": "© OpenStreetMap contributors"
+        }
+      },
+      "layers": [
+        {
+          "id": "bg-layer",
+          "type": "background",
+          "paint": { "background-color": "$bgHex" }
+        },
+        {
+          "id": "osm-layer",
+          "type": "raster",
+          "source": "osm",
+          "minzoom": 0,
+          "maxzoom": 19,
+          "paint": {
+            "raster-opacity": ${if (isDark) "0.78" else "1.0"}
+          }
+        }
+      ]
     }
-  ]
+    """.trimIndent()
 }
-"""
 
 @Composable
 fun PharmacyFinderScreen(
@@ -322,9 +346,11 @@ fun PharmacyFinderScreen(
     // Default Kampala coordinates (0.3476, 32.5825) matching DEFAULT_KAMPALA_COORDS
     var userLat by remember { mutableDoubleStateOf(0.3476) }
     var userLng by remember { mutableDoubleStateOf(32.5825) }
-    var outletTab by remember { mutableStateOf(0) } // 0 = NDA Pharmacies, 1 = Drug Shops
+    var outletTab by remember { mutableIntStateOf(0) } // 0 = NDA Pharmacies, 1 = Drug Shops
     var transportMode by remember { mutableStateOf("boda_boda") }
     var searchQuery by remember { mutableStateOf("") }
+    var selectedDistrict by remember { mutableStateOf("All") }
+    var retailOnly by remember { mutableStateOf(true) }
     var outlets by remember { mutableStateOf<List<NdaPharmacy>>(emptyList()) }
     var selectedOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
     var activeRoute by remember { mutableStateOf<RouteGeometryResult?>(null) }
@@ -358,16 +384,21 @@ fun PharmacyFinderScreen(
         }
     }
 
-    LaunchedEffect(outletTab, userLat, userLng, searchQuery) {
+    LaunchedEffect(outletTab, userLat, userLng, searchQuery, selectedDistrict, retailOnly) {
         loading = true
         val results = pharmacyService.searchNearby(
             datasetId = outletTab,
             userLat = userLat,
             userLng = userLng,
             query = searchQuery,
+            district = if (selectedDistrict == "All") "" else selectedDistrict,
+            onlyRetail = outletTab == 0 && retailOnly,
+            limit = 50,
         )
         outlets = results
-        selectedOutlet = results.firstOrNull()
+        if (selectedOutlet == null || results.none { it.premiseNo == selectedOutlet?.premiseNo && it.name == selectedOutlet?.name }) {
+            selectedOutlet = results.firstOrNull()
+        }
         loading = false
     }
 
@@ -404,21 +435,38 @@ fun PharmacyFinderScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 100.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 108.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        item {
+        // Header matching PharmacyFinderModal.tsx
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onBack)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = palette.secondary,
+                        border = BorderStroke(1.dp, palette.border),
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(DawaIcons.ArrowLeft, contentDescription = "Back", tint = palette.foreground, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Column {
-                        EditorialEyebrow(label = "Uganda NDA Registry", dotColor = Color(0xFF059669))
-                        Text("Pharmacy & Drug Shop Locator", style = typo.displaySmall)
+                        EditorialEyebrow(
+                            label = if (outletTab == 0) "NDA Licensed Pharmacies" else "NDA Licensed Drug Shops",
+                            dotColor = Color(0xFF059669),
+                        )
+                        Text("Uganda Outlet Locator", style = typo.displaySmall.copy(fontSize = 22.sp))
                     }
                 }
                 IconButton(
@@ -431,56 +479,106 @@ fun PharmacyFinderScreen(
                         }
                     }
                 ) {
-                    Icon(Icons.Default.MyLocation, contentDescription = "Center GPS", tint = palette.primary)
+                    Icon(DawaIcons.Crosshair, contentDescription = "Center GPS", tint = palette.primary, modifier = Modifier.size(20.dp))
                 }
             }
         }
 
         if (feedbackToast != null) {
-            item {
-                Text(feedbackToast!!, style = typo.caption.copy(color = palette.success))
+            item(key = "toast") {
+                Surface(
+                    shape = DawaShapes.md,
+                    color = palette.success.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, palette.success.copy(alpha = 0.3f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.success, modifier = Modifier.size(15.dp))
+                        Text(feedbackToast!!, style = typo.caption.copy(color = palette.foreground))
+                    }
+                }
             }
         }
 
-        item {
+        // Tabs: Pharmacies (3,827) vs Drug Shops (5,869)
+        item(key = "tabs") {
             EditorialSegmentRail(
                 options = listOf("NDA Pharmacies", "Licensed Drug Shops"),
                 selectedIndex = outletTab,
-                onSelect = { outletTab = it },
+                onSelect = {
+                    outletTab = it
+                    selectedOutlet = null
+                },
             )
         }
 
-        // MapLibre Native Android SDK Map Canvas + Transport Mode Overlay
-        item {
+        // Interactive MapLibre Native Android SDK Canvas + Boda/Drive/Walk Overlay
+        item(key = "map_card") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(265.dp)
+                    .height(310.dp)
                     .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
             ) {
                 MapLibreRouteView(
                     context = context,
+                    isDark = palette.isDark,
                     userLat = userLat,
                     userLng = userLng,
-                    outlets = outlets.take(25),
+                    outlets = outlets.take(35),
                     selectedOutlet = selectedOutlet,
                     route = activeRoute,
+                    onSelectOutlet = { clicked -> selectedOutlet = clicked },
                 )
 
-                // Floating Transport Mode Selector (Boda Boda / Drive / Walk)
+                // Top-left Outlet Count Pill
+                Surface(
+                    shape = DawaShapes.pill,
+                    color = Color(0xFF0A101D).copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (outletTab == 0) Color(0xFF10B981) else Color(0xFF0EA5E9)),
+                        )
+                        Text(
+                            text = "${outlets.size} nearby shown",
+                            style = typo.monoEyebrow.copy(color = Color.White, fontSize = 9.5.sp),
+                        )
+                    }
+                }
+
+                // Bottom-center Transport Mode Selector (Boda Boda / Drive / Walk)
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(10.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(Color(0xFF0A101D).copy(alpha = 0.82f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
                         .padding(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(
-                        Triple("boda_boda", "Boda", Icons.AutoMirrored.Filled.DirectionsBike),
-                        Triple("driving", "Drive", Icons.Default.DirectionsCar),
-                        Triple("walking", "Walk", Icons.AutoMirrored.Filled.DirectionsWalk),
+                        Triple("boda_boda", "Boda", DawaIcons.Bike),
+                        Triple("driving", "Drive", DawaIcons.Car),
+                        Triple("walking", "Walk", DawaIcons.Walk),
                     ).forEach { (key, label, icon) ->
                         val active = transportMode == key
                         Row(
@@ -490,7 +588,7 @@ fun PharmacyFinderScreen(
                                 .clickable { transportMode = key }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                             Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
@@ -500,34 +598,61 @@ fun PharmacyFinderScreen(
             }
         }
 
+        // Selected Outlet Active Route Summary Card
         if (activeRoute != null && selectedOutlet != null) {
-            item {
+            item(key = "active_route_banner") {
                 val r = activeRoute!!
                 val sel = selectedOutlet!!
-                EditorialCard(borderColor = palette.primary.copy(alpha = 0.35f), contentPadding = PaddingValues(16.dp)) {
+                EditorialCard(
+                    borderColor = Color(0xFF0D9488).copy(alpha = 0.45f),
+                    contentPadding = PaddingValues(16.dp),
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(sel.name, style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(DawaIcons.ShieldCheck, contentDescription = null, tint = Color(0xFF059669), modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = sel.name,
+                                    style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             Text(
                                 text = "${r.distanceKm} km · ~${r.durationMinutes} min (${transportMode.replace('_', ' ')}) · ${sel.district}",
-                                style = typo.caption.copy(color = palette.primary),
+                                style = typo.caption.copy(color = Color(0xFF0D9488), fontWeight = FontWeight.Medium),
                             )
+                            if (sel.premiseNo.isNotBlank()) {
+                                Text(
+                                    text = "NDA License: ${sel.premiseNo}${if (sel.pharmacist.isNotBlank()) " · Supt: ${sel.pharmacist}" else ""}",
+                                    style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
+                        Spacer(Modifier.width(10.dp))
                         Surface(
-                            modifier = Modifier.clickable {
+                            onClick = {
                                 mapsNavigation.launchExternalNavigation(sel.latitude, sel.longitude, sel.name, transportMode)
                             },
                             shape = CircleShape,
                             color = palette.primary,
                         ) {
-                            Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Navigation, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text("Go", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(DawaIcons.Navigation, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Start", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
@@ -535,50 +660,150 @@ fun PharmacyFinderScreen(
             }
         }
 
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Search name, street, pharmacist, or district...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = DawaShapes.pill,
-                modifier = Modifier.fillMaxWidth(),
-            )
+        // Search + District & Retail Filter Chips
+        item(key = "search_and_filters") {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search pharmacy, street, pharmacist, or license…") },
+                    leadingIcon = { Icon(DawaIcons.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(DawaIcons.ClosePlain, contentDescription = "Clear", modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = DawaShapes.pill,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = palette.card,
+                        unfocusedContainerColor = palette.card,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (outletTab == 0) {
+                        Surface(
+                            onClick = { retailOnly = !retailOnly },
+                            shape = DawaShapes.pill,
+                            color = if (retailOnly) Color(0xFF059669).copy(alpha = 0.14f) else palette.card,
+                            border = BorderStroke(1.dp, if (retailOnly) Color(0xFF059669) else palette.border),
+                        ) {
+                            Text(
+                                text = if (retailOnly) "Retail Only ✓" else "All Licenses",
+                                style = typo.caption.copy(
+                                    fontSize = 12.sp,
+                                    color = if (retailOnly) Color(0xFF059669) else palette.mutedForeground,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    UGANDA_DISTRICTS.forEach { dist ->
+                        val active = selectedDistrict == dist
+                        Surface(
+                            onClick = { selectedDistrict = dist },
+                            shape = DawaShapes.pill,
+                            color = if (active) palette.primary else palette.card,
+                            border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
+                        ) {
+                            Text(
+                                text = dist,
+                                style = typo.caption.copy(
+                                    fontSize = 12.sp,
+                                    color = if (active) palette.primaryForeground else palette.foreground,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (loading) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            item(key = "loading_row") {
+                Row(
+                    modifier = Modifier.padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Text("Indexing NDA licensed outlets via Rust engine...", style = typo.caption)
+                    Text("Ranking NDA licensed outlets by distance…", style = typo.caption)
+                }
+            }
+        } else if (outlets.isEmpty()) {
+            item(key = "empty_row") {
+                EditorialCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("No matching outlets found", style = typo.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(
+                            text = "Try clearing the search query or switching district filters to view nearby NDA licensed outlets.",
+                            style = typo.caption.copy(color = palette.mutedForeground),
+                        )
+                    }
                 }
             }
         } else {
-            items(outlets, key = { it.id.ifBlank { it.premiseNo + it.name } }) { outlet ->
+            items(
+                items = outlets,
+                key = { "${it.outletType}_${it.premiseNo}_${it.name}_${it.latitude}" },
+                contentType = { "nda_outlet_card" },
+            ) { outlet ->
                 val isSelected = selectedOutlet?.name == outlet.name && selectedOutlet?.latitude == outlet.latitude
                 EditorialCard(
                     onClick = { selectedOutlet = outlet },
                     borderColor = if (isSelected) palette.primary else palette.border,
                     contentPadding = PaddingValues(16.dp),
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Top,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(outlet.name, style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(
-                                    text = listOf(outlet.street, outlet.address, outlet.district).filter { it.isNotBlank() }.distinct().joinToString(", "),
+                                    text = outlet.name,
+                                    style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
+                                )
+                                Text(
+                                    text = listOf(outlet.street, outlet.address, outlet.district)
+                                        .filter { it.isNotBlank() }
+                                        .distinct()
+                                        .joinToString(", "),
                                     style = typo.caption.copy(color = palette.mutedForeground),
                                 )
+                                if (outlet.premiseNo.isNotBlank() || outlet.pharmacist.isNotBlank()) {
+                                    Text(
+                                        text = buildString {
+                                            if (outlet.premiseNo.isNotBlank()) append("NDA: ${outlet.premiseNo}")
+                                            if (outlet.pharmacist.isNotBlank()) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append(outlet.pharmacist)
+                                            }
+                                        },
+                                        style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color(0xFF059669)),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             outlet.distanceKm?.let { km ->
                                 Surface(shape = CircleShape, color = palette.secondary) {
                                     Text(
-                                        text = "${km} km",
+                                        text = "$km km",
                                         style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 10.sp),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     )
@@ -587,39 +812,48 @@ fun PharmacyFinderScreen(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Surface(
-                                modifier = Modifier.clickable {
+                                onClick = {
                                     mapsNavigation.launchExternalNavigation(outlet.latitude, outlet.longitude, outlet.name, transportMode)
                                 },
                                 shape = CircleShape,
                                 color = palette.primary.copy(alpha = 0.12f),
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Navigation, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(DawaIcons.Navigation, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
                                     Text("Directions", style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.Medium))
                                 }
                             }
                             if (!outlet.phone.isNullOrBlank()) {
                                 Surface(
-                                    modifier = Modifier.clickable { mapsNavigation.dialPhone(outlet.phone) },
+                                    onClick = { mapsNavigation.dialPhone(outlet.phone) },
                                     shape = CircleShape,
                                     color = palette.secondary,
                                 ) {
-                                    Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Call, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Icon(DawaIcons.Phone, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(13.dp))
                                         Text("Call", style = typo.caption)
                                     }
                                 }
                             }
                             Surface(
-                                modifier = Modifier.clickable { verifyDialogOutlet = outlet },
+                                onClick = { verifyDialogOutlet = outlet },
                                 shape = CircleShape,
                                 color = palette.success.copy(alpha = 0.12f),
                             ) {
-                                Row(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = palette.success, modifier = Modifier.size(13.dp))
-                                    Spacer(Modifier.width(4.dp))
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.success, modifier = Modifier.size(13.dp))
                                     Text("Verify", style = typo.caption.copy(color = palette.success))
                                 }
                             }
@@ -631,27 +865,56 @@ fun PharmacyFinderScreen(
     }
 }
 
+private class PharmacyMapController(
+    val mapView: MapView,
+) {
+    var map: MapLibreMap? = null
+    var styleReady: Boolean = false
+    var appliedDarkStyle: Boolean? = null
+    var lastCameraKey: String = ""
+}
+
+/**
+ * Single-`setStyle` MapLibre Native view matching `PharmacyRouteMap.tsx`:
+ * Initializes layers once (including bundled offline `ugandaBoundary.json` fallback outline,
+ * glowing teal `#0D9488` route line, user blue beacon, emerald pharmacy pins, sky-blue drug shop
+ * pins, and highlighted selected pin) and updates `GeoJsonSource` data cleanly without resetting
+ * tiles on recomposition. Supports tapping pins directly on the map!
+ */
 @Composable
 private fun MapLibreRouteView(
     context: Context,
+    isDark: Boolean,
     userLat: Double,
     userLng: Double,
     outlets: List<NdaPharmacy>,
     selectedOutlet: NdaPharmacy?,
     route: RouteGeometryResult?,
+    onSelectOutlet: (NdaPharmacy) -> Unit,
 ) {
     remember { MapLibre.getInstance(context) }
-    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    val ugandaGeoJson = remember {
+        runCatching {
+            context.assets.open("maps/ugandaBoundary.json").bufferedReader().use { it.readText() }
+        }.getOrDefault("""{"type":"FeatureCollection","features":[]}""")
+    }
+    val currentOutlets by rememberUpdatedState(outlets)
+    val currentOnSelect by rememberUpdatedState(onSelectOutlet)
+
+    val controller = remember {
+        val mv = MapView(context).apply { onCreate(null) }
+        PharmacyMapController(mv)
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> controller.mapView.onStart()
+                Lifecycle.Event.ON_RESUME -> controller.mapView.onResume()
+                Lifecycle.Event.ON_PAUSE -> controller.mapView.onPause()
+                Lifecycle.Event.ON_STOP -> controller.mapView.onStop()
+                Lifecycle.Event.ON_DESTROY -> controller.mapView.onDestroy()
                 else -> Unit
             }
         }
@@ -659,48 +922,228 @@ private fun MapLibreRouteView(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val routeGeoJson = remember(route) { buildRouteGeoJson(route) }
+    val outletsGeoJson = remember(outlets, selectedOutlet) { buildOutletsGeoJson(outlets, selectedOutlet) }
+    val userGeoJson = remember(userLat, userLng) { buildUserGeoJson(userLat, userLng) }
+
     AndroidView(
-        factory = { mapView },
+        factory = {
+            controller.mapView.apply {
+                getMapAsync { map ->
+                    controller.map = map
+                    map.uiSettings.isAttributionEnabled = false
+                    map.uiSettings.isLogoEnabled = false
+                    map.uiSettings.isCompassEnabled = true
+                    map.addOnMapClickListener { latLng ->
+                        val screenPt = map.projection.toScreenLocation(latLng)
+                        val hits = map.queryRenderedFeatures(screenPt, "outlets-pin-layer", "outlets-selected-layer")
+                        val idx = hits.firstOrNull()?.getNumberProperty("idx")?.toInt()
+                        if (idx != null) {
+                            currentOutlets.getOrNull(idx)?.let { currentOnSelect(it) }
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
+            }
+        },
         modifier = Modifier.fillMaxSize(),
         update = { mv ->
             mv.getMapAsync { map ->
-                val targetLat = selectedOutlet?.latitude ?: userLat
-                val targetLng = selectedOutlet?.longitude ?: userLng
-                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng((userLat + targetLat) / 2.0, (userLng + targetLng) / 2.0), 12.5))
+                fun syncSourcesAndCamera(style: Style) {
+                    style.getSourceAs<GeoJsonSource>("route-src")?.setGeoJson(routeGeoJson)
+                    style.getSourceAs<GeoJsonSource>("outlets-src")?.setGeoJson(outletsGeoJson)
+                    style.getSourceAs<GeoJsonSource>("user-src")?.setGeoJson(userGeoJson)
 
-                val routeCoordsJson = (route?.coordinatesLngLat ?: emptyList())
-                    .joinToString(",") { "[${it.first},${it.second}]" }
-                val routeGeoJson = """{"type":"Feature","geometry":{"type":"LineString","coordinates":[$routeCoordsJson]}}"""
-
-                val pointsFeatures = buildString {
-                    append("""{"type":"Feature","properties":{"kind":"user"},"geometry":{"type":"Point","coordinates":[$userLng,$userLat]}}""")
-                    outlets.forEach { o ->
-                        append(",")
-                        val kind = if (selectedOutlet?.name == o.name) "selected" else "outlet"
-                        append("""{"type":"Feature","properties":{"kind":"$kind"},"geometry":{"type":"Point","coordinates":[${o.longitude},${o.latitude}]}}""")
+                    val camKey = "${"%.4f".format(userLat)}:${"%.4f".format(userLng)}:${selectedOutlet?.name}:${outlets.size}"
+                    if (controller.lastCameraKey != camKey) {
+                        controller.lastCameraKey = camKey
+                        val sel = selectedOutlet
+                        if (sel != null && (sel.latitude != userLat || sel.longitude != userLng)) {
+                            runCatching {
+                                val bounds = LatLngBounds.Builder()
+                                    .include(LatLng(userLat, userLng))
+                                    .include(LatLng(sel.latitude, sel.longitude))
+                                    .build()
+                                map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 110), 650)
+                            }.onFailure {
+                                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(sel.latitude, sel.longitude), 13.5))
+                            }
+                        } else {
+                            map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(userLat, userLng), 13.0))
+                        }
                     }
                 }
-                val pointsGeoJson = """{"type":"FeatureCollection","features":[$pointsFeatures]}"""
 
-                map.setStyle(Style.Builder().fromJson(OSM_RASTER_STYLE_JSON)) { style ->
-                    style.addSource(GeoJsonSource("route-src", routeGeoJson))
-                    style.addLayer(
-                        LineLayer("route-layer", "route-src").withProperties(
-                            PropertyFactory.lineColor("#0066CC"),
-                            PropertyFactory.lineWidth(4.5f),
+                if (controller.appliedDarkStyle != isDark || !controller.styleReady) {
+                    controller.appliedDarkStyle = isDark
+                    controller.styleReady = false
+                    map.setStyle(Style.Builder().fromJson(buildPharmacyMapStyleJson(isDark))) { style ->
+                        // Offline Uganda border layer so geography is clear even without internet
+                        style.addSource(GeoJsonSource("uganda-src", ugandaGeoJson))
+                        style.addLayer(
+                            FillLayer("uganda-fill", "uganda-src").withProperties(
+                                PropertyFactory.fillColor(if (isDark) "#16243B" else "#E2E8F0"),
+                                PropertyFactory.fillOpacity(0.18f),
+                            )
                         )
-                    )
-                    style.addSource(GeoJsonSource("pts-src", pointsGeoJson))
-                    style.addLayer(
-                        CircleLayer("pts-layer", "pts-src").withProperties(
-                            PropertyFactory.circleRadius(6.5f),
-                            PropertyFactory.circleColor("#10B981"),
-                            PropertyFactory.circleStrokeWidth(2f),
-                            PropertyFactory.circleStrokeColor("#FFFFFF"),
+                        style.addLayer(
+                            LineLayer("uganda-outline", "uganda-src").withProperties(
+                                PropertyFactory.lineColor(if (isDark) "#38BDF8" else "#64748B"),
+                                PropertyFactory.lineWidth(1.2f),
+                                PropertyFactory.lineOpacity(0.45f),
+                            )
                         )
-                    )
+
+                        // Route Glow + Core Line matching PharmacyRouteMap.tsx
+                        style.addSource(GeoJsonSource("route-src", routeGeoJson))
+                        style.addLayer(
+                            LineLayer("route-glow-layer", "route-src").withProperties(
+                                PropertyFactory.lineColor("#0D9488"),
+                                PropertyFactory.lineWidth(9f),
+                                PropertyFactory.lineOpacity(0.35f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                            )
+                        )
+                        style.addLayer(
+                            LineLayer("route-core-layer", "route-src").withProperties(
+                                PropertyFactory.lineColor("#0F766E"),
+                                PropertyFactory.lineWidth(4.5f),
+                                PropertyFactory.lineOpacity(0.95f),
+                                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                            )
+                        )
+
+                        // NDA Pharmacies & Drug Shops pins
+                        style.addSource(GeoJsonSource("outlets-src", outletsGeoJson))
+                        style.addLayer(
+                            CircleLayer("outlets-pin-layer", "outlets-src")
+                                .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(false)))
+                                .withProperties(
+                                    PropertyFactory.circleRadius(7.5f),
+                                    PropertyFactory.circleColor(
+                                        Expression.match(
+                                            Expression.get("outletType"),
+                                            Expression.literal("drug_shop"),
+                                            Expression.color(android.graphics.Color.parseColor("#0284C7")),
+                                            Expression.color(android.graphics.Color.parseColor("#10B981")),
+                                        )
+                                    ),
+                                    PropertyFactory.circleStrokeWidth(2.2f),
+                                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                                )
+                        )
+                        style.addLayer(
+                            CircleLayer("outlets-selected-layer", "outlets-src")
+                                .withFilter(Expression.eq(Expression.get("selected"), Expression.literal(true)))
+                                .withProperties(
+                                    PropertyFactory.circleRadius(11f),
+                                    PropertyFactory.circleColor("#0066CC"),
+                                    PropertyFactory.circleStrokeWidth(3f),
+                                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                                )
+                        )
+
+                        // User GPS Location Halo + Beacon
+                        style.addSource(GeoJsonSource("user-src", userGeoJson))
+                        style.addLayer(
+                            CircleLayer("user-halo-layer", "user-src").withProperties(
+                                PropertyFactory.circleRadius(15f),
+                                PropertyFactory.circleColor("#2E90FA"),
+                                PropertyFactory.circleOpacity(0.24f),
+                            )
+                        )
+                        style.addLayer(
+                            CircleLayer("user-dot-layer", "user-src").withProperties(
+                                PropertyFactory.circleRadius(7f),
+                                PropertyFactory.circleColor("#0066CC"),
+                                PropertyFactory.circleStrokeWidth(2.5f),
+                                PropertyFactory.circleStrokeColor("#FFFFFF"),
+                            )
+                        )
+
+                        controller.styleReady = true
+                        syncSourcesAndCamera(style)
+                    }
+                } else {
+                    map.style?.let { syncSourcesAndCamera(it) }
                 }
             }
         },
     )
+}
+
+private fun buildRouteGeoJson(route: RouteGeometryResult?): String {
+    val pts = route?.coordinatesLngLat.orEmpty()
+    if (pts.size < 2) {
+        return """{"type":"FeatureCollection","features":[]}"""
+    }
+    val coords = JSONArray()
+    for ((lng, lat) in pts) {
+        if (lng.isFinite() && lat.isFinite()) {
+            coords.put(JSONArray().put(lng).put(lat))
+        }
+    }
+    if (coords.length() < 2) {
+        return """{"type":"FeatureCollection","features":[]}"""
+    }
+    val feature = JSONObject()
+        .put("type", "Feature")
+        .put("properties", JSONObject())
+        .put("geometry", JSONObject().put("type", "LineString").put("coordinates", coords))
+    return JSONObject()
+        .put("type", "FeatureCollection")
+        .put("features", JSONArray().put(feature))
+        .toString()
+}
+
+private fun buildOutletsGeoJson(
+    outlets: List<NdaPharmacy>,
+    selectedOutlet: NdaPharmacy?,
+): String {
+    val features = JSONArray()
+    outlets.forEachIndexed { idx, o ->
+        if (!o.latitude.isFinite() || !o.longitude.isFinite()) return@forEachIndexed
+        val isSel = selectedOutlet != null &&
+            selectedOutlet.name == o.name &&
+            selectedOutlet.latitude == o.latitude &&
+            selectedOutlet.longitude == o.longitude
+        val props = JSONObject()
+            .put("idx", idx)
+            .put("name", o.name)
+            .put("outletType", o.outletType)
+            .put("selected", isSel)
+        val geom = JSONObject()
+            .put("type", "Point")
+            .put("coordinates", JSONArray().put(o.longitude).put(o.latitude))
+        features.put(
+            JSONObject()
+                .put("type", "Feature")
+                .put("properties", props)
+                .put("geometry", geom)
+        )
+    }
+    return JSONObject()
+        .put("type", "FeatureCollection")
+        .put("features", features)
+        .toString()
+}
+
+private fun buildUserGeoJson(userLat: Double, userLng: Double): String {
+    val features = JSONArray()
+    if (userLat.isFinite() && userLng.isFinite()) {
+        features.put(
+            JSONObject()
+                .put("type", "Feature")
+                .put("properties", JSONObject().put("kind", "user"))
+                .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(userLng).put(userLat)))
+        )
+    }
+    return JSONObject()
+        .put("type", "FeatureCollection")
+        .put("features", features)
+        .toString()
 }

@@ -22,11 +22,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,11 +46,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import java.text.SimpleDateFormat
@@ -131,7 +127,11 @@ fun OnboardingScreen(
                         .border(1.dp, palette.border, RoundedCornerShape(12.dp))
                         .padding(6.dp),
                 ) {
-                    AsyncImage(model = "file:///android_asset/images/logo.webp", contentDescription = "Dawa Lens")
+                    DawaAssetImage(
+                        assetPath = "images/logo.webp",
+                        contentDescription = "Dawa Lens",
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
                 Text("Dawa Lens", style = typo.body.copy(fontSize = 15.sp, color = palette.foreground))
             }
@@ -174,7 +174,7 @@ fun OnboardingScreen(
                         value = name,
                         onValueChange = { name = it },
                         placeholder = { Text("e.g. Sarah Nakato") },
-                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        leadingIcon = { Icon(DawaIcons.User, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         singleLine = true,
                         shape = DawaShapes.inputField,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -200,7 +200,7 @@ fun OnboardingScreen(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = palette.mutedForeground)
+                            Icon(DawaIcons.Calendar, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 text = dateOfBirth.ifBlank { "Select your date of birth" },
@@ -232,7 +232,7 @@ fun OnboardingScreen(
                     onClick = { viewModel.submitOnboarding(name, dateOfBirth, gender, onCompleted) },
                     modifier = Modifier.fillMaxWidth(),
                     trailingChip = {
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                        Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
                     },
                 )
             }
@@ -242,7 +242,7 @@ fun OnboardingScreen(
             modifier = Modifier.align(Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.Shield, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(13.dp))
+            Icon(DawaIcons.ShieldDone, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(13.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 text = "Protected by AES-256 SQLCipher & Uganda DPA safeguards",

@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -94,6 +92,7 @@ import com.dawainnovation.lens.feature.settings.SettingsScreen
 import com.dawainnovation.lens.ui.components.FloatingBottomDock
 import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
@@ -104,6 +103,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 data class StartupUpdatePrompt(
@@ -297,7 +299,14 @@ fun DawaAppShell(
 
     val fullScreenRoutes = setOf("welcome", "auth", "onboarding", "scan")
     val isFullScreen = fullScreenRoutes.any { currentRoute.startsWith(it) }
-    val activeReminderCount = remember(scopedReminders) { scopedReminders.count { it.enabled } }
+    val pendingReminderCount = remember(scopedReminders, allDoseLogs) {
+        val todayPrefix = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val loggedIds = allDoseLogs.asSequence()
+            .filter { it.actionTime.startsWith(todayPrefix) && it.action != "snoozed" }
+            .map { it.reminderId }
+            .toSet()
+        scopedReminders.count { it.enabled && it.id !in loggedIds }
+    }
 
     Box(
         modifier = Modifier
@@ -345,6 +354,7 @@ fun DawaAppShell(
                 ) {
                     composable("welcome") {
                         WelcomeScreen(
+                            haptics = shellViewModel.haptics,
                             onFinished = {
                                 authViewModel.finishWelcome {
                                     navController.navigate("auth") {
@@ -422,6 +432,9 @@ fun DawaAppShell(
                             onOpenMedicineInfo = { medName ->
                                 navController.navigate("medicine_info/${Uri.encode(medName)}")
                             },
+                            onEditReminder = { editId ->
+                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                            },
                         )
                     }
 
@@ -439,6 +452,9 @@ fun DawaAppShell(
                             onCreateReminder = { medName ->
                                 navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
                             },
+                            onEditReminder = { editId ->
+                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                            },
                         )
                     }
 
@@ -452,6 +468,9 @@ fun DawaAppShell(
                             onCreateReminder = { medName ->
                                 navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
                             },
+                            onEditReminder = { editId ->
+                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                            },
                         )
                     }
 
@@ -462,6 +481,8 @@ fun DawaAppShell(
                             onEditReminder = { editId ->
                                 navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
                             },
+                            onOpenMedications = { navigateSmart(navController, "medications") },
+                            onOpenMedVault = { navigateSmart(navController, "medvault") },
                         )
                     }
 
@@ -484,20 +505,28 @@ fun DawaAppShell(
                     }
 
                     composable("history") {
-                        HistoryScreen(repository = shellViewModel.repository)
+                        HistoryScreen(
+                            repository = shellViewModel.repository,
+                            onNavigate = { route -> navigateSmart(navController, route) },
+                        )
                     }
 
                     composable("medications") {
                         MedicationsScreen(
                             repository = shellViewModel.repository,
                             onCreateReminder = { medName, dosage ->
-                                navController.navigate(
-                                    "add_reminder?medName=${Uri.encode(medName)}&dose=${Uri.encode(dosage)}"
-                                )
+                                if (medName.isBlank()) {
+                                    navController.navigate("add_reminder")
+                                } else {
+                                    navController.navigate(
+                                        "add_reminder?medName=${Uri.encode(medName)}&dose=${Uri.encode(dosage)}"
+                                    )
+                                }
                             },
                             onOpenMonograph = { medName ->
                                 navController.navigate("medicine_info/${Uri.encode(medName)}")
                             },
+                            onOpenMedVault = { navigateSmart(navController, "medvault") },
                         )
                     }
 
@@ -505,6 +534,10 @@ fun DawaAppShell(
                         MedVaultScreen(
                             repository = shellViewModel.repository,
                             onOpenPharmacies = { navigateSmart(navController, "pharmacies") },
+                            onOpenMedications = { navigateSmart(navController, "medications") },
+                            onOpenMonograph = { medName ->
+                                navController.navigate("medicine_info/${Uri.encode(medName)}")
+                            },
                         )
                     }
 
@@ -521,12 +554,18 @@ fun DawaAppShell(
                         InteractionsScreen(
                             repository = shellViewModel.repository,
                             searchEngine = shellViewModel.searchEngine,
+                            apiService = shellViewModel.apiService,
+                            haptics = shellViewModel.haptics,
                             onConsultDawaGpt = { prompt -> dawaGptViewModel.open("interactions", prompt) },
                         )
                     }
 
                     composable("family") {
-                        FamilyHubScreen(repository = shellViewModel.repository)
+                        FamilyHubScreen(
+                            repository = shellViewModel.repository,
+                            haptics = shellViewModel.haptics,
+                            onNavigate = { route -> navigateSmart(navController, route) },
+                        )
                     }
 
                     composable("wellness") {
@@ -534,18 +573,26 @@ fun DawaAppShell(
                             repository = shellViewModel.repository,
                             searchEngine = shellViewModel.searchEngine,
                             apiService = shellViewModel.apiService,
+                            haptics = shellViewModel.haptics,
                         )
                     }
 
                     composable("travel") {
-                        TravelCompanionScreen(repository = shellViewModel.repository)
+                        TravelCompanionScreen(
+                            repository = shellViewModel.repository,
+                            apiService = shellViewModel.apiService,
+                            locationManager = shellViewModel.locationManager,
+                            haptics = shellViewModel.haptics,
+                        )
                     }
 
                     composable("report") {
                         ReportScreen(
                             repository = shellViewModel.repository,
                             searchEngine = shellViewModel.searchEngine,
+                            apiService = shellViewModel.apiService,
                             pdfGenerator = shellViewModel.pdfGenerator,
+                            haptics = shellViewModel.haptics,
                         )
                     }
 
@@ -568,7 +615,7 @@ fun DawaAppShell(
         // Floating Frosted Capsule Bottom Dock
         FloatingBottomDock(
             currentRoute = currentRoute.substringBefore("?"),
-            pendingReminderCount = activeReminderCount,
+            pendingReminderCount = pendingReminderCount,
             haptics = shellViewModel.haptics,
             onNavigate = { route -> navigateSingleTop(navController, route) },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -625,7 +672,7 @@ fun DawaAppShell(
                 },
                 icon = {
                     Icon(
-                        imageVector = Icons.Default.SystemUpdate,
+                        imageVector = DawaIcons.Download,
                         contentDescription = null,
                         tint = palette.primary,
                         modifier = Modifier.size(28.dp),
@@ -699,10 +746,22 @@ private fun navigateSingleTop(navController: NavHostController, route: String) {
         navController.navigate("scan") { launchSingleTop = true }
         return
     }
+    if (route == "dashboard") {
+        // Pop any child sub-page (travel, medvault, interactions, etc.) cleanly back to Home
+        // without restoring cached sub-routes over DashboardScreen.
+        val popped = navController.popBackStack("dashboard", inclusive = false)
+        if (!popped && navController.currentDestination?.route != "dashboard") {
+            navController.navigate("dashboard") {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+        return
+    }
     navController.navigate(route) {
-        popUpTo("dashboard") { saveState = true }
+        popUpTo("dashboard") { inclusive = false; saveState = false }
         launchSingleTop = true
-        restoreState = true
+        restoreState = false
     }
 }
 

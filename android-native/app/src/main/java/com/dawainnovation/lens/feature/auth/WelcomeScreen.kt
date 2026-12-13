@@ -1,6 +1,13 @@
 package com.dawainnovation.lens.feature.auth
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,33 +28,42 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.dawainnovation.lens.core.util.HapticImpactStyle
+import com.dawainnovation.lens.core.util.NativeHapticsManager
+import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
-import com.dawainnovation.lens.ui.components.EditorialPillButton
+import com.dawainnovation.lens.ui.icons.DawaIcons
+import com.dawainnovation.lens.ui.theme.DawaMotion
+import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.launch
+import kotlin.math.absoluteValue
 
+@Immutable
 private data class WelcomeStepSpec(
     val index: String,
     val category: String,
@@ -54,17 +71,19 @@ private data class WelcomeStepSpec(
     val accent: String,
     val subtitle: String,
     val assetPath: String,
+    val icon: ImageVector,
     val meta: String,
 )
 
-private val WELCOME_STEPS = listOf(
+private val ONBOARDING_STEPS = listOf(
     WelcomeStepSpec(
         index = "01",
         category = "Welcome",
         headline = "Karibu,",
         accent = "Dawa Lens.",
         subtitle = "A personal pharmacist in your pocket — built for patients and families across East Africa.",
-        assetPath = "file:///android_asset/images/onboarding/step-1-welcome.webp",
+        assetPath = "images/onboarding/step-1-welcome.webp",
+        icon = DawaIcons.Sparkles,
         meta = "Offline-first · EN / LG / SW",
     ),
     WelcomeStepSpec(
@@ -73,7 +92,8 @@ private val WELCOME_STEPS = listOf(
         headline = "Snap. Identify.",
         accent = "Know.",
         subtitle = "Point your camera at any loose capsule, blister strip, or paper envelope to decode strength and usage in seconds.",
-        assetPath = "file:///android_asset/images/onboarding/step-2-scan.webp",
+        assetPath = "images/onboarding/step-2-scan.webp",
+        icon = DawaIcons.Search,
         meta = "On-device OCR · Sub-ms Rust search",
     ),
     WelcomeStepSpec(
@@ -82,7 +102,8 @@ private val WELCOME_STEPS = listOf(
         headline = "Clinical data,",
         accent = "verified.",
         subtitle = "Authoritative guidance on dosages, side effects, and FDA boxed warnings cross-checked against essential medicine registries.",
-        assetPath = "file:///android_asset/images/onboarding/step-3-safety.webp",
+        assetPath = "images/onboarding/step-3-safety.webp",
+        icon = DawaIcons.ShieldCheck,
         meta = "EMLU · NIH RxNorm · OpenFDA",
     ),
     WelcomeStepSpec(
@@ -91,7 +112,8 @@ private val WELCOME_STEPS = listOf(
         headline = "Meal & drug",
         accent = "shield.",
         subtitle = "Proactively flags drug-drug conflicts alongside everyday Ugandan meals — from calcium-rich mukene to potassium-rich matooke.",
-        assetPath = "file:///android_asset/images/onboarding/step-4-interactions.webp",
+        assetPath = "images/onboarding/step-4-interactions.webp",
+        icon = DawaIcons.Scan,
         meta = "Real-time clinical & dietary matrix",
     ),
     WelcomeStepSpec(
@@ -100,7 +122,8 @@ private val WELCOME_STEPS = listOf(
         headline = "Never miss",
         accent = "a dose.",
         subtitle = "Calm, battery-resilient reminders engineered for real Android devices, with instant Take, Snooze, and Skip actions.",
-        assetPath = "file:///android_asset/images/onboarding/step-5-reminders.webp",
+        assetPath = "images/onboarding/step-5-reminders.webp",
+        icon = DawaIcons.Bell,
         meta = "Exact native alarm watchdog",
     ),
     WelcomeStepSpec(
@@ -109,7 +132,8 @@ private val WELCOME_STEPS = listOf(
         headline = "Care for",
         accent = "everyone.",
         subtitle = "Coordinate prescriptions, stock counts, and live dose confirmations for aging parents and children from one place.",
-        assetPath = "file:///android_asset/images/onboarding/step-6-family.webp",
+        assetPath = "images/onboarding/step-6-family.webp",
+        icon = DawaIcons.Users,
         meta = "Shared caregiver sync · PDF reports",
     ),
     WelcomeStepSpec(
@@ -117,9 +141,10 @@ private val WELCOME_STEPS = listOf(
         category = "NDA Registry",
         headline = "Verified local",
         accent = "pharmacies.",
-        subtitle = "Locate 1,800+ licensed Uganda National Drug Authority pharmacies by proximity — even when mobile data drops.",
-        assetPath = "file:///android_asset/images/onboarding/step-7-guidance.webp",
-        meta = "1,800+ NDA licensed pharmacies",
+        subtitle = "Locate 3,800+ licensed Uganda National Drug Authority pharmacies by proximity — even when mobile data drops.",
+        assetPath = "images/onboarding/step-7-guidance.webp",
+        icon = DawaIcons.Globe,
+        meta = "3,800+ NDA licensed pharmacies",
     ),
     WelcomeStepSpec(
         index = "08",
@@ -127,227 +152,394 @@ private val WELCOME_STEPS = listOf(
         headline = "Clarity for",
         accent = "every dose.",
         subtitle = "Begin your personalized clinical lens in under a minute — private, offline-capable, and built around your daily routine.",
-        assetPath = "file:///android_asset/images/onboarding/step-8-ready.webp",
+        assetPath = "images/onboarding/step-8-ready.webp",
+        icon = DawaIcons.Sparkles,
         meta = "Private · Encrypted local persistence",
     ),
 )
 
+/**
+ * Full-screen 8-step photographic editorial onboarding matching `src/pages/WelcomePage.tsx` 1:1.
+ * Full-bleed edge-to-edge photography in the background with directional dark scrims and crisp
+ * foreground wordmark, mono step counter, headline + italic Instrument Serif accent, hairline
+ * progress rail, and tactile Continue / Get Started roll pill.
+ */
 @Composable
 fun WelcomeScreen(
+    haptics: NativeHapticsManager,
     onFinished: () -> Unit,
 ) {
-    val palette = DawaTheme.palette
     val typo = DawaTheme.typography
-    val pagerState = rememberPagerState(pageCount = { WELCOME_STEPS.size })
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState(pageCount = { ONBOARDING_STEPS.size })
 
-    Column(
+    val currentStep = pagerState.currentPage
+    val step = ONBOARDING_STEPS[currentStep]
+    val isLast = currentStep == ONBOARDING_STEPS.lastIndex
+
+    val frostedBg = Color(0xFF0A101D).copy(alpha = 0.62f)
+    val frostedBorder = Color.White.copy(alpha = 0.18f)
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .background(Color(0xFF060709)),
     ) {
-        // Top Brand + Skip Bar
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.secondary)
-                        .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(12.dp))
-                        .padding(6.dp),
-                ) {
-                    AsyncImage(
-                        model = "file:///android_asset/images/logo.webp",
-                        contentDescription = "Dawa Lens",
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Column {
-                    Text("Dawa Lens", style = typo.body.copy(fontSize = 15.sp, color = palette.foreground))
-                    Text("0${pagerState.currentPage + 1} / 08", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
-                }
-            }
-            if (pagerState.currentPage < WELCOME_STEPS.lastIndex) {
-                TextButton(onClick = onFinished) {
-                    Text("SKIP", style = typo.monoEyebrow.copy(color = palette.mutedForeground))
-                }
-            }
-        }
-
-        // 8-segment hairline progress strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            WELCOME_STEPS.indices.forEach { idx ->
-                val bg = animateColorAsState(
-                    targetValue = when {
-                        idx == pagerState.currentPage -> palette.primary
-                        idx < pagerState.currentPage -> palette.foreground.copy(alpha = 0.35f)
-                        else -> palette.border
-                    },
-                    label = "stepBar",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .background(bg.value)
-                        .clickable { scope.launch { pagerState.animateScrollToPage(idx) } }
-                )
-            }
-        }
-
-        // Main Pager Card
+        // 1. Full-Bleed Edge-to-Edge Photographic Pager with Settle-Zoom
         HorizontalPager(
             state = pagerState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            pageSpacing = 16.dp,
+            modifier = Modifier.fillMaxSize(),
         ) { page ->
-            val step = WELCOME_STEPS[page]
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+            val settleScale by animateFloatAsState(
+                targetValue = 1f + (pageOffset.coerceIn(0f, 1f) * 0.06f),
+                animationSpec = DawaMotion.editorialTween(600),
+                label = "welcomeBgZoom",
+            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                DawaAssetImage(
+                    assetPath = ONBOARDING_STEPS[page].assetPath,
+                    contentDescription = "${ONBOARDING_STEPS[page].headline} ${ONBOARDING_STEPS[page].accent}",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = settleScale
+                            scaleY = settleScale
+                        },
+                )
+            }
+        }
+
+        // 2. Directional Edge-Blend Scrims (matching WelcomePage.tsx lines 222-224)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF060709).copy(alpha = 0.82f),
+                            Color(0xFF060709).copy(alpha = 0.35f),
+                            Color.Transparent,
+                        )
+                    )
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.74f)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0.0f to Color.Transparent,
+                            0.38f to Color(0xFF060709).copy(alpha = 0.82f),
+                            1.0f to Color(0xFF060709),
+                        )
+                    )
+                ),
+        )
+
+        // 3. Foreground Stage (Top Editorial Bar + Bottom Editorial Copy & Controls)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Top Bar: Wordmark + Skip Intro Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(frostedBg)
+                            .border(1.dp, frostedBorder, CircleShape)
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        DawaAssetImage(
+                            assetPath = "images/logo.webp",
+                            contentDescription = "Dawa Lens",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Dawa Lens")
+                                withStyle(
+                                    SpanStyle(
+                                        fontSize = 9.sp,
+                                        color = Color.White.copy(alpha = 0.55f),
+                                        baselineShift = BaselineShift.Superscript,
+                                    )
+                                ) {
+                                    append("®")
+                                }
+                            },
+                            style = typo.body.copy(
+                                fontSize = 16.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White,
+                            ),
+                        )
+                        Text(
+                            text = "CLINICAL SUITE",
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 9.sp,
+                                color = Color.White.copy(alpha = 0.55f),
+                            ),
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier.clickable {
+                        haptics.selection(view)
+                        onFinished()
+                    },
+                    shape = DawaShapes.pill,
+                    color = frostedBg,
+                    border = BorderStroke(1.dp, frostedBorder),
+                ) {
+                    Text(
+                        text = "Skip Intro",
+                        style = typo.caption.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.88f),
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+            }
+
+            // Bottom-Anchored Editorial Stage
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(palette.card)
-                    .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(28.dp)),
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.52f)
-                        .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                ) {
-                    AsyncImage(
-                        model = step.assetPath,
-                        contentDescription = step.category,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)),
+                AnimatedContent(
+                    targetState = step,
+                    transitionSpec = {
+                        (fadeIn(DawaMotion.editorialTween(320)) + slideInVertically(DawaMotion.editorialTween(320)) { it / 5 })
+                            .togetherWith(fadeOut(DawaMotion.editorialTween(200)) + slideOutVertically(DawaMotion.editorialTween(200)) { -it / 6 })
+                    },
+                    label = "welcomeCopy",
+                ) { target ->
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(frostedBg)
+                                    .border(1.dp, frostedBorder, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = target.icon,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.92f),
+                                    modifier = Modifier.size(15.dp),
                                 )
+                            }
+                            EditorialEyebrow(
+                                index = "${target.index} of 0${ONBOARDING_STEPS.size}",
+                                label = target.category,
+                                onDark = true,
                             )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(16.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
-                            .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = target.headline,
+                                style = typo.displayLarge.copy(
+                                    fontSize = 40.sp,
+                                    lineHeight = 40.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                ),
+                            )
+                            Text(
+                                text = target.accent,
+                                style = typo.serifAccent.copy(
+                                    fontSize = 43.sp,
+                                    lineHeight = 42.sp,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                ),
+                            )
+                        }
+
+                        Text(
+                            text = target.subtitle,
+                            style = typo.body.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 23.sp,
+                                color = Color.White.copy(alpha = 0.82f),
+                            ),
+                        )
+                    }
+                }
+
+                // Quiet Metadata Strip + Segmented Hairline Progress Rail + Action Pill Row
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = step.meta.uppercase(),
-                            style = typo.monoEyebrow.copy(color = Color.White, fontSize = 9.5.sp),
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.55f),
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "${step.index} / 0${ONBOARDING_STEPS.size}",
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 10.sp,
+                                color = Color.White.copy(alpha = 0.45f),
+                            ),
                         )
                     }
-                }
 
-                Column(
-                    modifier = Modifier
-                        .weight(0.48f)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        EditorialEyebrow(
-                            index = step.index,
-                            label = step.category,
-                            dotColor = palette.primary,
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        )
-                        Text(
-                            text = buildAnnotatedString {
-                                append(step.headline)
-                                append(" ")
-                                withStyle(
-                                    SpanStyle(
-                                        fontFamily = typo.serifAccent.fontFamily,
-                                        fontStyle = typo.serifAccent.fontStyle,
-                                        color = palette.mutedForeground,
+                    // 8-Segment Hairline Progress Rail
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ONBOARDING_STEPS.indices.forEach { idx ->
+                            val segColor = when {
+                                idx < currentStep -> Color.White.copy(alpha = 0.55f)
+                                idx == currentStep -> Color.White
+                                else -> Color.White.copy(alpha = 0.20f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        haptics.selection(view)
+                                        scope.launch { pagerState.animateScrollToPage(idx) }
+                                    }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(2.5.dp)
+                                        .clip(CircleShape)
+                                        .background(segColor),
+                                )
+                            }
+                        }
+                    }
+
+                    // Action Pill Row (Back Circle + Editorial White Roll Pill)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (currentStep > 0) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clickable {
+                                        haptics.selection(view)
+                                        scope.launch { pagerState.animateScrollToPage(currentStep - 1) }
+                                    },
+                                shape = CircleShape,
+                                color = frostedBg,
+                                border = BorderStroke(1.dp, frostedBorder),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = DawaIcons.ArrowLeft,
+                                        contentDescription = "Previous step",
+                                        tint = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.size(18.dp),
                                     )
-                                ) {
-                                    append(step.accent)
                                 }
-                            },
-                            style = typo.displayLarge.copy(
-                                fontSize = 33.sp,
-                                lineHeight = 36.sp,
-                                color = palette.foreground,
-                            ),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = step.subtitle,
-                            style = typo.body.copy(
-                                fontSize = 14.5.sp,
-                                lineHeight = 22.sp,
-                                color = palette.mutedForeground,
-                            ),
-                        )
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                                .clickable {
+                                    haptics.impact(HapticImpactStyle.MEDIUM, view)
+                                    if (!isLast) {
+                                        scope.launch { pagerState.animateScrollToPage(currentStep + 1) }
+                                    } else {
+                                        onFinished()
+                                    }
+                                },
+                            shape = DawaShapes.pill,
+                            color = Color.White,
+                            shadowElevation = 6.dp,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(start = 24.dp, end = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (isLast) "Get Started" else "Continue",
+                                    style = typo.body.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color(0xFF0D2244),
+                                    ),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF0066CC)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = DawaIcons.ArrowRight,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-        }
-
-        // Bottom Controls
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (pagerState.currentPage > 0) {
-                IconButton(
-                    onClick = { scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) } },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(palette.secondary)
-                        .border(1.dp, palette.border, CircleShape),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous", tint = palette.foreground)
-                }
-            }
-            val isLast = pagerState.currentPage == WELCOME_STEPS.lastIndex
-            EditorialPillButton(
-                text = if (isLast) "Get Started" else "Continue",
-                onClick = {
-                    if (isLast) onFinished()
-                    else scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                },
-                modifier = Modifier.weight(1f),
-                trailingChip = {
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        tint = palette.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-            )
         }
     }
 }

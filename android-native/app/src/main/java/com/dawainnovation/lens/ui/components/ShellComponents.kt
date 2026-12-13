@@ -29,21 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BatteryChargingFull
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -60,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
@@ -78,6 +64,7 @@ import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.NativeHapticsManager
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -112,10 +99,10 @@ fun FloatingBottomDock(
 
     val items = remember(pendingReminderCount) {
         listOf(
-            DockNavItem("dashboard", "Home", Icons.Default.Home),
-            DockNavItem("reminders", "Reminders", Icons.Default.Notifications, pendingReminderCount),
-            DockNavItem("history", "History", Icons.Default.History),
-            DockNavItem("settings", "Settings", Icons.Default.Settings),
+            DockNavItem("dashboard", "Home", DawaIcons.Home),
+            DockNavItem("reminders", "Reminders", DawaIcons.Bell, pendingReminderCount),
+            DockNavItem("history", "History", DawaIcons.History),
+            DockNavItem("settings", "Settings", DawaIcons.Settings),
         )
     }
 
@@ -130,14 +117,35 @@ fun FloatingBottomDock(
     ) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth()) {
-                // Frosted pill dock surface
+                // Frosted pill dock surface with MotionSites liquid-glass vertical lens rim
+                val dockLensRim = remember(palette.isDark) {
+                    if (palette.isDark) {
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = 0.30f),
+                                0.25f to Color.White.copy(alpha = 0.11f),
+                                0.50f to Color.White.copy(alpha = 0.04f),
+                                0.78f to Color.White.copy(alpha = 0.11f),
+                                1.00f to Color.White.copy(alpha = 0.22f),
+                            )
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.00f to Color.White.copy(alpha = 0.92f),
+                                0.50f to palette.glassBorder,
+                                1.00f to Color.White.copy(alpha = 0.75f),
+                            )
+                        )
+                    }
+                }
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter),
                     shape = DawaShapes.pill,
                     color = palette.glassSurface,
-                    border = BorderStroke(1.dp, palette.glassBorder),
+                    border = BorderStroke(1.1.dp, dockLensRim),
                     shadowElevation = 10.dp,
                 ) {
                     Row(
@@ -207,7 +215,7 @@ fun FloatingBottomDock(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Default.CameraAlt,
+                        imageVector = DawaIcons.Camera,
                         contentDescription = "Scan Medicine",
                         tint = palette.primaryForeground,
                         modifier = Modifier.size(24.dp),
@@ -365,7 +373,7 @@ fun PatientContextBannerBar(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
+                                Icon(DawaIcons.ChevronDown, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                             }
                             val sub = buildString {
                                 append(typeLabel)
@@ -418,7 +426,7 @@ fun PatientContextBannerBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
+                        Icon(DawaIcons.ClosePlain, contentDescription = null, tint = accent, modifier = Modifier.size(11.dp))
                         Text("EXIT", style = DawaTheme.typography.monoEyebrow.copy(color = accent, fontSize = 9.sp))
                     }
                 }
@@ -441,7 +449,7 @@ fun PatientContextBannerBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.Medication, contentDescription = null, tint = warn, modifier = Modifier.size(15.dp))
+                        Icon(DawaIcons.Pill, contentDescription = null, tint = warn, modifier = Modifier.size(15.dp))
                         Text(
                             text = "Your dose due ($dueSlot): ${dueRem.medicineName}${if (dueRem.dose.isNotBlank()) " (${dueRem.dose})" else ""}",
                             style = DawaTheme.typography.caption.copy(color = DawaTheme.palette.foreground, fontSize = 12.sp),
@@ -538,9 +546,9 @@ fun BatteryOptimizationGateCard(
                             ) {
                                 Icon(
                                     imageVector = when {
-                                        !info.notificationsEnabled -> Icons.Default.NotificationsOff
-                                        !info.canExactAlarms -> Icons.Default.Schedule
-                                        else -> Icons.Default.BatteryChargingFull
+                                        !info.notificationsEnabled -> DawaIcons.BellOff
+                                        !info.canExactAlarms -> DawaIcons.Clock
+                                        else -> DawaIcons.BatteryCharging
                                     },
                                     contentDescription = null,
                                     tint = stripeColor,
@@ -568,7 +576,7 @@ fun BatteryOptimizationGateCard(
                         }
                         if (info.notificationsEnabled) {
                             IconButton(onClick = { dismissed = true }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                                Icon(DawaIcons.ClosePlain, contentDescription = "Dismiss", tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -645,7 +653,7 @@ fun BatteryOptimizationGateCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(13.dp))
+                                    Icon(DawaIcons.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(13.dp))
                                     Text("Autostart", color = palette.warning, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
@@ -660,7 +668,7 @@ fun BatteryOptimizationGateCard(
                             border = BorderStroke(1.dp, palette.border),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Recheck", tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                                Icon(DawaIcons.RefreshCw, contentDescription = "Recheck", tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -674,10 +682,10 @@ fun BatteryOptimizationGateCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Default.Smartphone, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(13.dp))
+                            Icon(DawaIcons.Smartphone, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(13.dp))
                             Text("Tips for ${info.brand.ifBlank { "Android" }}", style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground))
                         }
-                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(15.dp))
+                        Icon(DawaIcons.ChevronDown, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(15.dp))
                     }
                     AnimatedVisibility(visible = showTips) {
                         Surface(

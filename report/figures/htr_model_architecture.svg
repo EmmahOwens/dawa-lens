@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="440" viewBox="0 0 1100 440">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/>
+    </marker>
+    <style>
+      .title { font: 700 17px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
+      .sub { font: 400 12px 'DejaVu Sans', Arial, sans-serif; fill: #475569; }
+      .box-t { font: 700 13px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
+      .box-s { font: 400 11px 'DejaVu Sans', Arial, sans-serif; fill: #334155; }
+      .tag { font: 700 11px 'DejaVu Sans', Arial, sans-serif; fill: #1d4ed8; }
+      .tag-g { font: 700 11px 'DejaVu Sans', Arial, sans-serif; fill: #047857; }
+      .dim { font: 600 10.5px 'DejaVu Sans Mono', monospace; fill: #475569; }
+    </style>
+  </defs>
+  <rect width="1100" height="440" fill="#ffffff"/>
+
+  <!-- Header -->
+  <text x="550" y="30" text-anchor="middle" class="title">Proposed Edge Handwritten Prescription Recognition &amp; Lexicon Decoding Pipeline</text>
+  <text x="550" y="49" text-anchor="middle" class="sub">Fine-Tuned MobileNetV3-Small + BiLSTM + CTC (INT8 ONNX) Coupled with Compiled Rust EMLU Post-Processing</text>
+
+  <!-- Stage 1: Input & Preprocessing -->
+  <rect x="24" y="82" width="182" height="190" rx="8" fill="#f8fafc" stroke="#334155" stroke-width="1.6"/>
+  <text x="115" y="104" text-anchor="middle" class="tag">STAGE 1: INPUT</text>
+  <text x="115" y="126" text-anchor="middle" class="box-t">Prescription Image</text>
+  <text x="115" y="143" text-anchor="middle" class="box-t">&amp; Preprocessing</text>
+  <line x1="42" y1="154" x2="188" y2="154" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="115" y="174" text-anchor="middle" class="box-s">• Grayscale + CLAHE</text>
+  <text x="115" y="192" text-anchor="middle" class="box-s">• Adaptive Binarization</text>
+  <text x="115" y="210" text-anchor="middle" class="box-s">• Deskew &amp; ROI Crop</text>
+  <text x="115" y="228" text-anchor="middle" class="box-s">• Aspect Resize + Pad</text>
+  <rect x="48" y="242" width="134" height="20" rx="4" fill="#e2e8f0"/>
+  <text x="115" y="256" text-anchor="middle" class="dim">Tensor: 1 x 64 x 256</text>
+
+  <!-- Arrow 1->2 -->
+  <line x1="206" y1="177" x2="236" y2="177" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Neural HTR Container (Stages 2-4) -->
+  <rect x="238" y="68" width="560" height="222" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8" stroke-dasharray="6,4"/>
+  <text x="518" y="88" text-anchor="middle" class="tag">ON-DEVICE QUANTIZED NEURAL HTR MODEL (INT8 ONNX, TARGET &lt;= 15 MB)</text>
+
+  <!-- Stage 2: CNN Backbone -->
+  <rect x="254" y="102" width="168" height="172" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="338" y="124" text-anchor="middle" class="box-t">MobileNetV3-Small</text>
+  <text x="338" y="140" text-anchor="middle" class="box-t">CNN Backbone</text>
+  <line x1="270" y1="150" x2="406" y2="150" stroke="#dbeafe" stroke-width="1"/>
+  <text x="338" y="169" text-anchor="middle" class="box-s">• Depthwise-Separable</text>
+  <text x="338" y="186" text-anchor="middle" class="box-s">• Squeeze-Excite (SE)</text>
+  <text x="338" y="203" text-anchor="middle" class="box-s">• Asymmetric Strides</text>
+  <text x="338" y="220" text-anchor="middle" class="box-s">• Map-to-Sequence</text>
+  <rect x="272" y="242" width="132" height="20" rx="4" fill="#dbeafe"/>
+  <text x="338" y="256" text-anchor="middle" class="dim">Seq: T=32 x 576</text>
+
+  <!-- Arrow 2->3 -->
+  <line x1="422" y1="188" x2="446" y2="188" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Stage 3: BiLSTM -->
+  <rect x="448" y="102" width="160" height="172" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="528" y="124" text-anchor="middle" class="box-t">2-Layer BiLSTM</text>
+  <text x="528" y="140" text-anchor="middle" class="box-t">Sequence Encoder</text>
+  <line x1="464" y1="150" x2="592" y2="150" stroke="#dbeafe" stroke-width="1"/>
+  <text x="528" y="169" text-anchor="middle" class="box-s">• Forward + Backward</text>
+  <text x="528" y="186" text-anchor="middle" class="box-s">• 256 Units / Direction</text>
+  <text x="528" y="203" text-anchor="middle" class="box-s">• Dropout p = 0.2</text>
+  <text x="528" y="220" text-anchor="middle" class="box-s">• Cursive Context</text>
+  <rect x="466" y="242" width="124" height="20" rx="4" fill="#dbeafe"/>
+  <text x="528" y="256" text-anchor="middle" class="dim">Seq: T=32 x 512</text>
+
+  <!-- Arrow 3->4 -->
+  <line x1="608" y1="188" x2="632" y2="188" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Stage 4: CTC Head -->
+  <rect x="634" y="102" width="148" height="172" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="708" y="124" text-anchor="middle" class="box-t">Linear + CTC</text>
+  <text x="708" y="140" text-anchor="middle" class="box-t">Transcription Head</text>
+  <line x1="648" y1="150" x2="768" y2="150" stroke="#dbeafe" stroke-width="1"/>
+  <text x="708" y="169" text-anchor="middle" class="box-s">• Alignment-Free</text>
+  <text x="708" y="186" text-anchor="middle" class="box-s">• Blank + A-Z, a-z,</text>
+  <text x="708" y="203" text-anchor="middle" class="box-s">  0-9, /, -, ., mg</text>
+  <text x="708" y="220" text-anchor="middle" class="box-s">• Beam Search</text>
+  <rect x="646" y="242" width="124" height="20" rx="4" fill="#dbeafe"/>
+  <text x="708" y="256" text-anchor="middle" class="dim">"Ciproflaxcn BD"</text>
+
+  <!-- Arrow 4->5 -->
+  <line x1="798" y1="177" x2="828" y2="177" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
+
+  <!-- Stage 5: Rust Lexicon Decoder -->
+  <rect x="830" y="82" width="246" height="190" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.8"/>
+  <text x="953" y="104" text-anchor="middle" class="tag-g">STAGE 5: RUST CORE (JNI / WASM)</text>
+  <text x="953" y="126" text-anchor="middle" class="box-t">EMLU Lexicon Decoder</text>
+  <text x="953" y="143" text-anchor="middle" class="box-t">&amp; Dosage Parser</text>
+  <line x1="848" y1="154" x2="1058" y2="154" stroke="#a7f3d0" stroke-width="1"/>
+  <text x="953" y="174" text-anchor="middle" class="box-s">• libdawa_search.so (&lt; 1 ms)</text>
+  <text x="953" y="192" text-anchor="middle" class="box-s">• Jaro-Winkler vs. Uganda EMLU</text>
+  <text x="953" y="210" text-anchor="middle" class="box-s">• Shorthand NER (BD, TDS, 2x3)</text>
+  <text x="953" y="228" text-anchor="middle" class="box-s">• Confidence Score + User Confirm</text>
+  <rect x="848" y="242" width="210" height="20" rx="4" fill="#d1fae5"/>
+  <text x="953" y="256" text-anchor="middle" class="dim">Ciprofloxacin 500mg (2x/day)</text>
+
+  <!-- Bottom Training & Quantization Loop -->
+  <rect x="24" y="318" width="1052" height="98" rx="8" fill="#f8fafc" stroke="#64748b" stroke-width="1.4"/>
+  <text x="550" y="340" text-anchor="middle" class="box-t">Training, Quantization &amp; Cross-Regional Evaluation (RxHandBD + BD Corpora -&gt; Local UG EMLU Test Set)</text>
+
+  <rect x="44" y="354" width="218" height="46" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
+  <text x="153" y="373" text-anchor="middle" class="box-t">1. Data Partition &amp; Augment</text>
+  <text x="153" y="390" text-anchor="middle" class="box-s">70/15/15 Split • Rotation • Blur</text>
+
+  <line x1="262" y1="377" x2="296" y2="377" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <rect x="298" y="354" width="230" height="46" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
+  <text x="413" y="373" text-anchor="middle" class="box-t">2. Staged CTC Fine-Tuning</text>
+  <text x="413" y="390" text-anchor="middle" class="box-s">PyTorch • AdamW • Early Stop</text>
+
+  <line x1="528" y1="377" x2="562" y2="377" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <rect x="564" y="354" width="222" height="46" rx="6" fill="#ffffff" stroke="#475569" stroke-width="1.2"/>
+  <text x="675" y="373" text-anchor="middle" class="box-t">3. INT8 Quantization</text>
+  <text x="675" y="390" text-anchor="middle" class="box-s">ONNX Export • Calibration</text>
+
+  <line x1="786" y1="377" x2="820" y2="377" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <rect x="822" y="354" width="234" height="46" rx="6" fill="#ecfdf5" stroke="#047857" stroke-width="1.2"/>
+  <text x="939" y="373" text-anchor="middle" class="box-t">4. Android Edge Benchmark</text>
+  <text x="939" y="390" text-anchor="middle" class="box-s">CER/WER/F1 vs. Tesseract.js</text>
+</svg>

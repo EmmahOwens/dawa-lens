@@ -1,191 +1,249 @@
-\chapter{Proposed Methodology}
+\chapter{Methodology}
 \label{ch:methodology}
-
-This chapter details the engineering methodology and empirical research procedures proposed to build and evaluate Dawa Lens. It outlines the research design, presents the multi-tiered system architecture, specifies the iterative development lifecycle, and describes data collection and requirements elicitation protocols. Furthermore, the chapter articulates functional and non-functional specifications, development tools, testing protocols, and ethical safeguards.
 
 \section{Research Design}
 
-This project adopts an \textbf{Applied Engineering Design Science Research (DSR)} methodology \cite{hevner2004design}, structured across six sequential phases: (1)~\textbf{Problem Identification}, delineating outpatient adherence barriers in Uganda via clinical guidelines and stakeholder reviews; (2)~\textbf{Solution Objectives}, establishing quantitative engineering metrics (sub-second offline launch latency, $\ge 95\%$ OCR character accuracy, and 100\% offline schedule availability); (3)~\textbf{Artifact Design and Development}, architecting edge computer vision, local IndexedDB persistence, deterministic alarms, and localized food-drug interaction logic; (4)~\textbf{Demonstration}, deploying laboratory testbeds simulating intermittent cellular connectivity and low-cost smartphone constraints; (5)~\textbf{Empirical Evaluation}, measuring technical benchmarks (CER, trigger latency) and conducting a 2-week field pilot ($N=50$) using the standardized System Usability Scale (SUS); and (6)~\textbf{Communication}, documenting contributions in this proposal and the final thesis at Soroti University.
+This project follows an applied \textbf{Design Science Research (DSR)} methodology \cite{hevner2004design} organized into five sequential stages:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Dataset Preparation:} Acquiring and preprocessing open-access handwritten prescription corpora (RxHandBD and Doctor's Handwritten Prescription BD) for character-level training, while compiling a locally collected Ugandan EMLU handwritten test set.
+  \item \textbf{Model Architecture and Training:} Modifying a pretrained MobileNetV3-Small backbone for sequence feature extraction, attaching a BiLSTM encoder and CTC head, and training on the prescription dataset.
+  \item \textbf{Edge Quantization and System Integration:} Compressing the trained model to INT8 ONNX format and integrating it with the compiled Rust EMLU lexicon decoder, Rust indigenous food-drug interaction engine, local relational datastore, and native Kotlin exact-alarm watchdog.
+  \item \textbf{Quantitative Benchmarking:} Comparing the quantized model and Rust decoder against a Tesseract.js baseline on the held-out test split, alongside Doze alarm jitter and rule recall tests on entry-level Android devices.
+  \item \textbf{Field Usability Validation:} Conducting a focused two-week evaluation ($N=30$) with outpatients and community pharmacists using the standardized System Usability Scale (SUS) \cite{brooke1996sus}.
+\end{enumerate}
 
-\section{System Architecture}
-\label{sec:architecture}
+\section{Dataset Acquisition and Preprocessing}
 
-The proposed architecture of Dawa Lens follows an offline-first, edge-native model minimizing cloud dependency. Figure~\ref{fig:architecture} illustrates the four operational tiers:
+\subsection{Dataset Sources and Cross-Regional Strategy}
+
+Because no public Ugandan handwritten prescription corpus is currently published online, this study combines public prescription corpora for character-level sequence training with local Ugandan data for domain validation:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Primary Open-Access Training Corpora (10,258 Images):} Model pre-training and fine-tuning combine \textbf{RxHandBD} \cite{islam2026rxhandbd} (5,578 cropped prescription word images covering 1,559 unique drug names, strengths, and instructions) with the \textbf{Doctor's Handwritten Prescription BD Dataset} \cite{mia2024prescription} (4,680 cropped handwritten medicine word images across 78 brand classes). Rather than training a fixed brand classifier that would overfit to Bangladeshi trade names, training a character-level CTC model teaches the network general cursive medical letter strokes (\texttt{A--Z}, \texttt{a--z}, \texttt{0--9}) that transfer zero-shot to Ugandan generic names once paired with the Rust EMLU lexicon decoder.
+  \item \textbf{Local Ugandan EMLU Test Set and Institutional Outreach:} To evaluate real-world generalization in Uganda, a de-identified local benchmark set (150--200 handwritten prescription word and dosage samples covering key EMLU drugs such as \textit{Ciprofloxacin}, \textit{Enalapril}, \textit{Amoxicillin}, \textit{Artemether-Lumefantrine}, \textit{Metformin}, and \textit{Warfarin}, plus shorthand like \texttt{BD}, \texttt{TDS}, and \texttt{2x3}) will be collected from volunteer clinicians and pharmacists using mock prescriptions containing zero patient identifiers. In parallel, a formal data inquiry is being directed to the \textbf{Makerere AI Health Lab} (\texttt{info@makerereaihealthlab.com}) to incorporate any available institutional Ugandan clinical handwriting data if accessible within the academic timeline.
+\end{enumerate}
+
+\subsection{Image Preprocessing and Augmentation Pipeline}
+
+Raw prescription photographs vary widely in paper color, shadow gradients, ink density, and camera skew. Every cropped word or line region passes through a deterministic preprocessing chain before training and on-device inference:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Grayscale Conversion and Illumination Normalization:} RGB captures are converted to single-channel luminance and enhanced with Contrast Limited Adaptive Histogram Equalization (CLAHE) to suppress uneven indoor shadows.
+  \item \textbf{Deskewing and Noise Filtering:} Median filtering removes paper grain while projection-profile deskewing aligns slanted handwriting lines.
+  \item \textbf{Aspect-Preserving Resize and Normalization:} Crops are scaled to height $H = 64$ pixels while keeping original aspect ratio, right-padded to width $W = 256$ pixels, and normalized to $[-1, 1]$.
+  \item \textbf{Label Normalization:} Ground-truth transcripts are mapped to a fixed character alphabet $\mathcal{A}$ containing uppercase/lowercase letters, digits, common dosage separators (\texttt{/}, \texttt{-}, \texttt{.}, \texttt{x}, space), and the CTC blank symbol.
+\end{enumerate}
+
+To prevent overfitting and reflect real smartphone captures, on-the-fly training augmentations apply random affine rotation ($\pm 7^\circ$), minor elastic stroke distortion, Gaussian blur ($\sigma \in [0.2, 1.0]$), brightness/contrast jitter ($\pm 20\%$), and simulated ink fade.
+
+\subsection{Dataset Partitioning}
+
+The combined public prescription corpus (RxHandBD + Doctor's Handwritten Prescription BD) is partitioned into \textbf{70\% training}, \textbf{15\% validation}, and \textbf{15\% held-out public testing} splits, respecting RxHandBD's official test boundary and preventing duplicate image leakage across splits. The locally collected Ugandan EMLU prescription set is held strictly out of training as an external cross-regional test benchmark (or split for targeted fine-tuning only if additional institutional samples are obtained from Makerere AI Health Lab).
+
+\section{Model Architecture and Edge Quantization}
+
+\subsection{Hybrid Edge HTR Architecture}
+
+To achieve accurate cursive prescription reading within the CPU and RAM constraints of budget Android devices, the recognition pipeline uses a custom transfer-learned \textbf{MobileNetV3-Small--BiLSTM--CTC} network coupled with a compiled Rust lexicon decoder (Figure~\ref{fig:htr_architecture}).
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=0.95\textwidth,keepaspectratio]{figures/system_architecture.png}
-  \caption{Proposed system architecture and hardware-software interconnections of Dawa Lens.}
+  \includegraphics[width=0.98\textwidth,keepaspectratio]{figures/htr_model_architecture.png}
+  \caption{Proposed edge handwritten prescription recognition architecture and training-to-deployment workflow.}
+  \label{fig:htr_architecture}
+\end{figure}
+
+The recognition pipeline comprises four stages:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Modified MobileNetV3-Small Feature Extractor:} A pre-trained MobileNetV3-Small CNN backbone \cite{howard2019mobilenetv3} extracts compact visual features using depthwise-separable convolutions and squeeze-and-excitation blocks. Strides in the final downsampling blocks are adjusted asymmetrically from $(2,2)$ to $(2,1)$ so vertical height collapses to $H' = 1$ while preserving $T = 32$ horizontal time steps across the $256$-pixel width, yielding a feature sequence of shape $32 \times 576$.
+  \item \textbf{Bidirectional Sequence Encoder:} A two-layer Bidirectional LSTM (256 hidden units per direction, dropout $p = 0.2$) processes the $32$ visual feature columns forward and backward, capturing left-to-right and right-to-left stroke context needed for joined cursive drug names \cite{shi2017crnn}.
+  \item \textbf{CTC Transcription Head:} A fully connected layer projects each time step to $|\mathcal{A}| + 1$ character logits trained under Connectionist Temporal Classification (CTC) loss \cite{graves2006ctc}:
+  \begin{equation}
+    \mathcal{L}_{\text{CTC}} = -\ln \sum_{\pi \in \mathcal{B}^{-1}(y)} \prod_{t=1}^{T} p(\pi_t \mid \mathbf{x})
+    \label{eq:ctc_loss}
+  \end{equation}
+  where $y$ is the ground-truth drug or dosage string, $\pi$ is a valid frame-level alignment path, and $\mathcal{B}$ collapses repeated symbols and blanks.
+  \item \textbf{Compiled Rust EMLU Lexicon Decoder (\texttt{libdawa\_search.so}):} Beam-search CTC candidates pass into a native Rust library compiled for Android JNI (\texttt{arm64-v8a}, \texttt{armeabi-v7a}) and WebAssembly. The module computes sub-millisecond Jaro-Winkler similarity \cite{winkler1990string} against the Uganda Essential Medicines List (EMLU) and RxNorm canonical formulary, snapping minor character errors (e.g., \texttt{"Ciproflaxcn"} $\to$ \texttt{"Ciprofloxacin"}) while a deterministic parser extracts strengths (\texttt{500mg}) and clinical shorthand (\texttt{OD}, \texttt{BD}, \texttt{TDS}, \texttt{2x3}). Users always review and confirm extracted fields before saving.
+\end{enumerate}
+
+\subsection{Fine-Tuning Protocol and INT8 Edge Quantization}
+
+Training is implemented in PyTorch using a two-phase transfer-learning schedule:
+\begin{itemize}[noitemsep,topsep=2pt]
+  \item \textbf{Phase 1 (Warmup, 5 epochs):} Freeze early MobileNetV3-Small layers and train the upper convolutional blocks, BiLSTM encoder, and CTC head using AdamW ($\text{lr} = 1\times 10^{-3}$, weight decay $10^{-4}$, batch size 32) to stabilize recurrent gradients.
+  \item \textbf{Phase 2 (Full Fine-Tuning, up to 50 epochs):} Unfreeze the full backbone with a lower backbone learning rate ($2\times 10^{-4}$), Cosine Annealing learning rate decay, gradient norm clipping ($\|\nabla\|_2 \le 5.0$), and early stopping triggered if validation CER fails to improve for 8 consecutive epochs.
+\end{itemize}
+
+Once the best FP32 checkpoint is selected on the validation set, the network is exported to ONNX and compressed via static \textbf{INT8 quantization} (and Quantization-Aware Training if PTQ degrades CER by more than $1.0$ percentage point) \cite{jacob2018quantization}. Quantization targets a deployable model footprint $\le 15\,\text{MB}$ and median inference latency $\le 500\,\text{ms}$ per cropped word on an entry-level ARM Android CPU via ONNX Runtime Mobile.
+
+\section{Offline-First System Architecture}
+\label{sec:architecture}
+
+The trained edge HTR model operates inside a three-pillar Android architecture engineered for zero network dependency (Figure~\ref{fig:architecture}).
+
+\begin{figure}[!htbp]
+  \centering
+  \includegraphics[width=0.96\textwidth,keepaspectratio]{figures/system_architecture.png}
+  \caption{Three-pillar offline-first Android architecture of Dawa Lens.}
   \label{fig:architecture}
 \end{figure}
 
 \begin{itemize}[noitemsep,topsep=2pt]
-  \item \textbf{Tier 1: Client Presentation Tier:} Implemented in React 18, Vite 8, and TypeScript, packaged for Android via Capacitor 8. It encompasses the core mobile touch UI, a responsive Progressive Web App (PWA) extension for clinical PDF export, a Family Hub caregiver interface, and an interactive NDA licensed pharmacy locator.
-  \item \textbf{Tier 2: Offline-First Persistence \& Scheduling Tier:} Employs browser-standard IndexedDB (via Dexie.js) as the local source of truth. A deterministic scheduler uses native exact alarm APIs (\texttt{SCHEDULE\_EXACT\_ALARM}) for reliable offline alerting, while an offline FIFO mutation queue buffers local edits with exponential-backoff retry.
-  \item \textbf{Tier 3: Clinical Pharmacology \& Vision Pipeline Tier:} Executes Tesseract.js compiled to WebAssembly (Wasm) inside an asynchronous Web Worker to extract packaging text on-device. An inference engine checks active ingredients against RxNorm contraindications and screens indigenous food interactions (\textit{Matooke} and \textit{Mukene}).
-  \item \textbf{Tier 4: Cloud Repository \& Regulatory Gateway Tier:} Uses Firebase Cloud Firestore for cross-device caregiver replication, hosts the verified National Drug Authority (NDA) pharmacy registry, and provides an optional Gemini 2.0 Flash fallback for Luganda voice synthesis when bandwidth permits.
+  \item \textbf{Pillar 1: Edge Handwritten Prescription Recognition:} Captures prescription or blister-strip photos from the handset camera, runs preprocessing and INT8 ONNX inference locally, resolves canonical drug identities through \texttt{libdawa\_search.so}, and parses dosing frequency for user confirmation.
+  \item \textbf{Pillar 2: Compiled Offline Clinical Safety Engine:} Executes a deterministic Rust rule module (\texttt{rust/src/interaction.rs}) compiled to JNI/WASM. Every added drug is cross-checked in under $1\,\text{ms}$ against active regimen drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}) calibrated from FAO nutrition tables and Uganda Clinical Guidelines \cite{fao2019food, moh2023guidelines}. Graded alerts (Levels 1--3) supply required meal-spacing windows (e.g., $\pm 2$ hours).
+  \item \textbf{Pillar 3: Deterministic Offline Scheduler and Persistence:} Stores regimens and dose logs in local IndexedDB/SQLite storage. On Android, native Kotlin components (\texttt{NativeRecurrenceEngine.kt}, \texttt{AdherenceGuardianService.kt}, and \texttt{NativeActionReceiver.kt}) schedule exact OS alarms using \texttt{AlarmManager.setExactAndAllowWhileIdle()} and process \textit{Take}, \textit{Snooze}, or \textit{Skip} notification taps directly without launching a cloud session or heavy browser process.
 \end{itemize}
 
-\section{Development Lifecycle and Requirements Elicitation}
+\section{Development Stack and Technologies}
 
-Software development follows an \textbf{Iterative Agile/Prototyping} lifecycle across five two-week sprints: Sprint~1 (Architecture \& IndexedDB setup), Sprint~2 (Deterministic alarm scheduler), Sprint~3 (Edge Wasm OCR pipeline), Sprint~4 (Clinical food-drug matrix \& NDA directory), and Sprint~5 (Family Hub sync, PWA PDF export, and integration testing).
-
-Requirements are elicited through: (1)~\textbf{Document Review} of the \textit{Uganda Clinical Guidelines 2023} \cite{moh2023guidelines}, the \textit{NDA Register of Licensed Drug Outlets} \cite{nda2024register}, and FAO Eastern Africa Food Tables \cite{fao2019food}; (2)~\textbf{Stakeholder Consultations} in Eastern Uganda with community pharmacists ($N=6$) and chronic disease outpatients ($N=10$) in Soroti Municipality; and (3)~\textbf{Technical Profiling} of entry-tier smartphones (Transsion Tecno and Infinix series) to quantify memory limits and camera constraints. System datasets are compiled from NLM RxNorm \cite{rxnorm2024}, the NDA register \cite{nda2024register}, and FAO nutrition tables \cite{fao2019food}.
-
-\section{Tools, Materials and Technologies}
-
-Table~\ref{tab:tools_technologies} enumerates the development stack and software frameworks utilized.
+Table~\ref{tab:tools_technologies} lists the machine learning frameworks, native Android libraries, and testing tools used in the study.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Engineering tools and software frameworks.}
+  \caption{Development tools and engineering stack.}
   \label{tab:tools_technologies}
   \footnotesize
   \setlength{\tabcolsep}{3.5pt}
-  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{3.8cm} >{\raggedright\arraybackslash}X @{}}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}X @{}}
     \toprule
-    \textbf{Category} & \textbf{Tool / Technology} & \textbf{Engineering Purpose / Justification} \\
+    \textbf{Layer / Category} & \textbf{Tool / Framework} & \textbf{Engineering Purpose} \\
     \midrule
-    \textbf{Frontend} & React 18, Vite 8, TypeScript & Component-based client architecture providing type safety and rapid rendering. \\
-    \textbf{Mobile Runtime} & Capacitor 8 Core & Native bridge providing access to device hardware, local filesystem, and system notifications. \\
-    \textbf{Local Datastore} & IndexedDB via Dexie.js & Transactional client-side database for durable offline storage. \\
-    \textbf{Computer Vision} & Tesseract.js (Wasm / Web Worker) & Edge-compatible OCR executing client-side without cloud API reliance. \\
-    \textbf{Cloud Services} & Firebase Firestore, Firebase Auth & Scalable cloud database, user authentication, and encrypted backup. \\
-    \textbf{Styling \& UI} & Tailwind CSS, Lucide Icons & Responsive, utility-first styling ensuring touch accessibility. \\
-    \textbf{Testing Suites} & Vitest, Playwright, Chrome DevTools & Unit testing, end-to-end integration testing, and performance profiling. \\
+    \textbf{ML Training} & Python 3.11, PyTorch, OpenCV, Albumentations & Dataset preprocessing, MobileNetV3--BiLSTM--CTC training, and augmentation. \\
+    \midrule
+    \textbf{Edge Inference} & ONNX, ONNX Runtime Mobile (INT8) & Model export, 8-bit integer quantization, and offline Android CPU inference. \\
+    \midrule
+    \textbf{Clinical Core} & Rust (\texttt{cargo-ndk}, JNI / Wasm) & Compiled sub-ms Jaro-Winkler EMLU lexicon matcher and food-drug/DDI engine. \\
+    \midrule
+    \textbf{Android Native} & Kotlin, Capacitor 8, Android AlarmManager & Exact-alarm recurrence engine, foreground watchdog, and lock-screen actions. \\
+    \midrule
+    \textbf{Client UI \& Store} & React 18, TypeScript, Vite, IndexedDB & Responsive touch UI, scan confirmation workflow, and durable local persistence. \\
+    \midrule
+    \textbf{Evaluation} & Vitest, Python \texttt{jiwer}/scikit-learn, Android Profiler & Automated CER/WER/F1 ablation, unit tests, Doze timing, and battery profiling. \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-\section{Data Analysis Methods}
+\section{Requirements Specification}
 
-Empirical evaluation data collected during laboratory benchmarking and user field trials will be processed across four primary dimensions:
-\begin{enumerate}[noitemsep,topsep=2pt]
-  \item \textbf{OCR Text Recognition Accuracy:} Character Error Rate $\text{CER} = (S + D + I) / N$ \cite{smith2007tesseract}, targeting $\text{CER} < 5\%$ and clinical entity extraction success $\ge 90\%$.
-  \item \textbf{Reminder Timing Fidelity:} Scheduling latency delta across Android background execution and battery-optimizing Doze states \cite{android2024doze} ($|t_{\text{triggered}} - t_{\text{scheduled}}| \le 1.0\,\text{s}$).
-  \item \textbf{Usability and Acceptance:} Standardized SUS scores \cite{brooke1996sus} across $N=50$ participants evaluated against Bangor's acceptability benchmarks ($\ge 75/100$) \cite{bangor2008empirical}.
-  \item \textbf{Adherence Compliance:} Paired two-tailed $t$-tests ($\alpha = 0.05$) analyzing compliance gains between baseline recall and app-logged data.
-\end{enumerate}
-
-\section{Preliminary Requirements and Specifications}
-
-System requirements are partitioned into Functional Requirements (Table~\ref{tab:functional_requirements}) and Non-Functional Requirements (Table~\ref{tab:non_functional_requirements}), mapped to project objectives. Figure~\ref{fig:use_case} visualizes the multi-actor UML use case diagram defining actor boundaries, subsystem roles, and operational dependencies across outpatients, treatment guardians, attending clinicians, and community pharmacists.
+Figure~\ref{fig:use_case} defines actor interactions across the scoped three-pillar system, followed by the four focused Functional Requirements (Table~\ref{tab:functional_requirements}) and six Non-Functional Requirements (Table~\ref{tab:non_functional_requirements}).
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=0.95\textwidth,keepaspectratio]{figures/use_case_diagram.png}
-  \caption{Multi-actor UML use case specification diagram of the Dawa Lens mobile ecosystem.}
+  \includegraphics[width=0.92\textwidth,keepaspectratio]{figures/use_case_diagram.png}
+  \caption{Scoped UML use case diagram for the three core Dawa Lens subsystems.}
   \label{fig:use_case}
 \end{figure}
 
 \begin{table}[!htbp]
   \centering
-  \caption{Functional requirements specification and traceability matrix.}
+  \caption{Scoped functional requirements specification.}
   \label{tab:functional_requirements}
   \scriptsize
   \setlength{\tabcolsep}{3pt}
-  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.7cm} >{\centering\arraybackslash}p{1.2cm} >{\centering\arraybackslash}p{1.3cm} @{}}
+  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{1.6cm} >{\centering\arraybackslash}p{1.3cm} @{}}
     \toprule
-    \textbf{Req ID} & \textbf{Requirement Title} & \textbf{The System Shall...} & \textbf{Primary Actor} & \textbf{Target Obj.} & \textbf{Priority} \\
+    \textbf{ID} & \textbf{Requirement Title} & \textbf{The System Shall...} & \textbf{Actor} & \textbf{Objective} \\
     \midrule
-    \textbf{FR1} & Automated Packaging Scanning & Capture blister packaging images and extract drug identity and dosage parameters using on-device Wasm OCR. & Patient & Obj.~(ii) & Must Have \\
+    \textbf{FR1} & Offline Handwritten Rx Recognition & Capture prescription or blister images, run quantized edge HTR inference, and resolve drug names and dosing shorthand offline via the Rust EMLU decoder. & Patient & Obj.~(i), (ii) \\
     \midrule
-    \textbf{FR2} & Deterministic Offline Schedule & Support interval, time-specific, and meal-aligned dosing schedules stored in local persistence. & Patient & Obj.~(iii) & Must Have \\
+    \textbf{FR2} & User Verification \& Cabinet Entry & Display extracted drug names and strengths with confidence indicators so the user can confirm or edit fields before saving locally. & Patient & Obj.~(ii), (iii) \\
     \midrule
-    \textbf{FR3} & Indigenous Food-Drug Screener & Screen active drugs against biochemical profiles of Ugandan staples (\textit{Matooke}, \textit{Mukene}) and issue graded warnings. & Patient & Obj.~(iii) & Must Have \\
+    \textbf{FR3} & Ugandan Food-Drug \& DDI Screening & Evaluate saved and newly scanned regimens offline in Rust against active drugs and five Ugandan dietary profiles, issuing graded warnings and spacing intervals. & Patient / Pharmacist & Obj.~(iii) \\
     \midrule
-    \textbf{FR4} & Drug-Drug \& Duplication Guard & Cross-reference RxNorm nomenclatures to detect adverse drug interactions and duplicate active chemicals. & Patient & Obj.~(i), (iii) & Must Have \\
-    \midrule
-    \textbf{FR5} & Family Caregiver Telemetry Hub & Allow primary caregivers to link dependent profiles, monitor adherence logs, and record assisted doses. & Caregiver & Obj.~(iv) & Must Have \\
-    \midrule
-    \textbf{FR6} & NDA Licensed Pharmacy Locator & Display geospatial maps and directories of verified community pharmacies licensed by the NDA. & Patient & Obj.~(i), (iv) & Should Have \\
-    \midrule
-    \textbf{FR7} & Clinical PDF Report Generator & Export longitudinal adherence percentages, missed dose records, and logged vitals as standardized PDF summaries. & Clinician & Obj.~(iv) & Should Have \\
-    \midrule
-    \textbf{FR8} & Health Metrics Journal & Enable logging of physiological vitals (blood pressure, blood glucose) and self-reported adverse symptoms. & Patient & Obj.~(iii) & Could Have \\
+    \textbf{FR4} & Deterministic Offline Scheduling & Convert confirmed regimens and meal-spacing windows into OS-level exact alarms, logging Take, Snooze, or Skip actions in local storage with zero internet. & Patient & Obj.~(iii) \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \begin{table}[!htbp]
   \centering
-  \caption{Non-functional requirements specification and validation criteria.}
+  \caption{Non-functional requirements and quantitative validation targets.}
   \label{tab:non_functional_requirements}
   \scriptsize
   \setlength{\tabcolsep}{3pt}
-  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.4cm} >{\raggedright\arraybackslash}p{2.2cm} @{}}
+  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.5cm} >{\raggedright\arraybackslash}p{2.3cm} @{}}
     \toprule
-    \textbf{Req ID} & \textbf{Quality Attribute} & \textbf{Engineering Specification / Constraint} & \textbf{Target Metric} & \textbf{Validation Method} \\
+    \textbf{ID} & \textbf{Attribute} & \textbf{Engineering Constraint} & \textbf{Target Metric} & \textbf{Validation Method} \\
     \midrule
-    \textbf{NFR1} & Offline Availability & Core scheduling, alarms, dose logging, and food screening must operate with 0\% network dependence. & 100\% offline availability & Disconnected sandbox testing \\
+    \textbf{NFR1} & Recognition Accuracy & Quantized HTR + Rust EMLU decoder must outperform generic OCR on public and local test sets. & $\text{CER} < 8\%$ (public), Drug $\text{F1} \ge 0.90$ (UG EMLU) & Held-out public \& UG test ablation \\
     \midrule
-    \textbf{NFR2} & Execution Latency & Local database queries and edge OCR packaging parsing must execute without UI thread freeze. & OCR $< 2.5\,\text{s}$, DB $< 50\,\text{ms}$ & Chrome DevTools \& Android profiler \\
+    \textbf{NFR2} & Edge Footprint & Quantized ONNX model must fit comfortably on low-storage handsets. & Model size $\le 15\,\text{MB}$ & ONNX artifact inspection \\
     \midrule
-    \textbf{NFR3} & Alarm Reliability & Scheduled dose reminder alarms must fire accurately at the designated time across Doze states. & $\ge 99.5\%$ on-time trigger fidelity & Automated timing log delta analysis \\
+    \textbf{NFR3} & Inference Latency & End-to-end preprocessing, HTR inference, and Rust decoding must run without UI freeze. & $\le 500\,\text{ms}$/word, Rust $< 1\,\text{ms}$ & Android Profiler on budget CPU \\
     \midrule
-    \textbf{NFR4} & System Usability & Interface must be accessible to users with low literacy, featuring high contrast and intuitive touch targets. & SUS Score $\ge 75/100$ & Standardized SUS field survey ($N=50$) \\
+    \textbf{NFR4} & Offline Availability & Scanning, interaction screening, and dose logging must operate with 0\% network access. & 100\% offline availability & Airplane-mode sandbox testing \\
     \midrule
-    \textbf{NFR5} & Hardware Efficiency & Background reminder scheduling and local queue processes must minimize battery drain on budget devices. & $< 3\%$ battery drain per 24 hours & Android Battery Historian benchmark \\
+    \textbf{NFR5} & Alarm Reliability & Exact alarms must fire accurately during 6-hour Android Doze standby with low battery cost. & $\Delta t \le 1.0\,\text{s}$ ($\ge 99.5\%$); $< 3\%$ battery/24h & ADB Doze logs \& Battery Historian \\
     \midrule
-    \textbf{NFR6} & Security \& Privacy & Local health records isolated in sandboxed storage, with cloud synchronization encrypted via TLS 1.3. & Zero unencrypted plaintext transmission & Network packet inspection (Wireshark) \\
+    \textbf{NFR6} & System Usability & Interface must remain clear and usable for outpatients and community pharmacists. & Mean SUS $\ge 75/100$ & Field pilot ($N=30$) \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-\section{Testing Strategy and Risk Analysis}
+\section{Experimental Evaluation and Testing Plan}
 
-The system will undergo multi-tier verification: automated Vitest unit testing, Playwright integration testing, edge stress testing under network blackouts, and a 2-week field usability evaluation with $N=50$ participants (35 outpatients, 10 caregivers, 5 pharmacists). Table~\ref{tab:test_verification_matrix} formalizes the testing matrix, while Table~\ref{tab:risks} provides the project risk register.
+\subsection{Machine Learning Ablation Benchmark}
+
+To verify that model training, quantization, and Rust lexicon decoding each add measurable value over off-the-shelf OCR, four configurations will be tested on both the 15\% held-out public prescription test split and the locally collected Ugandan EMLU handwritten test set:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Baseline:} Off-the-shelf Tesseract.js OCR \cite{smith2007tesseract} with standard binarization.
+  \item \textbf{Model A (FP32 Raw):} Fine-tuned MobileNetV3-Small--BiLSTM--CTC with greedy CTC decoding.
+  \item \textbf{Model B (INT8 Raw):} INT8-quantized ONNX model with beam-search CTC decoding.
+  \item \textbf{Proposed Hybrid (INT8 + Rust EMLU):} INT8-quantized model paired with the compiled Rust Jaro-Winkler EMLU decoder.
+\end{enumerate}
+
+Model evaluation computes Character Error Rate $\text{CER} = (S + D + I) / N$ (edit operations over total reference characters $N$), Word Error Rate (WER), Top-1 drug-name Exact Match Accuracy, Macro F1-score, model file size (MB), and median inference latency (ms) measured directly on entry-tier Android hardware (Tecno and Infinix handsets). Paired bootstrap resampling or Wilcoxon signed-rank tests ($\alpha = 0.05$) will confirm whether CER improvements over Tesseract.js are statistically significant.
+
+\subsection{System Verification and Usability Pilot}
+
+Beyond model testing, system reliability is checked across automated unit tests, hardware stress tests, and user trials summarized in Table~\ref{tab:test_verification_matrix}. A focused two-week field pilot ($N=30$: 25 chronic-care outpatients and 5 community pharmacists in Soroti and Kampala) will assess perceived usability via the 10-item System Usability Scale (SUS) against Bangor's acceptability threshold ($\ge 75/100$) \cite{brooke1996sus, bangor2008empirical}.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Multi-tier testing, verification, and validation matrix.}
+  \caption{Multi-tier model and system testing matrix.}
   \label{tab:test_verification_matrix}
   \scriptsize
   \setlength{\tabcolsep}{3pt}
-  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.0cm} >{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.8cm} @{}}
+  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}X >{\centering\arraybackslash}p{1.9cm} @{}}
     \toprule
-    \textbf{Test Tier} & \textbf{Subsystem Tested} & \textbf{Test Scenario / Input} & \textbf{Expected Engineering Behavior} & \textbf{Pass Metric} \\
+    \textbf{Test Tier} & \textbf{Subsystem} & \textbf{Test Input / Scenario} & \textbf{Expected Behavior} & \textbf{Pass Criterion} \\
     \midrule
-    \textbf{Unit Test} & Recurrence Engine & Leap-year, timezone shift, irregular interval dosing & Deterministic computation of next dosing epoch timestamp & 100\% pass (Vitest) \\
+    \textbf{ML Ablation} & HTR + Rust Decoder & Held-out public Rx split + local UG EMLU handwritten test set & Lower CER/WER and higher drug F1 than Tesseract.js baseline & $\text{CER} < 8\%$, $\text{F1} \ge 0.90$ \\
     \midrule
-    \textbf{Unit Test} & Food Interaction Guard & Co-ingestion: Enalapril + Matooke, Ciprofloxacin + Mukene & Automated trigger of Level 3 contraindication warning alert & 100\% rule recall \\
+    \textbf{Edge Benchmark} & INT8 ONNX Runtime & 100 cropped Rx words on budget Android CPU & Fast offline inference within memory budget & $\le 500\,\text{ms}$/word, $\le 15\,\text{MB}$ \\
     \midrule
-    \textbf{Integration} & Offline Mutation Queue & Create reminder $\to$ airplane mode $\to$ log 5 doses $\to$ reconnect & Zero data loss, with ordered FIFO flush to Firestore with retry backoff & 0\% drop rate \\
+    \textbf{Unit Test} & Rust Safety Engine & Enalapril + \textit{Matooke}; Ciprofloxacin + \textit{Mukene}; duplicate NSAIDs & Deterministic Level 3 alert with $\pm 2\text{h}$ spacing advice & 100\% rule recall, $< 1\,\text{ms}$ \\
     \midrule
-    \textbf{Edge Stress} & Wasm Packaging OCR & 100 degraded/curved blister foils under low ambient light ($<50\,\text{lux}$) & Binarization filter enhancement; drug name and strength parsed & CER $< 5.0\%$, latency $<2.5\,\text{s}$ \\
+    \textbf{Stress Test} & Kotlin Alarm Daemon & Device forced into Android Doze standby for 6 hours offline & Exact alarm wakes device and logs headless action locally & $\Delta t \le 1.0\,\text{s}$, $< 3\%$ battery \\
     \midrule
-    \textbf{Edge Stress} & Local Notification Daemon & Device in Android deep Doze standby for 6 continuous hours & Exact alarm wakes CPU partial lock, and audio-visual alert fires & Trigger delta $\Delta t \le 1.0\,\text{s}$ \\
-    \midrule
-    \textbf{Field Pilot} & End-to-End System & 2-week continuous outpatient deployment across $N=50$ users & Longitudinal dose logging and weekly PDF report generation & SUS Score $\ge 75/100$ \\
+    \textbf{Field Pilot} & Integrated App & Two-week trial with outpatients and pharmacists ($N=30$) & Accurate scan-confirm workflow and reliable daily reminders & Mean SUS $\ge 75/100$ \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
+\section{Risk Analysis and Ethical Considerations}
+
+Table~\ref{tab:risks} documents key technical and data risks alongside concrete mitigations.
+
 \begin{table}[!htbp]
   \centering
-  \caption{Project risk analysis and mitigation register.}
+  \caption{Project risk register and engineering mitigation strategies.}
   \label{tab:risks}
   \footnotesize
   \setlength{\tabcolsep}{3.5pt}
   \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.8cm} >{\centering\arraybackslash}p{1.4cm} >{\centering\arraybackslash}p{1.3cm} >{\raggedright\arraybackslash}X @{}}
     \toprule
-    \textbf{Identified Risk} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Engineering Mitigation Strategy} \\
+    \textbf{Identified Risk} & \textbf{Likelihood} & \textbf{Impact} & \textbf{Mitigation Strategy} \\
     \midrule
-    \textbf{OCR Failure on Damaged Foil} & Medium & High & Implement fallback manual search with auto-suggest formulary lookup, allowing user editing of extracted OCR fields. \\
+    \textbf{Cross-Regional Domain Shift} & Medium & High & Train character-level CTC (not fixed brand classes) and couple outputs with the Rust Uganda EMLU lexicon decoder. \\
     \midrule
-    \textbf{OS Background Alarm Throttling} & Medium & High & Utilize platform exact alarm permissions (\texttt{SCHEDULE\_EXACT\_ALARM}) and persistent local notification channels. \\
+    \textbf{INT8 Quantization Accuracy Drop} & Medium & High & Compare FP32 vs.~PTQ INT8 on validation CER; apply Quantization-Aware Training (QAT) if drop exceeds 1\%. \\
     \midrule
-    \textbf{Intermittent Cellular Connectivity} & High & Medium & Enforce offline-first architecture with local IndexedDB persistence and transactional FIFO mutation queues. \\
+    \textbf{Misread Drug Name Causing Wrong Regimen} & Medium & High & Enforce mandatory human confirmation UI showing Rust EMLU top matches and confidence before saving. \\
     \midrule
-    \textbf{Participant Attrition in Pilot} & Medium & Medium & Recruit an oversampled cohort ($N=60$) to ensure target sample size ($N=50$) is achieved, with airtime stipends provided. \\
+    \textbf{OEM Battery Manager Killing Alarms} & Medium & High & Use native Kotlin \texttt{SCHEDULE\_EXACT\_ALARM}, foreground watchdog, and onboarding battery-exemption prompt. \\
     \midrule
-    \textbf{Incomplete Local Food Data} & Low & High & Scope food rules to prominent, scientifically verified staples (\textit{Matooke}, \textit{Mukene}, \textit{G-nut sauce}) validated by clinical pharmacists. \\
-    \midrule
-    \textbf{Scope Creep Delaying Submission} & Medium & High & Adhere strictly to 5-sprint Agile plan, prioritizing core mobile reminder app before secondary web extensions. \\
+    \textbf{Low Ambient Lighting During Capture} & High & Medium & Apply CLAHE illumination enhancement, camera torch toggle, and instant manual EMLU search fallback. \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-\section{Ethical Considerations and Chapter Summary}
-
-The study follows strict ethical procedures: written informed consent from all participants, complete anonymization of telemetry, and permanent software disclaimers stating that algorithmic alerts do not replace professional medical advice. Socially, the project advances digital inclusion, combats unregistered drug outlets via NDA registry integration, and eliminates subscription fees. Together, these methodological components establish a disciplined engineering roadmap for executing Dawa Lens at Soroti University.
+All public datasets (RxHandBD and Doctor's Handwritten Prescription BD) are used under their open academic Mendeley Data licenses. Local Ugandan test samples use synthetic mock prescriptions written by consenting volunteers with zero real patient names or hospital identifiers, and any data obtained through Makerere AI Health Lab will follow its institutional ethical protocols. Usability pilot participants ($N=30$) will provide written informed consent, responses will be anonymized, and the application displays an explicit clinical disclaimer clarifying that automated alerts support, rather than replace, licensed pharmacists and physicians.

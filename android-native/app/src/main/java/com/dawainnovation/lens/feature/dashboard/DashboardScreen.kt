@@ -24,28 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FlightTakeoff
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Inventory2
-import androidx.compose.material.icons.filled.LocalPharmacy
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -79,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceEngine
 import com.dawainnovation.lens.adherence.SoundPrefsReader
@@ -95,6 +72,8 @@ import com.dawainnovation.lens.core.util.HapticNotifyType
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
 import com.dawainnovation.lens.ui.components.BatteryOptimizationGateCard
+import com.dawainnovation.lens.ui.components.DawaAssetImage
+import com.dawainnovation.lens.ui.components.DawaMarkdownText
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
@@ -102,6 +81,7 @@ import com.dawainnovation.lens.ui.components.EditorialSectionHeader
 import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.components.LottieMoji
 import com.dawainnovation.lens.ui.components.RiveMoji
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
@@ -313,7 +293,7 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                            Icon(DawaIcons.User, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
                             Text("Switch Profile", style = typo.caption.copy(color = palette.foreground))
                         }
                     }
@@ -335,7 +315,7 @@ fun DashboardScreen(
                 }
             }
 
-            if (prefs.isProfessionalMode || patients.isNotEmpty()) {
+            if (patients.isNotEmpty()) {
                 FamilyStatusDotsRow(
                     patients = patients,
                     selectedId = prefs.selectedPatientId,
@@ -409,14 +389,16 @@ fun DashboardScreen(
                         .background(palette.primary.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
+                    Icon(DawaIcons.Sparkles, contentDescription = null, tint = palette.primary, modifier = Modifier.size(20.dp))
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     EditorialEyebrow(label = "DawaGPT Clinical Coach · $adherencePercent% 7-Day")
                     val quoteIdx = remember { Calendar.getInstance().get(Calendar.DAY_OF_YEAR) % DAILY_QUOTES.size }
-                    Text(
-                        text = DAILY_QUOTES[quoteIdx],
-                        style = typo.body.copy(fontSize = 13.5.sp, color = palette.foreground),
+                    DawaMarkdownText(
+                        markdown = DAILY_QUOTES[quoteIdx],
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.5.sp,
+                        color = palette.foreground,
                     )
                     Text(
                         text = "Tap to ask DawaGPT in English, Luganda, or Swahili →",
@@ -457,7 +439,7 @@ fun DashboardScreen(
                                         .background(palette.warning.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Default.Warning, contentDescription = null, tint = palette.warning, modifier = Modifier.size(18.dp))
+                                    Icon(DawaIcons.Danger, contentDescription = null, tint = palette.warning, modifier = Modifier.size(18.dp))
                                 }
                                 Column {
                                     Text(med.name, style = typo.body.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp), maxLines = 1)
@@ -572,7 +554,7 @@ fun DashboardScreen(
                                 .background(Color.White.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.Default.CameraAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Icon(DawaIcons.Camera, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                         Surface(
                             shape = CircleShape,
@@ -615,7 +597,7 @@ fun DashboardScreen(
                                 .background(Color.White),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                            Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -624,7 +606,7 @@ fun DashboardScreen(
             // 2-Column Metric Tiles: Adherence + Med Vault
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BentoMetricTile(
-                    icon = Icons.Default.History,
+                    icon = DawaIcons.History,
                     accent = Color(0xFF10B981),
                     metric = "$adherencePercent%",
                     label = "ADHERENCE",
@@ -633,7 +615,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                 )
                 BentoMetricTile(
-                    icon = Icons.Default.Inventory2,
+                    icon = DawaIcons.Package,
                     accent = Color(0xFF0D9488),
                     metric = "$totalUnitsInVault",
                     unit = "units",
@@ -644,21 +626,21 @@ fun DashboardScreen(
                 )
             }
 
-            // Wide Tile: Family / Patient Hub + NDA Pharmacy Locator
+            // Wide Tile: Family Hub + NDA Pharmacy Locator
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BentoFeatureTile(
-                    icon = Icons.Default.Group,
+                    icon = DawaIcons.Users,
                     accent = Color(0xFF0284C7),
-                    title = if (prefs.isProfessionalMode) "Patient Hub" else "Family Hub",
+                    title = "Family Hub",
                     subtitle = "${patients.size} profiles",
                     onClick = { onNavigate("family") },
                     modifier = Modifier.weight(1f),
                 )
                 BentoFeatureTile(
-                    icon = Icons.Default.LocalPharmacy,
+                    icon = DawaIcons.Location,
                     accent = Color(0xFF059669),
                     title = "NDA Pharmacies",
-                    subtitle = "1,800+ Map",
+                    subtitle = "3,800+ Map",
                     onClick = onOpenPharmacies,
                     modifier = Modifier.weight(1f),
                 )
@@ -667,7 +649,7 @@ fun DashboardScreen(
             // 2-Column: Reminders + Wellness
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BentoFeatureTile(
-                    icon = Icons.Default.Notifications,
+                    icon = DawaIcons.Bell,
                     accent = Color(0xFF4F46E5),
                     title = "Reminders",
                     subtitle = "$takenToday/$expectedDosesToday today",
@@ -675,7 +657,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                 )
                 BentoFeatureTile(
-                    icon = Icons.Default.Favorite,
+                    icon = DawaIcons.Heart,
                     accent = Color(0xFFE11D48),
                     title = "Wellness",
                     subtitle = "Mood & Diet",
@@ -687,7 +669,7 @@ fun DashboardScreen(
             // 2-Column: Medications + Travel
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BentoFeatureTile(
-                    icon = Icons.Default.Medication,
+                    icon = DawaIcons.Pill,
                     accent = Color(0xFF2563EB),
                     title = "Medications",
                     subtitle = "${medicines.size} in cabinet",
@@ -695,7 +677,7 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f),
                 )
                 BentoFeatureTile(
-                    icon = Icons.Default.FlightTakeoff,
+                    icon = DawaIcons.Send,
                     accent = Color(0xFF7C3AED),
                     title = "Travel",
                     subtitle = "Timezone Shield",
@@ -722,7 +704,7 @@ fun DashboardScreen(
                             .background(Color(0xFFD97706).copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.Shield, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(19.dp))
+                        Icon(DawaIcons.ShieldDone, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(19.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Safety Check", style = typo.body.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp))
@@ -756,7 +738,7 @@ fun DashboardScreen(
                             .background(palette.primary.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Default.Description, contentDescription = null, tint = palette.primary, modifier = Modifier.size(19.dp))
+                        Icon(DawaIcons.FileText, contentDescription = null, tint = palette.primary, modifier = Modifier.size(19.dp))
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Medical Reports", style = typo.body.copy(fontWeight = FontWeight.Medium, fontSize = 15.sp))
@@ -801,8 +783,8 @@ fun DashboardScreen(
                         contentPadding = PaddingValues(0.dp),
                     ) {
                         Column {
-                            AsyncImage(
-                                model = asset,
+                            DawaAssetImage(
+                                assetPath = asset,
                                 contentDescription = title,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
@@ -830,7 +812,7 @@ fun DashboardScreen(
                 modifier = Modifier.padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(Icons.Default.Info, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                Icon(DawaIcons.Info, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
                 Text(
                     text = "Dawa Lens provides educational medication tracking and safety insights, not medical diagnosis. Always consult a licensed pharmacist or clinician before changing a prescription.",
                     style = typo.caption.copy(color = palette.mutedForeground, fontSize = 11.5.sp),
@@ -886,7 +868,7 @@ private fun StatusHeroCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(13.dp))
+                            Icon(DawaIcons.CheckCircle, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(13.dp))
                             Text("100% Completed", color = Color(0xFF6EE7B7), fontSize = 11.sp)
                         }
                     }
@@ -910,7 +892,7 @@ private fun StatusHeroCard(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(
-                            Icons.Default.Schedule,
+                            DawaIcons.Clock,
                             contentDescription = null,
                             tint = if (isComplete) Color(0xFF34D399) else Color(0xFF2997FF),
                             modifier = Modifier.size(14.dp),
@@ -1096,7 +1078,7 @@ private fun DailyTimelineSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                        Icon(DawaIcons.Plus, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
                         Text("Add", style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.SemiBold))
                     }
                 }
@@ -1175,7 +1157,7 @@ private fun DailyTimelineSection(
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 IconButtonChip(
-                                    icon = Icons.Default.Close,
+                                    icon = DawaIcons.ClosePlain,
                                     tint = palette.mutedForeground,
                                     bg = palette.secondary,
                                     onClick = { onAction(rem, slotTime, "skipped") },
@@ -1190,7 +1172,7 @@ private fun DailyTimelineSection(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Icon(Icons.Default.Check, contentDescription = "Take", tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Icon(DawaIcons.CheckPlain, contentDescription = "Take", tint = Color.White, modifier = Modifier.size(14.dp))
                                         Text("Take", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }

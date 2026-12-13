@@ -1,84 +1,101 @@
 \chapter{Literature Review}
 \label{ch:litreview}
 
-This chapter reviews published engineering and clinical literature that underpins the development of Dawa Lens. It examines core engineering concepts, evaluates existing technological solutions for medication adherence, and identifies critical gaps in current systems. Furthermore, the chapter articulates the theoretical framework guiding the study and introduces the conceptual framework mapping the engineering artifacts to intended clinical outcomes in Uganda's outpatient healthcare setting.
+\section{Review of Technical and Clinical Concepts}
 
-\section{Review of Relevant Concepts}
+\subsection{Edge Computing and Offline-First mHealth in Low-Resource Settings}
 
-Understanding the intersection of software engineering, edge computing, and clinical pharmacology is essential for developing context-aware health technologies in low-resource settings.
+Mobile health (mHealth) tools can extend clinical support where health worker density is low, yet cloud-tethered apps break down in regions with intermittent cellular coverage and frequent power cuts \cite{kintu2021development}. Offline-first design places local persistence and decision logic on the handset so core functions remain available during prolonged disconnection \cite{kleppmann2017designing}. Moving neural inference and clinical rule evaluation to the edge avoids recurring mobile data costs, reduces round-trip latency, and keeps sensitive patient prescriptions off external servers.
 
-\subsection{Mobile Health (mHealth) and Edge Computing in Low-Resource Settings}
+\subsection{Deep Learning for Handwritten Text Recognition and Edge Quantization}
 
-Mobile Health (mHealth) utilizes mobile computing to deliver clinical services, patient monitoring, and health education \cite{mechael2009case}, offering significant promise for mitigating personnel shortages in developing nations \cite{kintu2021development}. However, traditional mHealth architectures rely on centralized, cloud-hosted backends. In Uganda, this model encounters severe friction due to frequent electrical blackouts and intermittent, high-cost cellular data \cite{kintu2021development}. Edge computing addresses these constraints by shifting computation, data storage, and decision logic directly onto the user's handset, achieving sub-second response times, total availability during network outages, and private on-device data processing.
+Traditional OCR engines such as Tesseract \cite{smith2007tesseract} segment lines into discrete characters before classification, which works well on uniform printed fonts but fails on cursive, overlapping doctor handwriting. Modern Handwritten Text Recognition (HTR) solves this with alignment-free sequence models \cite{lecun2015deep}. Shi et~al. \cite{shi2017crnn} introduced the Convolutional Recurrent Neural Network (CRNN), combining convolutional feature extraction, bidirectional recurrent sequence modeling, and Connectionist Temporal Classification (CTC) \cite{graves2006ctc} so variable-length words can be trained end-to-end without character-level bounding boxes.
 
-\subsection{Optical Character Recognition (OCR) and Lightweight Edge Computer Vision}
+More recently, Li et~al. \cite{li2023trocr} proposed TrOCR, an encoder-decoder Transformer pre-trained on large printed and handwritten corpora. While TrOCR achieves strong accuracy on benchmarks, its Vision Transformer encoder and autoregressive text decoder carry tens to hundreds of millions of parameters, making real-time CPU inference impractical on entry-level Android phones. For budget smartphones with tight CPU and memory limits, MobileNetV3-Small \cite{howard2019mobilenetv3} lowers computation costs using depthwise separable convolutions and squeeze-and-excitation blocks. Converting 32-bit floating-point weights and activations to 8-bit integer arithmetic (INT8) through Post-Training Quantization (PTQ) or Quantization-Aware Training (QAT) cuts model memory by roughly $4\times$ and accelerates ARM CPU inference with minimal accuracy loss \cite{jacob2018quantization}.
 
-Optical Character Recognition (OCR) enables automated electronic conversion of images into machine-encoded text streams \cite{smith2007tesseract}, facilitating digitization of medicine boxes, prescription labels, and blister packaging \cite{dayer2013smartphone}. Recent developments in deep learning \cite{lecun2015deep} and real-time edge object detection frameworks \cite{redmon2016yolo} have enabled lightweight mobile vision models that run entirely on client devices. In resource-constrained mobile environments, modern architectures deploy client-side WebAssembly (Wasm) workers executing asynchronously without freezing the UI thread. To overcome character misclassifications arising from curved packaging reflections, low ambient lighting, or font degradation, raw OCR outputs are post-processed through lexical fuzzy matching against standardized clinical formularies such as RxNorm \cite{rxnorm2024}.
+\subsection{Lexicon-Guided Decoding for Clinical Drug Names}
 
-\subsection{Distributed State Synchronization and Offline-First Storage Architectures}
+Even well-trained HTR networks drop or substitute visually similar cursive letters (such as \texttt{u/n}, \texttt{c/e}, or \texttt{l/i}) in pharmaceutical names. Pairing raw CTC output with a domain-constrained fuzzy matcher markedly improves entity accuracy \cite{kulathunga2020patientcare}. The Jaro-Winkler comparator \cite{winkler1990string} weights prefix agreement and character transpositions, matching noisy transcriptions like \texttt{"Ciproflaxcn"} to canonical drug entries in the Uganda Essential Medicines List (EMLU) and RxNorm nomenclature \cite{rxnorm2024} in under one millisecond when compiled to native code.
 
-Offline-first software engineering requires that an application maintain full local data access and execution capabilities in the absence of network connectivity \cite{kleppmann2017designing}. Under Brewer's CAP theorem \cite{brewer2000cap}, continuous Availability and Partition tolerance are paramount in healthcare: patients must always be able to view schedules and log doses offline. This is realized using browser-standard IndexedDB paired with a transactional FIFO mutation queue \cite{kleppmann2017designing}. Upon network reconnection, an asynchronous synchronization protocol transfers local mutations to Firebase Firestore while resolving timestamp conflicts via deterministic last-write-wins (LWW) or Conflict-Free Replicated Data Type (CRDT) mechanics \cite{shapiro2011crdt}.
+\subsection{Indigenous Ugandan Food-Drug Pharmacokinetics}
 
-\subsection{Pharmacodynamics and Indigenous Dietary Biochemical Realities}
+Adverse drug reactions frequently arise from Drug-Drug Interactions (DDIs) and Drug-Food Interactions (DFIs) \cite{who2017medication, bushra2011food}. Commercial clinical databases document Western dietary hazards such as grapefruit juice \cite{bailey2013grapefruit}, leaving out Ugandan staple meals whose nutrient profiles are documented in FAO Eastern Africa tables \cite{fao2019food}. Three interactions carry direct clinical risk:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item \textbf{Steamed Green Bananas (\textit{Matooke}):} High potassium density (350--450\,mg/100\,g) increases hyperkalemia risk in patients taking ACE inhibitors (enalapril) or potassium-sparing diuretics \cite{bushra2011food, fao2019food}.
+  \item \textbf{Sun-Dried Silver Fish (\textit{Mukene}):} Polyvalent calcium and iron ions form insoluble chelates with fluoroquinolones (ciprofloxacin) and tetracyclines, reducing oral drug absorption by up to 70\% \cite{bushra2011food}.
+  \item \textbf{Groundnut Sauce, \textit{Kalo}, and Indigenous Greens:} High fat content in groundnut sauce delays gastric emptying for lipophilic drugs such as efavirenz. Phytates in finger millet (\textit{Kalo}) inhibit oral iron uptake, while vitamin~K in \textit{Nakati} and \textit{Dodo} counteracts warfarin \cite{bushra2011food, fao2019food}.
+\end{enumerate}
 
-Medication safety requires continuous monitoring of Drug-Drug Interactions (DDIs) and Drug-Food Interactions (DFIs) \cite{who2017medication, bushra2011food}. While standard clinical databases document DFIs exclusively against Western foods \cite{bailey2013grapefruit}, Ugandan households consume indigenous staples with potent pharmacokinetic effects \cite{fao2019food}: (1)~\textit{Steamed Green Bananas (Matooke)} contain dense potassium concentrations (350--450\,mg/100\,g), risking lethal hyperkalemia and cardiac dysrhythmias when consumed by patients on ACE inhibitors or potassium-sparing diuretics \cite{bushra2011food}; (2)~\textit{Sun-Dried Silver Fish (Mukene)} is rich in polyvalent calcium and iron cations that form insoluble chelate complexes with fluoroquinolones (ciprofloxacin) and tetracyclines, attenuating antibiotic absorption by up to 70\% \cite{bushra2011food}; and (3)~\textit{Groundnut Stew (G-nut sauce)} contains heavy lipids that delay gastric emptying, altering the absorption kinetics of antiretroviral and lipophilic drugs \cite{bushra2011food}. Encoding these localized rules within an edge engine provides an essential clinical safety layer absent from commercial software.
+\subsection{Deterministic Android Alarm Execution Under Doze}
 
-\subsection{Family-Centered Telehealth and Caregiver Synchronization}
+Modern Android releases restrict background timers and network access when a handset enters Doze or App Standby mode to conserve battery \cite{android2024doze}. Vendor customizations on budget devices common in Uganda further terminate background WebView processes. Reliable medication reminders therefore require native exact-alarm scheduling via \texttt{AlarmManager.setExactAndAllowWhileIdle()} backed by a lightweight foreground service and local persistent storage.
 
-In Sub-Saharan Africa, illness management is fundamentally communal \cite{ware2009social}. Care networks in Uganda demonstrate that family members actively participate in reminding patients, procuring refills, and providing financial resources \cite{ware2009social, haberer2013realtime}. Multi-profile synchronization mechanisms allow primary caregivers to oversee adherence across multiple dependents, receive real-time dose telemetry, and monitor refill counters remotely, transforming adherence into a collaborative family effort \cite{ware2009social}.
+\section{Review of Related Empirical Studies and Existing Systems}
 
-\section{Review of Existing Systems and Approaches}
+Prior work spans two largely disconnected streams: machine learning studies on handwritten medical prescription recognition, and mobile health interventions for medication adherence in East Africa.
 
-A critical evaluation of existing approaches highlights the necessity of an integrated engineering solution:
-\begin{itemize}[noitemsep,topsep=2pt]
-  \item \textbf{Commercial Smartphone Applications (Medisafe, MyTherapy):} Polished but cloud-tethered, inoperative without active mobile data bundles, lacking indigenous dietary interaction rules, charging subscription fees, and omitting statutory Ugandan pharmacy verification \cite{dayer2013smartphone, nda2024register}.
-  \item \textbf{SMS Tele-Adherence Systems (WelTel, Call for Life):} Eliminate smartphone hardware constraints \cite{lester2010effects, siedner2021callforlife} but are strictly textual, offer no visual pill identification \cite{parker2016health}, lack encryption, and incur recurring per-message carrier costs \cite{kintu2021development}.
-  \item \textbf{Smart Pillboxes (Wisepill, MEMS):} Cellular dispensers provide real-time telemetry \cite{haberer2013realtime}, but high unit costs (\$100--\$250 USD) far exceed per-capita public health expenditure \cite{moh2023performance}, while devices are bulky and socially stigmatizing \cite{ware2009social}.
-  \item \textbf{Statutory Regulatory Portals (NDA Registers and USSD):} Authoritative \cite{nda2024register} but operate as disconnected administrative registries requiring paid airtime and returning dry text unlinked to patient schedules or maps \cite{kintu2021development}.
-\end{itemize}
+\subsection{Handwritten Medical Prescription Recognition Studies}
 
-\section{Research Gap}
+Achkar et~al. \cite{achkar2019medical} trained a CRNN model on segmented handwritten medical terms across 66 character classes, reporting 98\% recognition accuracy under controlled input conditions. However, the model ran on desktop hardware, was evaluated on a closed small vocabulary, and included no mobile quantization or clinical interaction checking.
 
-Table~\ref{tab:lit_comparison} synthesizes existing medication management approaches against the engineering specifications of Dawa Lens.
+Kulathunga et~al. \cite{kulathunga2020patientcare} built \textit{PatientCare}, combining a CNN--LSTM character recognizer with an NLP Named Entity Recognition (NER) stage on roughly 5,700 prescription samples. Word-level recognition reached 64.07\%, while downstream NER drug and dosage parsing achieved 95--98\% once constrained by a clinical lexicon. Their pipeline confirmed that raw neural handwriting outputs require pharmaceutical dictionary correction, yet it depended on server-side execution and offered no offline scheduling or dietary screening.
+
+Tabassum et~al. \cite{tabassum2021recognition} targeted doctors' cursive medical words using a Bidirectional LSTM with Stroke-level Random Perturbation (SRP) data augmentation to mitigate small dataset sizes. While data augmentation improved generalization across irregular clinician scripts, the study stopped at isolated word classification without edge compression, dosage extraction, or outpatient adherence integration.
+
+Mia et~al. \cite{mia2024prescription} released the open-access Doctor's Handwritten Prescription BD dataset (4,680 word images across 78 Bangladeshi drug brands) and trained deep convolutional networks to classify handwritten medicine names. More recently, Islam \cite{islam2026rxhandbd} published RxHandBD (5,578 cropped prescription word images covering 1,559 unique generic drugs, brands, dosages, and instructions). Both datasets demonstrate that deep models outperform generic OCR on real clinical handwriting, but fixed-class brand classifiers trained on South Asian brand names cannot generalize to East African formularies without character-level CTC decoding and a local Uganda EMLU lexicon.
+
+Li et~al. \cite{li2023trocr} demonstrated strong handwritten text recognition using pre-trained TrOCR Vision-Text Transformers. Although TrOCR sets high accuracy marks on standard English benchmarks, its memory footprint and autoregressive decoding latency exceed the limits of budget offline smartphones without heavy distillation or cloud offloading.
+
+\subsection{Medication Adherence Systems in Low-Resource Settings}
+
+In East Africa, SMS and interactive voice trials such as WelTel Kenya1 \cite{lester2010effects} and Uganda's Call for Life \cite{siedner2021callforlife} improved antiretroviral adherence without requiring smartphones, but text messaging cannot read physical prescriptions, incurs ongoing carrier charges, and provides no food-drug warnings. Cellular pillboxes such as Wisepill \cite{haberer2013realtime} supply real-time dosing logs at hardware costs (\$100--\$250 USD) beyond routine outpatient budgets \cite{moh2023performance}. Commercial smartphone apps such as Medisafe and MyTherapy \cite{dayer2013smartphone} provide reminders and Western interaction alerts, but depend on active internet connections, omit handwritten prescription HTR, and lack Ugandan dietary rules.
+
+\section{Comparative Analysis and Research Gap}
+
+Table~\ref{tab:lit_comparison} compares peer-reviewed prescription HTR studies and adherence platforms against the proposed Dawa Lens architecture.
 
 \begin{table}[!htbp]
   \centering
-  \caption{Comparative synthesis of existing medication management systems versus Dawa Lens.}
+  \caption{Comparison of related empirical studies and existing adherence systems against Dawa Lens.}
   \label{tab:lit_comparison}
-  \footnotesize
+  \scriptsize
   \setlength{\tabcolsep}{2.5pt}
-  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.8cm} *{5}{>{\centering\arraybackslash}X} @{}}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.2cm} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{2.1cm} >{\centering\arraybackslash}p{1.2cm} >{\centering\arraybackslash}p{1.4cm} >{\raggedright\arraybackslash}X @{}}
     \toprule
-    \textbf{Evaluation Dimension} & \textbf{Commercial Apps} \newline \scriptsize(e.g.~Medisafe) & \textbf{SMS Systems} \newline \scriptsize(e.g.~WelTel) & \textbf{Smart Pillboxes} \newline \scriptsize(e.g.~Wisepill) & \textbf{NDA Portals} \newline \scriptsize(Web/USSD) & \textbf{Dawa Lens} \newline \scriptsize(Proposed) \\
+    \textbf{Study / System} & \textbf{Model / Approach} & \textbf{Dataset / Metric} & \textbf{Offline Edge?} & \textbf{UG Diet / EMLU?} & \textbf{Identified Limitation / Gap} \\
     \midrule
-    \textbf{Offline-First Functionality} & Poor / Partial & N/A & None & None & \textbf{Full (Local DB)} \\
-    \textbf{Edge Packaging OCR} & Limited / Cloud & None & None & None & \textbf{On-Device Wasm} \\
-    \textbf{Indigenous Food Interactions} & None & None & None & None & \textbf{Native Engine} \\
-    \textbf{NDA Pharmacy Verification} & None & None & None & Manual Only & \textbf{Integrated GPS} \\
-    \textbf{Multi-Profile Family Hub} & Paid Tier Only & None & Limited & None & \textbf{Full Sync} \\
-    \textbf{Zero Ongoing User Cost} & Subscription & Carrier Fees & High BOM & Airtime / Data & \textbf{Free / Local} \\
-    \textbf{Web Clinical Companion} & Proprietary Sync & None & Web Only & Web Only & \textbf{PWA Extension} \\
+    Achkar et~al. (2019) \cite{achkar2019medical} & CRNN (CNN + RNN + CTC) & Custom Rx terms, 98\% acc. (closed set) & No (Desktop) & No & No mobile quantization, no dosage parser, and no adherence engine. \\
+    \midrule
+    Kulathunga et~al. (2020) \cite{kulathunga2020patientcare} & CNN--LSTM + NLP NER & 5,700 Rx samples, 64.1\% word, 95--98\% NER & No (Server) & No & Requires a backend server and lacks a Ugandan formulary or dietary checks. \\
+    \midrule
+    Tabassum et~al. (2021) \cite{tabassum2021recognition} & BiLSTM + SRP augmentation & Cursive medical word dataset & No (GPU) & No & Isolated word recognition only with no edge deployment or alarm system. \\
+    \midrule
+    Mia et~al. (2024) \cite{mia2024prescription} & Deep CNN classifier & Prescription BD (4,680 words, 78 brands) & No (Desktop) & No (BD only) & Fixed 78-brand classifier cannot read unseen Ugandan EMLU drug names. \\
+    \midrule
+    Li et~al. (2023) TrOCR \cite{li2023trocr} & ViT Encoder + Text Transformer & IAM / SROIE benchmarks & No (Heavy) & No & Large parameter size and slow autoregressive CPU decoding on budget phones. \\
+    \midrule
+    Siedner et~al. (2021) \cite{siedner2021callforlife} & Interactive Voice / SMS (Uganda) & RCT in Uganda (ART patients) & Carrier SMS & No & Ongoing telecom fees with no prescription scanning or interaction checks. \\
+    \midrule
+    Medisafe / Commercial Apps \cite{dayer2013smartphone} & Cloud reminder + RxNorm API & Commercial mobile apps & Partial / Poor & No (Western) & Cloud-dependent, no cursive Rx HTR, and ignores Ugandan staple foods. \\
+    \midrule
+    \textbf{Dawa Lens (Proposed)} & \textbf{INT8 MobileNetV3--BiLSTM--CTC + Rust EMLU} & \textbf{RxHandBD + BD + UG test, CER $<8\%$, F1 $\ge 0.90$} & \textbf{Yes (100\%)} & \textbf{Yes (EMLU + 5 UG foods)} & \textbf{Combines character-level edge HTR, local dietary safety, and Doze-safe alarms.} \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-The primary engineering gap addressed by this research is the \textbf{absence of a unified, offline-first mobile smart reminder application that combines on-device optical character recognition for unlabelled generic packaging, localized pharmacological screening for indigenous Ugandan diets, integrated statutory pharmacy authentication, and family caregiver telemetry into a single, zero-subscription tool}.
+The comparative review reveals a clear engineering gap: existing handwritten prescription models run on servers or desktop GPUs without edge quantization, and brand-level classifiers trained on non-African scripts cannot generalize to Ugandan generic formularies. Meanwhile, existing East African mHealth adherence tools lack handwritten prescription recognition, local dietary screening, and Doze-resilient offline scheduling. No single study combines a character-level, INT8-quantized edge HTR model with a compiled Rust Uganda EMLU lexicon decoder, offline food-drug screening, and deterministic reminder execution.
 
 \section{Theoretical and Conceptual Framework}
 
-This research is anchored within the \textbf{Information-Motivation-Behavioral Skills (IMB) Model of Adherence} \cite{fisher1992changing, who2003adherence}, the \textbf{Technology Acceptance Model (TAM)} \cite{davis1989perceived}, and the \textbf{Design Science Research (DSR)} framework \cite{hevner2004design}. The IMB model posits that adherence is governed by actionable information (addressed by on-device OCR and dietary screening), personal and social motivation (supported by Family Hub caregiver synchronization), and behavioral skills (reinforced by deterministic alarms and refill tracking). TAM complements this by modeling how perceived ease of use and perceived usefulness govern user adoption of digital health tools among outpatients and caregivers. DSR guides the iterative engineering and evaluation of the primary artifact (Dawa Lens).
+This study draws on three complementary frameworks: the \textbf{Information-Motivation-Behavioral Skills (IMB) Model} \cite{fisher1992changing, who2003adherence}, the \textbf{Technology Acceptance Model (TAM)} \cite{davis1989perceived}, and \textbf{Design Science Research (DSR)} \cite{hevner2004design}. Under the IMB model, accurate prescription recognition and local dietary warnings supply actionable adherence information, while deterministic reminders reinforce daily dosing behavior. TAM guides evaluation of perceived ease of use and usefulness among outpatients and pharmacists via the System Usability Scale. DSR structures the iterative design, model training, artifact integration, and quantitative evaluation cycle.
 
-Figure~\ref{fig:framework} illustrates the conceptual framework developed for this study.
+Figure~\ref{fig:framework} shows the conceptual framework linking the three engineered subsystems (independent variables) through user comprehension and reliability (mediating variables) to measurable technical and usability outcomes (dependent variables) under Ugandan infrastructure constraints.
 
 \begin{figure}[!htbp]
   \centering
-  \includegraphics[width=0.92\textwidth,keepaspectratio]{figures/conceptual_framework.png}
-  \caption{Conceptual framework of the Dawa Lens medication adherence and safety ecosystem.}
+  \includegraphics[width=0.95\textwidth,keepaspectratio]{figures/conceptual_framework.png}
+  \caption{Conceptual framework of the scoped three-pillar Dawa Lens engineering study.}
   \label{fig:framework}
 \end{figure}
 
-The framework maps the systemic relationships among: (1)~\textbf{Independent Variables} (engineered Dawa Lens modules: edge OCR, offline IndexedDB store, deterministic alarms, indigenous food-drug guard, NDA locator, Family Hub); (2)~\textbf{Mediating Variables} (perceived ease of use, health literacy, dietary risk awareness, caregiver accountability); and (3)~\textbf{Dependent Variables} (target clinical outcomes: $\ge 35\%$ adherence lift, elimination of preventable ADRs, timely refills, and doctor-ready clinical reporting), operating under the moderating realities of low-resource outpatient environments.
-
-\section{Chapter Summary}
-
-This chapter established that while mobile health interventions have demonstrated substantial potential in Sub-Saharan Africa, existing tools fail in outpatient Uganda due to cloud dependency, prohibitive costs, and omission of localized dietary intelligence. Grounded in the IMB model and Design Science Research, Dawa Lens addresses these gaps as an offline-first, culturally tailored engineering solution. Chapter~\ref{ch:methodology} presents the detailed methodology and empirical testing strategy.
+Chapter~\ref{ch:methodology} details the dataset preparation, neural architecture, training and quantization pipeline, offline system design, and experimental testing plan.

@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,20 +27,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Medication
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -57,39 +50,61 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.model.FuzzySearchHit
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.dawainnovation.lens.core.search.NativeSearchEngine
+import com.dawainnovation.lens.feature.medications.DawaSearchPillBar
+import com.dawainnovation.lens.feature.medications.medicineAccentForKey
+import com.dawainnovation.lens.feature.medications.medicineIconForKey
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialMetricItem
 import com.dawainnovation.lens.ui.components.EditorialMetricStrip
-import com.dawainnovation.lens.ui.components.EditorialPillButton
+import com.dawainnovation.lens.ui.components.EditorialPanelCard
+import com.dawainnovation.lens.ui.components.HairlineFigureKind
+import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
+import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.components.MetricTone
-import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
+import com.dawainnovation.lens.ui.components.ScreenHeroImage
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
 
 private val DAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+private val UNITS = listOf("tablets", "capsules", "ml", "puffs", "drops", "units")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RemindersScreen(
     repository: DawaRepository,
     onAddReminder: () -> Unit,
     onEditReminder: (String) -> Unit,
+    onOpenMedications: () -> Unit = {},
+    onOpenMedVault: () -> Unit = {},
 ) {
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
@@ -98,16 +113,39 @@ fun RemindersScreen(
     val reminders by repository.scopedReminders.collectAsState()
     val doseLogs by repository.scopedDoseLogs.collectAsState()
     val pendingOps by repository.pendingOfflineOpsCount.collectAsState()
+    val isOnline by repository.isOnline.collectAsState()
+    val patients by repository.patients.collectAsState()
+    val prefs by repository.prefsFlow.collectAsState()
+    val userProfile by repository.userProfile.collectAsState()
 
     var searchQuery by remember { mutableStateOf("") }
-    var statusFilter by remember { mutableStateOf("all") }
+    var statusFilter by remember { mutableStateOf("all") } // "all" | "active" | "taken" | "skipped" | "missed" | "paused"
     var deleteTarget by remember { mutableStateOf<Reminder?>(null) }
+    var profileMenuOpen by remember { mutableStateOf(false) }
+
+    val activePatient = remember(prefs.selectedPatientId, patients) {
+        prefs.selectedPatientId?.let { id -> patients.find { it.id == id } }
+    }
+    val activeProfileLabel = remember(activePatient, userProfile) {
+        activePatient?.name ?: "${userProfile?.name?.ifBlank { "Self" } ?: "Self"} (You)"
+    }
 
     val todayPrefix = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
-    val activeCount = reminders.count { it.enabled }
-    val pausedCount = reminders.size - activeCount
-    val takenToday = doseLogs.count { it.action == "taken" && it.actionTime.startsWith(todayPrefix) }
-    val skippedToday = doseLogs.count { it.action == "skipped" && it.actionTime.startsWith(todayPrefix) }
+    val reminderIds = remember(reminders) { reminders.map { it.id }.toSet() }
+    val totalCount = reminders.size
+    val enabledCount = reminders.count { it.enabled }
+    val pausedCount = totalCount - enabledCount
+
+    val takenToday = remember(doseLogs, reminderIds, todayPrefix) {
+        doseLogs.count { reminderIds.contains(it.reminderId) && it.action == "taken" && isSameLocalDay(it.actionTime, todayPrefix) }
+    }
+    val skippedToday = remember(doseLogs, reminderIds, todayPrefix) {
+        doseLogs.count { reminderIds.contains(it.reminderId) && it.action == "skipped" && isSameLocalDay(it.actionTime, todayPrefix) }
+    }
+    val missedToday = remember(doseLogs, reminderIds, todayPrefix) {
+        doseLogs.count { reminderIds.contains(it.reminderId) && it.action == "missed" && isSameLocalDay(it.actionTime, todayPrefix) }
+    }
+    val isComplete = takenToday > 0 && enabledCount > 0 && takenToday >= enabledCount
 
     val filtered = remember(reminders, doseLogs, searchQuery, statusFilter, todayPrefix) {
         reminders
@@ -118,15 +156,16 @@ fun RemindersScreen(
                     r.medicineName.lowercase().contains(q) ||
                     r.dose.lowercase().contains(q) ||
                     r.time.lowercase().contains(q) ||
+                    (r.patientName?.lowercase()?.contains(q) == true) ||
                     (r.notes?.lowercase()?.contains(q) == true)
                 if (!matchesQuery) return@filter false
 
                 when (statusFilter) {
                     "active" -> r.enabled
                     "paused" -> !r.enabled
-                    "taken" -> doseLogs.any { it.reminderId == r.id && it.action == "taken" && it.actionTime.startsWith(todayPrefix) }
-                    "skipped" -> doseLogs.any { it.reminderId == r.id && it.action == "skipped" && it.actionTime.startsWith(todayPrefix) }
-                    "missed" -> doseLogs.any { it.reminderId == r.id && it.action == "missed" && it.actionTime.startsWith(todayPrefix) }
+                    "taken" -> doseLogs.any { it.reminderId == r.id && it.action == "taken" && isSameLocalDay(it.actionTime, todayPrefix) }
+                    "skipped" -> doseLogs.any { it.reminderId == r.id && it.action == "skipped" && isSameLocalDay(it.actionTime, todayPrefix) }
+                    "missed" -> doseLogs.any { it.reminderId == r.id && it.action == "missed" && isSameLocalDay(it.actionTime, todayPrefix) }
                     else -> true
                 }
             }
@@ -136,8 +175,10 @@ fun RemindersScreen(
         val rem = deleteTarget!!
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete Schedule?") },
-            text = { Text("Remove ${rem.medicineName} (${rem.time}) and cancel its upcoming alarms?") },
+            title = { Text("Delete Reminder?") },
+            text = {
+                Text("This reminder (${rem.medicineName}) will be permanently removed. Your past dose logs and adherence history will not be affected.")
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -145,7 +186,7 @@ fun RemindersScreen(
                         deleteTarget = null
                     }
                 ) {
-                    Text("Delete", color = palette.destructive)
+                    Text("Delete", color = palette.destructive, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -154,249 +195,1205 @@ fun RemindersScreen(
         )
     }
 
+    val indigo = if (palette.isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+    val sky = if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val emerald = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
+    val amber = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val rose = if (palette.isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    val violet = if (palette.isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+
+    fun toggleStatus(target: String) {
+        statusFilter = if (statusFilter == target) "all" else target
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Editorial Screen Hero Banner
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(172.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .border(1.dp, palette.border, RoundedCornerShape(26.dp)),
-        ) {
-            AsyncImage(
-                model = "file:///android_asset/images/screens/reminders-schedule.webp",
-                contentDescription = "Medication Schedules",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.80f))))
-            )
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                EditorialEyebrow(index = "02", label = "Precision Adherence", onDark = true)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom,
+        // 01 / Unified Editorial Split Hero (RemindersPage.tsx lines 279-318)
+        ScreenHeroImage(
+            assetPath = "images/screens/reminders-schedule.webp",
+            alt = "Morning medication routine with water, daily pill case, and smartphone",
+            indexLabel = "01",
+            eyebrow = "Daily Schedule · Active Regimen",
+            title = "Daily Reminders",
+            accentWord = "Reminders",
+            subtitle = "Stay on track with smart dosing intervals, native offline alerts, and live schedule tracking for ${activePatient?.name ?: "your routine"}.",
+            actions = {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("Reminders & Schedules", style = typo.displayMedium.copy(color = Color.White))
                     Surface(
-                        modifier = Modifier.clickable(onClick = onAddReminder),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onAddReminder),
                         shape = CircleShape,
                         color = palette.primary,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(start = 14.dp, end = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                            Text("New", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Add Reminder",
+                                style = typo.caption.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(DawaIcons.Plus, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenMedications),
+                        shape = CircleShape,
+                        color = palette.card,
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(DawaIcons.Pill, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "Medications",
+                                style = typo.caption.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.foreground,
+                                ),
+                            )
+                        }
+                    }
+                }
+            },
+        )
+
+        // 02 / Luminous Clinical Sapphire / Emerald Live Schedule Panel (RemindersPage.tsx lines 321-400)
+        EditorialPanelCard(
+            tone = if (isComplete) JewelTone.EMERALD else JewelTone.SAPPHIRE,
+            cornerRadius = 26.dp,
+            contentPadding = PaddingValues(22.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EditorialEyebrow(
+                        index = "02",
+                        label = "Live Dosing & Schedule",
+                        dotColor = if (isComplete) Color(0xFF34D399) else Color(0xFF7DD3FC),
+                        onDark = true,
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onOpenMedVault),
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(DawaIcons.Pill, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = "Med Vault",
+                                style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                            )
+                        }
+                    }
+                }
+
+                EditorialMetricStrip(
+                    onDark = true,
+                    items = listOf(
+                        EditorialMetricItem(label = "Active Schedules", value = "$enabledCount"),
+                        EditorialMetricItem(
+                            label = "Taken Today",
+                            value = "$takenToday",
+                            tone = if (takenToday > 0) MetricTone.SUCCESS else MetricTone.DEFAULT,
+                        ),
+                        EditorialMetricItem(
+                            label = "Missed Today",
+                            value = "$missedToday",
+                            tone = if (missedToday > 0) MetricTone.DANGER else MetricTone.DEFAULT,
+                        ),
+                    ),
+                )
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        when {
+                            missedToday > 0 -> {
+                                Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = Color(0xFFFDA4AF), modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "$missedToday dose${if (missedToday > 1) "s" else ""} recorded as missed today",
+                                    style = typo.caption.copy(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.88f)),
+                                )
+                            }
+                            isComplete -> {
+                                Icon(DawaIcons.CheckPlain, contentDescription = null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "All scheduled doses logged for today. Outstanding consistency.",
+                                    style = typo.caption.copy(fontSize = 12.5.sp, color = Color(0xFFD1FAE5)),
+                                )
+                            }
+                            else -> {
+                                Icon(DawaIcons.Clock, contentDescription = null, tint = Color(0xFF7DD3FC), modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = if (totalCount == 0) {
+                                        "Add medication reminders to track daily doses & smart shift alerts"
+                                    } else {
+                                        "$enabledCount active reminder${if (enabledCount != 1) "s" else ""} running for ${activePatient?.name ?: "you"}"
+                                    },
+                                    style = typo.caption.copy(fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.82f)),
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onAddReminder),
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(DawaIcons.Plus, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                            Text(
+                                text = "New Reminder",
+                                style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Metric Strip
-        EditorialCard {
-            EditorialMetricStrip(
-                items = listOf(
-                    EditorialMetricItem("Active", "$activeCount", tone = MetricTone.PRIMARY),
-                    EditorialMetricItem("Taken", "$takenToday", tone = MetricTone.SUCCESS),
-                    EditorialMetricItem("Skipped", "$skippedToday", tone = MetricTone.WARNING),
-                    EditorialMetricItem("Paused", "$pausedCount"),
-                )
-            )
-        }
-
-        if (pendingOps > 0) {
-            Text(
-                text = "⏳ $pendingOps schedule changes queued offline — will sync automatically when online.",
-                style = typo.caption.copy(color = palette.warning),
-            )
-        }
-
-        // Search + Filter Chips
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { Text("Search medicines, times, notes...") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear")
+        // Active Profile Switcher Pill (RemindersPage.tsx lines 403-474)
+        Box {
+            Surface(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(enabled = patients.isNotEmpty()) { profileMenuOpen = true },
+                shape = CircleShape,
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.85f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(palette.primary.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DawaIcons.User, contentDescription = null, tint = palette.primary, modifier = Modifier.size(11.dp))
+                    }
+                    Text(
+                        text = "VIEWING:",
+                        style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
+                    )
+                    Text(
+                        text = activeProfileLabel,
+                        style = typo.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.foreground),
+                    )
+                    if (patients.isNotEmpty()) {
+                        Icon(
+                            imageVector = DawaIcons.ChevronDown,
+                            contentDescription = null,
+                            tint = palette.mutedForeground,
+                            modifier = Modifier.size(12.dp),
+                        )
                     }
                 }
-            },
-            singleLine = true,
-            shape = DawaShapes.pill,
-            modifier = Modifier.fillMaxWidth(),
-        )
+            }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "all" to "All (${reminders.size})",
-                "active" to "Active ($activeCount)",
-                "taken" to "Taken Today",
-                "skipped" to "Skipped",
-                "paused" to "Paused ($pausedCount)",
-            ).forEach { (key, label) ->
-                val active = statusFilter == key
-                Surface(
-                    modifier = Modifier.clickable { statusFilter = key },
-                    shape = CircleShape,
-                    color = if (active) palette.primary else palette.secondary,
-                    border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
-                ) {
-                    Text(
-                        text = label,
-                        color = if (active) Color.White else palette.foreground,
-                        fontSize = 12.5.sp,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            DropdownMenu(
+                expanded = profileMenuOpen,
+                onDismissRequest = { profileMenuOpen = false },
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Self (You)",
+                            fontSize = 13.sp,
+                            color = if (prefs.selectedPatientId == null) palette.primary else palette.foreground,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(DawaIcons.User, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                    },
+                    onClick = {
+                        profileMenuOpen = false
+                        scope.launch { repository.setSelectedPatient(null) }
+                    },
+                )
+                patients.forEach { p ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (!p.relation.isNullOrBlank()) "${p.name} (${p.relation})" else p.name,
+                                fontSize = 13.sp,
+                                color = if (prefs.selectedPatientId == p.id) palette.primary else palette.foreground,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(DawaIcons.User, contentDescription = null, modifier = Modifier.size(15.dp))
+                        },
+                        onClick = {
+                            profileMenuOpen = false
+                            scope.launch { repository.setSelectedPatient(p.id) }
+                        },
                     )
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
-            EditorialCard {
+        // Offline Mode Banner (RemindersPage.tsx lines 478-509)
+        if (!isOnline || pendingOps > 0) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFFF59E0B).copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.26f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF59E0B).copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DawaIcons.WifiOff, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (!isOnline) "Offline mode" else "Syncing queued changes",
+                            style = typo.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = amber),
+                        )
+                        Text(
+                            text = if (pendingOps > 0) {
+                                "$pendingOps change${if (pendingOps != 1) "s" else ""} will sync automatically when online"
+                            } else {
+                                "Authoritative alarms fire offline; edits sync when you reconnect"
+                            },
+                            style = typo.caption.copy(fontSize = 11.sp, color = amber.copy(alpha = 0.85f)),
+                        )
+                    }
+                    if (pendingOps > 0) {
+                        Surface(shape = CircleShape, color = Color(0xFFF59E0B).copy(alpha = 0.20f)) {
+                            Text(
+                                text = "$pendingOps PENDING",
+                                style = typo.monoEyebrow.copy(fontSize = 9.sp, color = amber),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Color-Tinted Interactive Status Bento Grid (RemindersPage.tsx lines 512-606)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatusFilterBentoTile(
+                    label = "Total",
+                    count = totalCount,
+                    tint = indigo,
+                    selected = statusFilter == "all",
+                    showDot = false,
+                    onClick = { toggleStatus("all") },
+                    modifier = Modifier.weight(1f),
+                )
+                StatusFilterBentoTile(
+                    label = "Active",
+                    count = enabledCount,
+                    tint = sky,
+                    selected = statusFilter == "active",
+                    showDot = true,
+                    onClick = { toggleStatus("active") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatusFilterBentoTile(
+                    label = "Taken",
+                    count = takenToday,
+                    tint = emerald,
+                    selected = statusFilter == "taken",
+                    showDot = true,
+                    onClick = { toggleStatus("taken") },
+                    modifier = Modifier.weight(1f),
+                )
+                StatusFilterBentoTile(
+                    label = "Skipped",
+                    count = skippedToday,
+                    tint = amber,
+                    selected = statusFilter == "skipped",
+                    showDot = true,
+                    onClick = { toggleStatus("skipped") },
+                    modifier = Modifier.weight(1f),
+                )
+                StatusFilterBentoTile(
+                    label = "Missed",
+                    count = missedToday,
+                    tint = rose,
+                    selected = statusFilter == "missed",
+                    showDot = true,
+                    onClick = { toggleStatus("missed") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Search Bar & Filter Chips (shown when reminders exist)
+        if (reminders.isNotEmpty()) {
+            DawaSearchPillBar(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = "Search reminders by medicine, dose, or time...",
+            )
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    Triple("all", "All Reminders", totalCount to null),
+                    Triple("active", "Active", enabledCount to sky),
+                    Triple("taken", "Taken Today", takenToday to emerald),
+                    Triple("skipped", "Skipped", skippedToday to amber),
+                    Triple("missed", "Missed", missedToday to rose),
+                    Triple("paused", "Paused", pausedCount to palette.mutedForeground),
+                ).forEach { (id, label, countAndDot) ->
+                    val (cnt, dot) = countAndDot
+                    val active = statusFilter == id
+                    Surface(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { statusFilter = id },
+                        shape = CircleShape,
+                        color = if (active) palette.primary else palette.card,
+                        border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (dot != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) Color.White else dot),
+                                )
+                            }
+                            Text(
+                                text = label,
+                                style = typo.caption.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (active) Color.White else palette.mutedForeground,
+                                ),
+                            )
+                            Text(
+                                text = "$cnt",
+                                style = typo.metricNumeral.copy(
+                                    fontSize = 11.sp,
+                                    color = if (active) Color.White.copy(alpha = 0.82f) else palette.mutedForeground,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Reminder List or Empty States
+        if (reminders.isEmpty()) {
+            // Editorial Empty State with Interactive Isometric Hairline Alarm Figure
+            EditorialCard(contentPadding = PaddingValues(24.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Icon(Icons.Default.Schedule, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(32.dp))
-                    Text("No matching schedules", style = typo.body.copy(fontWeight = FontWeight.Medium))
-                    EditorialPillButton(text = "Create First Schedule", onClick = onAddReminder)
+                    InteractiveHairlineFigure(
+                        kind = HairlineFigureKind.ALARM_BELL,
+                        size = 98.dp,
+                        accentColor = palette.primary,
+                    )
+
+                    Text(
+                        text = buildAnnotatedString {
+                            append("No reminders ")
+                            withStyle(
+                                SpanStyle(
+                                    fontFamily = typo.serifAccent.fontFamily,
+                                    fontStyle = typo.serifAccent.fontStyle,
+                                    fontWeight = FontWeight.Normal,
+                                    color = palette.mutedForeground,
+                                )
+                            ) {
+                                append("scheduled.")
+                            }
+                        },
+                        style = typo.displayMedium.copy(fontSize = 24.sp, color = palette.foreground),
+                    )
+
+                    Text(
+                        text = "Add your first medicine reminder to stay on schedule with native offline alarms, dose logging, and intelligent interval shifting.",
+                        style = typo.caption.copy(
+                            fontSize = 13.5.sp,
+                            lineHeight = 20.sp,
+                            color = palette.mutedForeground,
+                        ),
+                        textAlign = TextAlign.Center,
+                    )
+
+                    Surface(
+                        modifier = Modifier
+                            .height(44.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onAddReminder),
+                        shape = CircleShape,
+                        color = palette.primary,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(start = 18.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "Add First Reminder",
+                                style = typo.body.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = Color.White),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(DawaIcons.Plus, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EmptyFeatureHighlightRow(
+                            icon = DawaIcons.Clock,
+                            tint = indigo,
+                            title = "Smart Intervals",
+                            body = "Automatically adjusts follow-up doses when taken late.",
+                        )
+                        EmptyFeatureHighlightRow(
+                            icon = DawaIcons.Bell,
+                            tint = sky,
+                            title = "Native Alerts",
+                            body = "Fires authoritative device alarms even when offline.",
+                        )
+                        EmptyFeatureHighlightRow(
+                            icon = DawaIcons.User,
+                            tint = emerald,
+                            title = "Family Care",
+                            body = "Track prescriptions for dependents and loved ones.",
+                        )
+                    }
+                }
+            }
+        } else if (filtered.isEmpty()) {
+            EditorialCard(contentPadding = PaddingValues(vertical = 36.dp, horizontal = 24.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(DawaIcons.Search, contentDescription = null, tint = palette.mutedForeground.copy(alpha = 0.5f), modifier = Modifier.size(24.dp))
+                    Text("No matching reminders", style = typo.body.copy(fontWeight = FontWeight.Bold))
+                    Text(
+                        text = if (searchQuery.isNotBlank()) {
+                            "No reminders matching \"$searchQuery\" in $statusFilter filter."
+                        } else {
+                            "No reminders in the selected \"$statusFilter\" filter."
+                        },
+                        style = typo.caption.copy(color = palette.mutedForeground),
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = "Reset Filters",
+                        style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clickable {
+                                searchQuery = ""
+                                statusFilter = "all"
+                            },
+                    )
                 }
             }
         } else {
             filtered.forEach { rem ->
-                val accent = DawaJewelBrushes.accentForKey(rem.color)
-                val repeatText = when (rem.repeatSchedule) {
-                    "daily" -> "Every day"
-                    "once" -> "One time"
-                    "weekly", "custom" -> {
-                        val daysStr = rem.repeatDays?.joinToString(", ") { DAY_LABELS.getOrElse(it) { "" } }
-                        if (!daysStr.isNullOrBlank()) daysStr else "Custom schedule"
-                    }
-                    else -> rem.repeatSchedule
-                }
-
-                EditorialCard(
-                    borderColor = if (rem.enabled) accent.copy(alpha = 0.32f) else palette.border,
-                    contentPadding = PaddingValues(18.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(accent.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Default.Medication, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-                                }
-                                Column {
-                                    Text(rem.medicineName, style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
-                                    Text(
-                                        text = "${rem.dose.ifBlank { "1 dose" }} · $repeatText",
-                                        style = typo.caption.copy(color = palette.mutedForeground),
-                                    )
-                                }
-                            }
-                            Switch(
-                                checked = rem.enabled,
-                                onCheckedChange = { enabled ->
-                                    scope.launch { repository.updateReminder(rem.copy(enabled = enabled)) }
-                                },
+                ReminderCardItem(
+                    reminder = rem,
+                    doseLogs = doseLogs,
+                    todayPrefix = todayPrefix,
+                    onToggle = { enabled ->
+                        scope.launch { repository.updateReminder(rem.copy(enabled = enabled)) }
+                    },
+                    onLogAction = { action, slotIso ->
+                        scope.launch {
+                            repository.logDose(
+                                reminderId = rem.id,
+                                medicineName = rem.medicineName,
+                                dose = rem.dose,
+                                scheduledTime = slotIso,
+                                action = action,
+                                patientId = rem.patientId,
                             )
                         }
+                    },
+                    onEdit = { onEditReminder(rem.id) },
+                    onDelete = { deleteTarget = rem },
+                )
+            }
+        }
 
-                        // Time slots + quick actions
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                ScheduleLogic.parseReminderTimes(rem.time).forEach { slot ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = accent.copy(alpha = 0.12f),
-                                    ) {
-                                        Text(
-                                            text = slot,
-                                            style = typo.monoEyebrow.copy(color = accent, fontSize = 11.sp),
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        )
-                                    }
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                IconButton(
-                                    onClick = {
-                                        scope.launch {
-                                            repository.logDose(
-                                                reminderId = rem.id,
-                                                medicineName = rem.medicineName,
-                                                dose = rem.dose,
-                                                scheduledTime = ScheduleLogic.nowIso(),
-                                                action = "taken",
-                                                patientId = rem.patientId,
-                                            )
-                                        }
-                                    },
-                                ) {
-                                    Icon(Icons.Default.Check, contentDescription = "Take now", tint = palette.success)
-                                }
-                                IconButton(onClick = { onEditReminder(rem.id) }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = palette.primary)
-                                }
-                                IconButton(onClick = { deleteTarget = rem }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = palette.destructive)
-                                }
-                            }
-                        }
-
-                        if (!rem.notes.isNullOrBlank()) {
-                            Text(rem.notes, style = typo.caption.copy(color = palette.mutedForeground))
-                        }
+        // Background Notification Hint Banner (RemindersPage.tsx lines 1109-1123)
+        if (reminders.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = violet.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, violet.copy(alpha = 0.22f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(violet.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DawaIcons.Bell, contentDescription = null, tint = violet, modifier = Modifier.size(16.dp))
                     }
+                    Text(
+                        text = "Reminders automatically fire as native notifications with custom sound when your scheduled dose is due, even when offline or locked.",
+                        style = typo.caption.copy(fontSize = 12.sp, lineHeight = 17.5.sp, color = palette.mutedForeground),
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(92.dp))
     }
+}
+
+@Composable
+private fun StatusFilterBentoTile(
+    label: String,
+    count: Int,
+    tint: Color,
+    selected: Boolean,
+    showDot: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
+        color = palette.card,
+        border = BorderStroke(
+            width = if (selected) 1.5.dp else 1.dp,
+            color = if (selected) tint.copy(alpha = 0.65f) else tint.copy(alpha = 0.26f),
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(
+                            tint.copy(alpha = if (selected) 0.14f else 0.07f),
+                            Color.Transparent,
+                        )
+                    )
+                )
+                .padding(vertical = 14.dp, horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "$count",
+                    style = typo.metricNumeral.copy(
+                        fontSize = 25.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.Light,
+                        color = tint,
+                    ),
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (showDot) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.5.dp)
+                                .clip(CircleShape)
+                                .background(tint),
+                        )
+                    }
+                    Text(
+                        text = label.uppercase(),
+                        style = typo.monoEyebrow.copy(
+                            fontSize = 9.5.sp,
+                            color = tint.copy(alpha = 0.85f),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyFeatureHighlightRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    body: String,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = tint.copy(alpha = 0.06f),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.20f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+                Text(
+                    text = title,
+                    style = typo.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = palette.foreground),
+                )
+            }
+            Text(
+                text = body,
+                style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReminderCardItem(
+    reminder: Reminder,
+    doseLogs: List<DoseLog>,
+    todayPrefix: String,
+    onToggle: (Boolean) -> Unit,
+    onLogAction: (action: String, scheduledIso: String) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    val accent = medicineAccentForKey(reminder.color)
+    val iconVec = medicineIconForKey(reminder.icon)
+    val emerald = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
+    val amber = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+    val rose = if (palette.isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    val sky = if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+
+    val baseTimes = remember(reminder.time) { ScheduleLogic.parseReminderTimes(reminder.time) }
+    val todayLogs = remember(doseLogs, reminder.id, todayPrefix) {
+        doseLogs.filter {
+            it.reminderId == reminder.id &&
+                isSameLocalDay(it.scheduledTime.ifBlank { it.actionTime }, todayPrefix)
+        }
+    }
+
+    val shiftInfo = remember(reminder, todayLogs, baseTimes) {
+        computeDisplayTimesAndShift(baseTimes, todayLogs)
+    }
+
+    val repeatText = remember(reminder.repeatSchedule, reminder.repeatDays, baseTimes.size) {
+        when (reminder.repeatSchedule) {
+            "daily" -> "Every day"
+            "once" -> "One time"
+            "weekly", "custom" -> {
+                val base = if (baseTimes.size > 1) "${baseTimes.size} times a day" else "Custom"
+                val daysStr = reminder.repeatDays?.joinToString(", ") { DAY_LABELS.getOrElse(it) { "" } }
+                if (!daysStr.isNullOrBlank()) "$base ($daysStr)" else base
+            }
+            else -> reminder.repeatSchedule
+        }
+    }
+
+    var menuOpen by remember { mutableStateOf(false) }
+
+    EditorialCard(
+        modifier = Modifier.graphicsLayer { alpha = if (reminder.enabled) 1f else 0.65f },
+        cornerRadius = 22.dp,
+        borderColor = if (reminder.enabled) accent.copy(alpha = 0.28f) else palette.border.copy(alpha = 0.6f),
+        contentPadding = PaddingValues(0.dp),
+    ) {
+        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 14.dp)
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+                    .background(if (reminder.enabled) accent else palette.mutedForeground.copy(alpha = 0.3f)),
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (reminder.enabled) {
+                                    Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.78f)))
+                                } else {
+                                    Brush.linearGradient(listOf(palette.muted, palette.muted))
+                                }
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = iconVec,
+                            contentDescription = null,
+                            tint = if (reminder.enabled) Color.White else palette.mutedForeground,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = reminder.medicineName,
+                                style = typo.body.copy(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.foreground,
+                                ),
+                            )
+                            if (reminder.dose.isNotBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = accent.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
+                                ) {
+                                    Text(
+                                        text = reminder.dose,
+                                        style = typo.caption.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accent,
+                                        ),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            if (!reminder.patientName.isNullOrBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.primary.copy(alpha = 0.10f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(DawaIcons.User, contentDescription = null, tint = palette.primary, modifier = Modifier.size(9.dp))
+                                        Text(
+                                            text = "FOR: ${reminder.patientName.uppercase()}",
+                                            style = typo.monoEyebrow.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = palette.primary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Schedule timing & shift offset
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(DawaIcons.Clock, contentDescription = null, tint = palette.primary, modifier = Modifier.size(11.dp))
+                                Text(
+                                    text = shiftInfo.first.joinToString(", "),
+                                    style = typo.caption.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = palette.foreground.copy(alpha = 0.85f),
+                                    ),
+                                )
+                            }
+                            if (shiftInfo.second != 0) {
+                                val off = shiftInfo.second
+                                val offColor = if (off > 0) amber else sky
+                                Surface(
+                                    shape = CircleShape,
+                                    color = offColor.copy(alpha = 0.14f),
+                                    border = BorderStroke(1.dp, offColor.copy(alpha = 0.30f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(DawaIcons.RefreshCw, contentDescription = null, tint = offColor, modifier = Modifier.size(8.dp))
+                                        Text(
+                                            text = "${if (off > 0) "+" else ""}${off}M",
+                                            style = typo.monoEyebrow.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = offColor),
+                                        )
+                                    }
+                                }
+                            }
+                            Text("·", style = typo.caption.copy(color = palette.mutedForeground.copy(alpha = 0.5f)))
+                            Text(
+                                text = repeatText,
+                                style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
+                            )
+                        }
+                    }
+
+                    // Toggle & 3-Dots
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Switch(
+                            checked = reminder.enabled,
+                            onCheckedChange = onToggle,
+                        )
+                        Box {
+                            Surface(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { menuOpen = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.Transparent,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(DawaIcons.MoreVertical, contentDescription = "More options", tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                                }
+                            }
+
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Edit Schedule", fontSize = 13.sp, fontWeight = FontWeight.SemiBold) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.Edit, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onEdit()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mark Dose Taken", fontSize = 13.sp, color = emerald) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.CheckPlain, contentDescription = null, tint = emerald, modifier = Modifier.size(15.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onLogAction("taken", ScheduleLogic.nowIso())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Skip Dose Today", fontSize = 13.sp, color = amber) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.ClosePlain, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onLogAction("skipped", ScheduleLogic.nowIso())
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (reminder.enabled) "Pause Schedule" else "Resume Schedule", fontSize = 13.sp) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.RefreshCw, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onToggle(!reminder.enabled)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Delete", fontSize = 13.sp, color = palette.destructive) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.Trash2, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(15.dp))
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onDelete()
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Today's Per-Slot Dose Status Pills + 1-Tap Take on Pending Slots
+                if (baseTimes.isNotEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        baseTimes.forEachIndexed { idx, slotTime ->
+                            val matchedLog = matchSlotLog(baseTimes, idx, todayLogs)
+                            val act = matchedLog?.action
+                            val (pillColor, pillIcon, pillText) = when (act) {
+                                "taken" -> Triple(
+                                    emerald,
+                                    DawaIcons.CheckPlain,
+                                    if (baseTimes.size == 1) "Taken today" else "$slotTime Taken",
+                                )
+                                "skipped" -> Triple(
+                                    amber,
+                                    DawaIcons.ClosePlain,
+                                    if (baseTimes.size == 1) "Skipped today" else "$slotTime Skipped",
+                                )
+                                "missed" -> Triple(
+                                    rose,
+                                    DawaIcons.AlertTriangle,
+                                    if (baseTimes.size == 1) "Missed today" else "$slotTime Missed",
+                                )
+                                "snoozed" -> Triple(
+                                    sky,
+                                    DawaIcons.Clock,
+                                    "$slotTime Snoozed",
+                                )
+                                else -> Triple(
+                                    palette.mutedForeground,
+                                    DawaIcons.Clock,
+                                    "$slotTime Pending · Tap to Take",
+                                )
+                            }
+
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = act == null && reminder.enabled) {
+                                        onLogAction("taken", todaySlotIso(slotTime))
+                                    },
+                                shape = CircleShape,
+                                color = if (act != null) pillColor.copy(alpha = 0.14f) else palette.muted,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (act != null) pillColor.copy(alpha = 0.30f) else palette.border.copy(alpha = 0.65f),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(pillIcon, contentDescription = null, tint = pillColor, modifier = Modifier.size(10.dp))
+                                    Text(
+                                        text = pillText,
+                                        style = typo.caption.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = pillColor,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!reminder.notes.isNullOrBlank()) {
+                    Text(
+                        text = reminder.notes,
+                        style = typo.caption.copy(fontSize = 12.sp, color = palette.mutedForeground),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun isSameLocalDay(iso: String?, todayPrefix: String): Boolean {
+    val d = ScheduleLogic.parseIsoToDate(iso) ?: return false
+    return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(d) == todayPrefix
+}
+
+private fun todaySlotIso(hhMm: String): String {
+    val parts = hhMm.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: 8
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    val cal = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, h)
+        set(Calendar.MINUTE, m)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }.format(cal.time)
+}
+
+private fun timeStrToMins(t: String): Int {
+    val parts = t.split(":")
+    val h = parts.getOrNull(0)?.toIntOrNull() ?: 0
+    val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+    return h * 60 + m
+}
+
+private fun circularDiffMins(a: Int, b: Int): Int {
+    val d = abs(a - b)
+    return if (d > 720) 1440 - d else d
+}
+
+private fun matchSlotLog(baseTimes: List<String>, slotIdx: Int, todayLogs: List<DoseLog>): DoseLog? {
+    if (todayLogs.isEmpty()) return null
+    if (baseTimes.size <= 1) {
+        return todayLogs.maxByOrNull { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
+    }
+    val slotTime = baseTimes[slotIdx]
+    val slotMins = timeStrToMins(slotTime)
+    return todayLogs.firstOrNull { log ->
+        val rawSch = log.scheduledTime.trim()
+        val logMins = if (rawSch.matches(Regex("^\\d{1,2}:\\d{2}$"))) {
+            timeStrToMins(rawSch)
+        } else {
+            val dt = ScheduleLogic.parseIsoToDate(rawSch.ifBlank { log.actionTime }) ?: return@firstOrNull false
+            val cal = Calendar.getInstance().apply { time = dt }
+            cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        }
+        val thisDiff = circularDiffMins(slotMins, logMins)
+        baseTimes.indices.all { otherIdx ->
+            otherIdx == slotIdx || thisDiff <= circularDiffMins(timeStrToMins(baseTimes[otherIdx]), logMins)
+        }
+    }
+}
+
+private fun computeDisplayTimesAndShift(baseTimes: List<String>, todayLogs: List<DoseLog>): Pair<List<String>, Int> {
+    if (baseTimes.isEmpty()) return emptyList<String>() to 0
+    val latestTaken = todayLogs
+        .filter { it.action == "taken" }
+        .maxByOrNull { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
+        ?: return baseTimes to 0
+
+    val schDate = ScheduleLogic.parseIsoToDate(latestTaken.scheduledTime.ifBlank { latestTaken.actionTime }) ?: return baseTimes to 0
+    val actDate = ScheduleLogic.parseIsoToDate(latestTaken.actionTime) ?: return baseTimes to 0
+    val slotIdx = ScheduleLogic.findSlotIndexForTime(baseTimes, schDate)
+    if (slotIdx < 0) return baseTimes to 0
+
+    val slotMins = timeStrToMins(baseTimes[slotIdx])
+    val actCal = Calendar.getInstance().apply { time = actDate }
+    val actMins = actCal.get(Calendar.HOUR_OF_DAY) * 60 + actCal.get(Calendar.MINUTE)
+    var offset = actMins - slotMins
+    if (offset > 720) offset -= 1440
+    if (offset < -720) offset += 1440
+    if (abs(offset) < 5) return baseTimes to 0
+
+    val dyn = ScheduleLogic.calculateDynamicSchedule(baseTimes, slotIdx, actDate)
+    return dyn.newTimes to offset
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -416,10 +1413,18 @@ fun AddReminderScreen(
 
     val allReminders by repository.reminders.collectAsState()
     val scopedMedicines by repository.scopedMedicines.collectAsState()
+    val patients by repository.patients.collectAsState()
     val prefs by repository.prefsFlow.collectAsState()
+    val isOnline by repository.isOnline.collectAsState()
 
     val existing = remember(editId, allReminders) {
         editId?.let { id -> allReminders.find { it.id == id } }
+    }
+    val isEditing = existing != null
+
+    val targetPatientId = existing?.patientId ?: prefs.selectedPatientId
+    val targetPatientName = remember(existing, targetPatientId, patients) {
+        existing?.patientName ?: targetPatientId?.let { id -> patients.find { it.id == id }?.name }
     }
 
     var medicineId by remember(existing) { mutableStateOf(existing?.medicineId) }
@@ -435,13 +1440,54 @@ fun AddReminderScreen(
                 ?: listOf("08:00")
         )
     }
-    var repeatSchedule by remember(existing) { mutableStateOf(existing?.repeatSchedule ?: "daily") }
-    var repeatDays by remember(existing) { mutableStateOf(existing?.repeatDays ?: listOf(1, 2, 3, 4, 5)) }
+    var repeatSchedule by remember(existing) {
+        mutableStateOf(
+            existing?.repeatSchedule ?: if (timeSlots.size > 1) "custom" else "daily"
+        )
+    }
+    var repeatDays by remember(existing) {
+        mutableStateOf(existing?.repeatDays ?: listOf(1, 2, 3, 4, 5))
+    }
     var colorKey by remember(existing) { mutableStateOf(existing?.color ?: "blue") }
+    var iconKey by remember(existing) { mutableStateOf(existing?.icon ?: "pill") }
     var notes by remember(existing) { mutableStateOf(existing?.notes.orEmpty()) }
-    var initialStock by remember { mutableStateOf("") }
+
+    // Med Vault stock fields
+    val linkedMedicine = remember(scopedMedicines, medicineId) {
+        medicineId?.let { id -> scopedMedicines.find { it.id == id } }
+    }
+    var isEditingStock by remember { mutableStateOf(false) }
+    var stockQty by remember(linkedMedicine) {
+        mutableStateOf(linkedMedicine?.currentQuantity?.toInt()?.toString().orEmpty())
+    }
+    var stockPerDose by remember(linkedMedicine) {
+        mutableStateOf((linkedMedicine?.dosagePerDose ?: 1.0).toString())
+    }
+    var stockUnit by remember(linkedMedicine) {
+        mutableStateOf(linkedMedicine?.unit ?: "tablets")
+    }
+    var stockTotal by remember(linkedMedicine) {
+        mutableStateOf(linkedMedicine?.totalQuantity?.toInt()?.toString().orEmpty())
+    }
+
+    // Auto-link prefilled medicine name to cabinet if found
+    LaunchedEffect(scopedMedicines, prefillMedicineName) {
+        if (!isEditing && medicineId == null && !prefillMedicineName.isNullOrBlank()) {
+            val matched = scopedMedicines.firstOrNull {
+                it.name.equals(prefillMedicineName.trim(), ignoreCase = true)
+            }
+            if (matched != null) {
+                medicineId = matched.id
+                if (dose.isBlank() && matched.dosage.isNotBlank()) dose = matched.dosage
+                matched.color?.let { colorKey = it }
+                matched.icon?.let { iconKey = it }
+            }
+        }
+    }
+
     var fuzzyHits by remember { mutableStateOf<List<FuzzySearchHit>>(emptyList()) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
 
     LaunchedEffect(medicineName) {
         fuzzyHits = if (medicineName.trim().length >= 2) {
@@ -451,9 +1497,31 @@ fun AddReminderScreen(
         }
     }
 
-    val hasOverlap = remember(timeSlots, editId, prefs.selectedPatientId, allReminders) {
-        ScheduleLogic.hasOverlapConflict(timeSlots, editId, prefs.selectedPatientId, allReminders)
+    val hasOverlap = remember(timeSlots, editId, targetPatientId, allReminders) {
+        ScheduleLogic.hasOverlapConflict(timeSlots, editId, targetPatientId, allReminders)
     }
+
+    val parsedStockQty = stockQty.toDoubleOrNull()
+    val parsedStockTotal = stockTotal.toDoubleOrNull()
+    val parsedStockPerDose = (stockPerDose.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.1)
+    val isStockOverCapacity = parsedStockQty != null && parsedStockTotal != null && parsedStockTotal > 0.0 && parsedStockQty > parsedStockTotal
+
+    fun distributeTimes(startTime: String, freq: Int): List<String> {
+        val parts = startTime.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull() ?: 8
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val count = freq.coerceIn(1, 6)
+        val intervalMins = (24.0 * 60.0) / count
+        return (0 until count).map { i ->
+            val tot = ((h * 60 + m + (i * intervalMins).roundToInt()) % 1440 + 1440) % 1440
+            String.format(Locale.US, "%02d:%02d", tot / 60, tot % 60)
+        }
+    }
+
+    val activeAccent = medicineAccentForKey(colorKey)
+    val activeIcon = medicineIconForKey(iconKey)
+    val teal = if (palette.isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
+    val amber = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
 
     Column(
         modifier = Modifier
@@ -464,60 +1532,281 @@ fun AddReminderScreen(
             .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        // Top Back + Offline Indicator Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                modifier = Modifier
+                    .height(36.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onBack),
+                shape = CircleShape,
+                color = palette.card,
+                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.85f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(DawaIcons.ArrowLeft, contentDescription = "Back", tint = palette.mutedForeground, modifier = Modifier.size(14.dp))
+                    Text("Back", style = typo.caption.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, color = palette.mutedForeground))
+                }
             }
-            Column {
-                EditorialEyebrow(label = if (existing != null) "Edit Schedule" else "New Schedule", dotColor = palette.primary)
-                Text(
-                    text = if (existing != null) "Update Reminder" else "Add Medication Reminder",
-                    style = typo.displaySmall.copy(color = palette.foreground),
+
+            if (!isOnline) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFFF59E0B).copy(alpha = 0.10f),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.30f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(DawaIcons.WifiOff, contentDescription = null, tint = amber, modifier = Modifier.size(11.dp))
+                        Text("Saving Locally", style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = amber))
+                    }
+                }
+            }
+        }
+
+        // Patient Context Banner
+        if (!targetPatientName.isNullOrBlank()) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = palette.primary.copy(alpha = 0.08f),
+                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.24f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.primary.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(DawaIcons.User, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("SCHEDULING FOR", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.primary))
+                        Text(targetPatientName, style = typo.body.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = palette.primary.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.20f)),
+                    ) {
+                        Text("FAMILY HUB", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.primary), modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
+        }
+
+        // 01 / Schedule Studio Editorial Header + Color-Reactive Live Schedule Preview
+        EditorialCard(contentPadding = PaddingValues(22.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                EditorialEyebrow(
+                    index = "01",
+                    label = if (isEditing) "Schedule Studio · Edit" else "Schedule Studio · New",
+                    dotColor = palette.primary,
                 )
+                Text(
+                    text = buildAnnotatedString {
+                        append(if (isEditing) "Edit " else "Add ")
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = typo.serifAccent.fontFamily,
+                                fontStyle = typo.serifAccent.fontStyle,
+                                fontWeight = FontWeight.Normal,
+                                color = palette.mutedForeground,
+                            )
+                        ) {
+                            append("reminder.")
+                        }
+                    },
+                    style = typo.displayLarge.copy(fontSize = 32.sp, lineHeight = 34.sp),
+                )
+                Text(
+                    text = if (!targetPatientName.isNullOrBlank()) {
+                        "Setting up a medication schedule for $targetPatientName."
+                    } else {
+                        "Configure your medication schedule, interval timing, and refill vault tracking with precision."
+                    },
+                    style = typo.caption.copy(fontSize = 13.5.sp, color = palette.mutedForeground),
+                )
+
+                HorizontalDivider(color = palette.border.copy(alpha = 0.65f))
+
+                Text(
+                    text = "LIVE SCHEDULE PREVIEW",
+                    style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = palette.card,
+                    border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.30f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(activeAccent.copy(alpha = 0.10f), Color.Transparent)
+                                )
+                            )
+                            .padding(16.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(activeAccent.copy(alpha = 0.15f))
+                                    .border(1.dp, activeAccent.copy(alpha = 0.28f), RoundedCornerShape(16.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(activeIcon, contentDescription = null, tint = activeAccent, modifier = Modifier.size(22.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = medicineName.trim().ifBlank { "Medicine Name" },
+                                    style = typo.body.copy(fontSize = 16.5.sp, fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = activeAccent.copy(alpha = 0.14f),
+                                        border = BorderStroke(1.dp, activeAccent.copy(alpha = 0.26f)),
+                                    ) {
+                                        Text(
+                                            text = dose.trim().ifBlank { "Dose" },
+                                            style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = activeAccent),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = timeSlots.joinToString(" · "),
+                                        style = typo.monoEyebrow.copy(fontSize = 11.sp, color = palette.mutedForeground),
+                                        modifier = Modifier.padding(top = 3.dp),
+                                    )
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(activeAccent),
+                            )
+                        }
+                    }
+                }
             }
         }
 
         if (errorMsg != null) {
-            Text(errorMsg!!, style = typo.caption.copy(color = palette.destructive))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = palette.destructive.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, palette.destructive.copy(alpha = 0.30f)),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(16.dp))
+                    Text(errorMsg.orEmpty(), style = typo.caption.copy(color = palette.destructive, fontWeight = FontWeight.Medium))
+                }
+            }
         }
 
-        EditorialCard {
+        // 02 / Medication Details Card
+        EditorialCard(contentPadding = PaddingValues(22.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                // Quick pick from cabinet
-                if (scopedMedicines.isNotEmpty() && existing == null) {
-                    Text("PICK FROM CABINET", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        scopedMedicines.forEach { med ->
-                            val selected = medicineId == med.id
+                EditorialEyebrow(index = "02", label = "Medication Details", dotColor = Color(0xFF3B82F6))
+
+                if (scopedMedicines.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "LINK TO INVENTORY (OPTIONAL)",
+                            style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Surface(
-                                modifier = Modifier.clickable {
-                                    medicineId = med.id
-                                    medicineName = med.name
-                                    if (dose.isBlank()) dose = med.dosage
-                                },
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { medicineId = null },
                                 shape = CircleShape,
-                                color = if (selected) palette.primary else palette.secondary,
+                                color = if (medicineId == null) palette.primary else palette.secondary,
                             ) {
                                 Text(
-                                    text = med.name,
-                                    color = if (selected) Color.White else palette.foreground,
-                                    fontSize = 12.5.sp,
+                                    text = "Manual Entry",
+                                    color = if (medicineId == null) Color.White else palette.foreground,
+                                    fontSize = 12.sp,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
+                            }
+                            scopedMedicines.forEach { med ->
+                                val sel = medicineId == med.id
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            medicineId = med.id
+                                            medicineName = med.name
+                                            if (med.dosage.isNotBlank()) dose = med.dosage
+                                            med.color?.let { colorKey = it }
+                                            med.icon?.let { iconKey = it }
+                                            val freq = (med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
+                                            if (freq > 1) {
+                                                repeatSchedule = "custom"
+                                                timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", freq)
+                                            }
+                                        },
+                                    shape = CircleShape,
+                                    color = if (sel) palette.primary else palette.secondary,
+                                ) {
+                                    Text(
+                                        text = med.name,
+                                        color = if (sel) Color.White else palette.foreground,
+                                        fontSize = 12.sp,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("MEDICINE NAME", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
                     OutlinedTextField(
                         value = medicineName,
                         onValueChange = { medicineName = it },
-                        placeholder = { Text("e.g. Coartem 80/480mg") },
+                        label = { Text("Medicine Name *") },
+                        placeholder = { Text("e.g. Coartem 80/480mg, Amoxicillin") },
                         singleLine = true,
                         shape = DawaShapes.inputField,
                         modifier = Modifier.fillMaxWidth(),
@@ -529,13 +1818,15 @@ fun AddReminderScreen(
                         ) {
                             fuzzyHits.forEach { hit ->
                                 Surface(
-                                    modifier = Modifier.clickable { medicineName = hit.name },
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { medicineName = hit.name },
                                     shape = CircleShape,
                                     color = palette.primary.copy(alpha = 0.10f),
                                 ) {
                                     Text(
                                         text = hit.name,
-                                        style = typo.caption.copy(color = palette.primary),
+                                        style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.Medium),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                     )
                                 }
@@ -544,134 +1835,179 @@ fun AddReminderScreen(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("DOSAGE / INSTRUCTION", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = dose,
                         onValueChange = { dose = it },
-                        placeholder = { Text("e.g. 1 tablet after food") },
+                        label = { Text("Dose / Instruction *") },
+                        placeholder = { Text("e.g. 1 Pill, 500mg, 5ml") },
                         singleLine = true,
                         shape = DawaShapes.inputField,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
-
-                // Multi-Slot Time Pickers
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("DOSE TIMES", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
-                        TextButton(
-                            onClick = {
-                                TimePickerDialog(
-                                    context,
-                                    { _, h, m ->
-                                        val formatted = String.format(Locale.US, "%02d:%02d", h, m)
-                                        if (!timeSlots.contains(formatted)) {
-                                            timeSlots = (timeSlots + formatted).sorted()
-                                        }
-                                    },
-                                    20,
-                                    0,
-                                    true,
-                                ).show()
-                            }
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Add Time Slot")
-                        }
-                    }
 
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        timeSlots.forEachIndexed { idx, slot ->
+                        listOf("1 Pill", "2 Pills", "5ml", "10ml", "1 Puff").forEach { preset ->
+                            val sel = dose == preset
                             Surface(
-                                modifier = Modifier.clickable {
-                                    val (curH, curM) = slot.split(":").map { it.toInt() }
-                                    TimePickerDialog(
-                                        context,
-                                        { _, h, m ->
-                                            val next = timeSlots.toMutableList()
-                                            next[idx] = String.format(Locale.US, "%02d:%02d", h, m)
-                                            timeSlots = next.distinct().sorted()
-                                        },
-                                        curH,
-                                        curM,
-                                        true,
-                                    ).show()
-                                },
-                                shape = CircleShape,
-                                color = palette.primary.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.35f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { dose = preset },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (sel) palette.primary else palette.muted.copy(alpha = 0.5f),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Icon(Icons.Default.Schedule, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
-                                    Text(slot, style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 12.sp))
-                                    if (timeSlots.size > 1) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Remove",
-                                            tint = palette.primary,
-                                            modifier = Modifier
-                                                .size(15.dp)
-                                                .clickable { timeSlots = timeSlots.filterIndexed { i, _ -> i != idx } },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (hasOverlap) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.warning.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.35f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = palette.warning, modifier = Modifier.size(16.dp))
                                 Text(
-                                    text = "Within 10 minutes of another active reminder for this profile.",
-                                    style = typo.caption.copy(color = palette.foreground),
+                                    text = preset.uppercase(),
+                                    style = typo.monoEyebrow.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (sel) Color.White else palette.mutedForeground,
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                                 )
                             }
                         }
                     }
                 }
 
-                // Repeat Schedule
+                // Color & Icon Pickers
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("REPEAT FREQUENCY", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("daily" to "Daily", "weekly" to "Weekly", "custom" to "Days", "once" to "Once").forEach { (key, label) ->
-                            val selected = repeatSchedule == key
-                            Surface(
-                                modifier = Modifier.weight(1f).clickable { repeatSchedule = key },
-                                shape = CircleShape,
-                                color = if (selected) palette.primary else palette.secondary,
+                    Text("REMINDER COLOR", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        listOf("blue", "emerald", "violet", "rose", "amber", "slate").forEach { sw ->
+                            val c = medicineAccentForKey(sw)
+                            val sel = colorKey == sw
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(c)
+                                    .border(if (sel) 2.5.dp else 0.dp, palette.foreground, CircleShape)
+                                    .clickable { colorKey = sw },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Box(modifier = Modifier.padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = if (selected) Color.White else palette.foreground, fontSize = 12.5.sp)
+                                if (sel) {
+                                    Icon(DawaIcons.CheckPlain, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
                     }
+                }
 
-                    if (repeatSchedule == "weekly" || repeatSchedule == "custom") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("MEDICATION ICON", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(
+                            "pill" to DawaIcons.Pill,
+                            "tablet" to DawaIcons.Tablets,
+                            "liquid" to DawaIcons.Droplets,
+                            "syringe" to DawaIcons.Syringe,
+                        ).forEach { (k, vec) ->
+                            val sel = iconKey == k
+                            Surface(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .clickable { iconKey = k },
+                                shape = RoundedCornerShape(13.dp),
+                                color = if (sel) palette.primary else palette.muted,
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(vec, contentDescription = k, tint = if (sel) Color.White else palette.mutedForeground, modifier = Modifier.size(19.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 03 / Schedule & Timing Card
+        EditorialCard(contentPadding = PaddingValues(22.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                EditorialEyebrow(index = "03", label = "Schedule & Timing", dotColor = Color(0xFF6366F1))
+
+                // Repeat Frequency Selector
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(
+                        "once" to "ONCE",
+                        "daily" to "DAILY",
+                        "weekly" to "WEEKLY",
+                        "custom" to "MULTI / CUSTOM",
+                    ).forEach { (key, label) ->
+                        val sel = repeatSchedule == key
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    repeatSchedule = key
+                                    if (key in listOf("once", "daily") && timeSlots.size > 1) {
+                                        timeSlots = listOf(timeSlots.first())
+                                    }
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (sel) palette.primary.copy(alpha = 0.12f) else palette.muted.copy(alpha = 0.30f),
+                            border = BorderStroke(1.dp, if (sel) palette.primary.copy(alpha = 0.40f) else palette.border.copy(alpha = 0.6f)),
+                        ) {
+                            Box(modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    style = typo.monoEyebrow.copy(
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (sel) palette.primary else palette.mutedForeground,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Multi-dose frequency presets (1x..6x) when custom
+                if (repeatSchedule == "custom") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("DOSES PER DAY (AUTO-SPACED)", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            (1..6).forEach { f ->
+                                val sel = timeSlots.size == f
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .clickable {
+                                            timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", f)
+                                        },
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = if (sel) palette.primary else palette.muted.copy(alpha = 0.30f),
+                                    border = BorderStroke(1.dp, if (sel) palette.primary else palette.border),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${f}x",
+                                            style = typo.caption.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (sel) Color.White else palette.mutedForeground,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Weekday Selector when weekly or custom
+                if (repeatSchedule == "weekly" || repeatSchedule == "custom") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("ACTIVE DAYS", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -684,114 +2020,445 @@ fun AddReminderScreen(
                                         .clip(CircleShape)
                                         .background(if (picked) palette.primary else palette.secondary)
                                         .clickable {
-                                            repeatDays = if (picked && repeatDays.size > 1) repeatDays - dayIdx else (repeatDays + dayIdx).sorted()
+                                            repeatDays = if (picked && repeatDays.size > 1) {
+                                                repeatDays - dayIdx
+                                            } else {
+                                                (repeatDays + dayIdx).distinct().sorted()
+                                            }
                                         },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(dLabel.take(1), color = if (picked) Color.White else palette.foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = dLabel.take(1),
+                                        color = if (picked) Color.White else palette.foreground,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                // Optional initial MedVault stock if creating a new medicine
-                if (existing == null && medicineId == null) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("OPTIONAL MED VAULT STARTING STOCK", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
+                // Scheduled Time Slots
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("SCHEDULED TIMES", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, m ->
+                                            val formatted = String.format(Locale.US, "%02d:%02d", h, m)
+                                            if (!timeSlots.contains(formatted)) {
+                                                timeSlots = (timeSlots + formatted).sorted()
+                                                if (timeSlots.size > 1 && repeatSchedule == "daily") {
+                                                    repeatSchedule = "custom"
+                                                }
+                                            }
+                                        },
+                                        20,
+                                        0,
+                                        true,
+                                    ).show()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(DawaIcons.Plus, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
+                            Text("Add Time Slot", style = typo.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primary))
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        timeSlots.forEachIndexed { idx, slot ->
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val parts = slot.split(":")
+                                        val curH = parts.getOrNull(0)?.toIntOrNull() ?: 8
+                                        val curM = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                        TimePickerDialog(
+                                            context,
+                                            { _, h, m ->
+                                                val formatted = String.format(Locale.US, "%02d:%02d", h, m)
+                                                if (idx == 0 && timeSlots.size > 1) {
+                                                    timeSlots = distributeTimes(formatted, timeSlots.size)
+                                                } else {
+                                                    val next = timeSlots.toMutableList()
+                                                    next[idx] = formatted
+                                                    timeSlots = next.distinct().sorted()
+                                                }
+                                            },
+                                            curH,
+                                            curM,
+                                            true,
+                                        ).show()
+                                    },
+                                shape = CircleShape,
+                                color = palette.primary.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.35f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Icon(DawaIcons.Clock, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                                    Text(slot, style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 12.sp))
+                                    if (timeSlots.size > 1) {
+                                        Icon(
+                                            imageVector = DawaIcons.ClosePlain,
+                                            contentDescription = "Remove slot",
+                                            tint = palette.primary,
+                                            modifier = Modifier
+                                                .size(14.dp)
+                                                .clickable { timeSlots = timeSlots.filterIndexed { i, _ -> i != idx } },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (hasOverlap) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = "Within 10 minutes of another active reminder for this profile.",
+                                    style = typo.caption.copy(fontSize = 12.sp, color = palette.foreground),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 04 / Stock Tracking · Med Vault Card (AddReminderPage.tsx lines 834-1046)
+        EditorialCard(contentPadding = PaddingValues(22.dp)) {
+            val isAlreadyTracked = linkedMedicine?.currentQuantity != null
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EditorialEyebrow(index = "04", label = "Stock Tracking · Med Vault", dotColor = teal)
+                    if (isAlreadyTracked && !isEditingStock) {
+                        Surface(
+                            shape = CircleShape,
+                            color = teal.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, teal.copy(alpha = 0.25f)),
+                        ) {
+                            Text(
+                                text = "TRACKED",
+                                style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = teal),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+
+                if (isAlreadyTracked && linkedMedicine != null && !isEditingStock) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = teal.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, teal.copy(alpha = 0.22f)),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(DawaIcons.Package, contentDescription = null, tint = teal, modifier = Modifier.size(16.dp))
+                                    Column {
+                                        Text(
+                                            text = "STOCK TRACKING ACTIVE",
+                                            style = typo.monoEyebrow.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = teal),
+                                        )
+                                        Text("Managed in Med Vault", style = typo.caption.copy(fontSize = 10.5.sp, color = palette.mutedForeground))
+                                    }
+                                }
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { isEditingStock = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = teal.copy(alpha = 0.12f),
+                                ) {
+                                    Text(
+                                        text = "Adjust Stock",
+                                        style = typo.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = teal),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("CURRENT STOCK", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    Text(
+                                        text = "${(linkedMedicine.currentQuantity ?: 0.0).toInt()} ${linkedMedicine.unit ?: "units"}",
+                                        style = typo.body.copy(fontSize = 18.sp, fontWeight = FontWeight.Black),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("PACK SIZE", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    Text(
+                                        text = "${(linkedMedicine.totalQuantity ?: linkedMedicine.currentQuantity ?: 0.0).toInt()} ${linkedMedicine.unit ?: "units"}",
+                                        style = typo.body.copy(fontSize = 18.sp, fontWeight = FontWeight.Black),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
-                            value = initialStock,
-                            onValueChange = { initialStock = it.filter { c -> c.isDigit() } },
-                            placeholder = { Text("e.g. 24 tablets (tracks refills automatically)") },
+                            value = stockQty,
+                            onValueChange = { stockQty = it.filter { c -> c.isDigit() || c == '.' } },
+                            label = { Text("Current Stock") },
+                            placeholder = { Text("Optional") },
                             singleLine = true,
                             shape = DawaShapes.inputField,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = stockTotal,
+                            onValueChange = { stockTotal = it.filter { c -> c.isDigit() || c == '.' } },
+                            label = { Text("Pack Size") },
+                            placeholder = { Text("e.g. 30") },
+                            singleLine = true,
+                            isError = isStockOverCapacity,
+                            shape = DawaShapes.inputField,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                }
 
-                // Accent Swatches
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("COLOR SWATCH", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        listOf("blue", "emerald", "violet", "rose", "amber", "slate").forEach { sw ->
-                            val c = DawaJewelBrushes.accentForKey(sw)
-                            Box(
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(c)
-                                    .border(if (colorKey == sw) 3.dp else 0.dp, palette.foreground, CircleShape)
-                                    .clickable { colorKey = sw },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (colorKey == sw) {
-                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("CLINICAL NOTES", style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground))
                     OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        placeholder = { Text("Take with clean water after meals...") },
+                        value = stockPerDose,
+                        onValueChange = { stockPerDose = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text("Pills / units per dose") },
+                        singleLine = true,
                         shape = DawaShapes.inputField,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                }
 
-                EditorialPillButton(
-                    text = if (existing != null) "Save Schedule Changes" else "Activate Exact Alarm",
-                    onClick = {
-                        if (medicineName.isBlank()) {
-                            errorMsg = "Please enter the medication name."
-                            return@EditorialPillButton
-                        }
-                        scope.launch {
-                            var resolvedMedId = medicineId
-                            val stockNum = initialStock.toDoubleOrNull()
-                            if (resolvedMedId == null && stockNum != null && stockNum > 0) {
-                                val createdMed = repository.addMedicine(
-                                    Medicine(
-                                        id = "",
-                                        name = medicineName.trim(),
-                                        dosage = dose.trim(),
-                                        totalQuantity = stockNum,
-                                        currentQuantity = stockNum,
-                                        frequencyPerDay = timeSlots.size.toDouble(),
-                                        color = colorKey,
-                                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        UNITS.forEach { u ->
+                            val sel = stockUnit == u
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { stockUnit = u },
+                                shape = CircleShape,
+                                color = if (sel) teal else palette.secondary,
+                            ) {
+                                Text(
+                                    text = u,
+                                    color = if (sel) Color.White else palette.foreground,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                 )
-                                resolvedMedId = createdMed.id
                             }
-
-                            val payload = Reminder(
-                                id = existing?.id.orEmpty(),
-                                medicineId = resolvedMedId,
-                                medicineName = medicineName.trim(),
-                                dose = dose.trim(),
-                                time = timeSlots.joinToString(", "),
-                                repeatSchedule = repeatSchedule,
-                                repeatDays = if (repeatSchedule in listOf("weekly", "custom")) repeatDays else null,
-                                notes = notes.trim().ifBlank { null },
-                                enabled = existing?.enabled ?: true,
-                                createdAt = existing?.createdAt.orEmpty(),
-                                color = colorKey,
-                                patientId = existing?.patientId ?: prefs.selectedPatientId,
-                            )
-                            if (existing != null) repository.updateReminder(payload)
-                            else repository.addReminder(payload)
-                            onBack()
                         }
-                    },
+                    }
+
+                    if (parsedStockQty != null && parsedStockQty >= 0.0) {
+                        val dosesOnHand = floor(parsedStockQty / parsedStockPerDose).toInt()
+                        val daysSupply = floor(parsedStockQty / (parsedStockPerDose * timeSlots.size.coerceAtLeast(1))).toInt()
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = teal.copy(alpha = 0.07f),
+                            border = BorderStroke(1.dp, teal.copy(alpha = 0.22f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column {
+                                    Text("DOSES ON HAND", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    Text("$dosesOnHand doses", style = typo.body.copy(fontWeight = FontWeight.Bold, color = teal))
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text("DAYS OF SUPPLY", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    Text("~$daysSupply days (${timeSlots.size}x/day)", style = typo.body.copy(fontWeight = FontWeight.Bold, color = teal))
+                                }
+                            }
+                        }
+                    }
+
+                    if (isStockOverCapacity) {
+                        Text(
+                            text = "Remaining pills cannot exceed total pack size.",
+                            style = typo.caption.copy(color = palette.destructive, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+
+                    Text(
+                        text = "Setting a stock count enables Med Vault tracking, automatically deducting doses as you take them.",
+                        style = typo.caption.copy(fontSize = 11.sp, fontStyle = FontStyle.Italic, color = palette.mutedForeground),
+                    )
+                }
+            }
+        }
+
+        // 05 / Clinical Notes Card
+        EditorialCard(contentPadding = PaddingValues(22.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                EditorialEyebrow(index = "05", label = "Notes", dotColor = Color(0xFFF59E0B))
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    placeholder = { Text("Take with clean water after meals, avoid dairy within 2 hours...") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
+
+        // Primary Editorial Roll Save Button (AddReminderPage.tsx lines 1076-1097)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .clip(CircleShape)
+                .clickable(enabled = !isSaving && !isStockOverCapacity) {
+                    if (medicineName.isBlank() || dose.isBlank()) {
+                        errorMsg = "Please fill in both Medicine Name and Dose / Instruction."
+                        return@clickable
+                    }
+                    isSaving = true
+                    scope.launch {
+                        var resolvedMedId = medicineId
+                        val sQty = parsedStockQty
+                        val sTot = parsedStockTotal?.takeIf { it > 0.0 } ?: sQty
+
+                        if (resolvedMedId == null) {
+                            val created = repository.addMedicine(
+                                Medicine(
+                                    id = "",
+                                    name = medicineName.trim(),
+                                    dosage = dose.trim(),
+                                    currentQuantity = sQty,
+                                    totalQuantity = sTot,
+                                    dosagePerDose = if (sQty != null) parsedStockPerDose else null,
+                                    frequencyPerDay = timeSlots.size.coerceAtLeast(1).toDouble(),
+                                    unit = if (sQty != null) stockUnit else null,
+                                    color = colorKey,
+                                    icon = iconKey,
+                                    patientId = targetPatientId,
+                                )
+                            )
+                            resolvedMedId = created.id
+                        } else if (linkedMedicine != null && (isEditingStock || linkedMedicine.currentQuantity == null) && sQty != null) {
+                            repository.updateMedicine(
+                                linkedMedicine.copy(
+                                    currentQuantity = sQty,
+                                    totalQuantity = sTot,
+                                    dosagePerDose = parsedStockPerDose,
+                                    frequencyPerDay = timeSlots.size.coerceAtLeast(1).toDouble(),
+                                    unit = stockUnit,
+                                )
+                            )
+                        }
+
+                        val payload = Reminder(
+                            id = existing?.id.orEmpty(),
+                            medicineId = resolvedMedId,
+                            medicineName = medicineName.trim(),
+                            dose = dose.trim(),
+                            time = timeSlots.joinToString(", "),
+                            repeatSchedule = repeatSchedule,
+                            repeatDays = if (repeatSchedule in listOf("weekly", "custom")) repeatDays else null,
+                            notes = notes.trim().ifBlank { null },
+                            enabled = existing?.enabled ?: true,
+                            createdAt = existing?.createdAt.orEmpty(),
+                            color = colorKey,
+                            icon = iconKey,
+                            patientId = targetPatientId,
+                            patientName = targetPatientName,
+                        )
+                        if (isEditing) repository.updateReminder(payload)
+                        else repository.addReminder(payload)
+                        isSaving = false
+                        onBack()
+                    }
+                },
+            shape = CircleShape,
+            color = palette.primary,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 22.dp, end = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(DawaIcons.CheckCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = when {
+                            isSaving -> "Saving Schedule..."
+                            isEditing -> "Update Reminder"
+                            !isOnline -> "Save Offline"
+                            else -> "Save Reminder"
+                        },
+                        style = typo.body.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                        ),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                }
+            }
+        }
+
         Spacer(Modifier.height(40.dp))
     }
 }

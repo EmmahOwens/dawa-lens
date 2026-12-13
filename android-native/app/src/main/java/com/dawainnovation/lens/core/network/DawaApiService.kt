@@ -27,9 +27,12 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
+import retrofit2.http.Url
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -178,13 +181,24 @@ interface DawaApiService {
         @Query("query") query: String,
         @Query("age") age: Int? = null,
         @Query("gender") gender: String? = null,
+        @Query("conditions") conditions: String? = null,
+        @Query("allergies") allergies: String? = null,
     ): JsonObject
+
+    @POST("fda/check-safety")
+    suspend fun checkFdaMultiSafety(@Body body: JsonObject): JsonObject
 
     @GET("fda/resolve-concept")
     suspend fun resolveConcept(@Query("query") query: String): JsonObject
 
+    @GET
+    suspend fun fetchExternalJson(@Url fullUrl: String): JsonObject
+
     @POST("doselogs")
     suspend fun createDoseLog(@Body body: JsonObject): JsonObject
+
+    @DELETE("doselogs/{id}")
+    suspend fun deleteDoseLog(@Path("id") id: String): JsonObject
 }
 
 sealed interface SseChatEvent {

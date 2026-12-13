@@ -1,11 +1,11 @@
 ---
 name: dawa-android-clinical-systems
-description: Project-tailored Android 14/15/16 (API 34-36) systems engineering skill for Dawa Lens Native (`android-native/`). Covers authoritative Direct-Boot medication alarms, Android 14+ Full-Screen Intent permissions (`canUseFullScreenIntent`), dynamic NotificationChannel audio chime management, OEM task-killer survival (Transsion/Infinix/Tecno/Xiaomi/Samsung), AES-256 SQLCipher WAL performance & memory zeroing, Rust JNI (`libdawa_search.so`) contracts, Crashlytics NDK + Firebase Performance traces, and Capacitor-to-Kotlin OTA APK upgrades.
+description: Project-tailored Android 14/15/16 (API 34-36) systems engineering skill for Dawa Lens Native (`android-native/`). Covers authoritative Direct-Boot medication alarms, Android 14+ Full-Screen Intent permissions (`canUseFullScreenIntent`), dynamic NotificationChannel audio chime management, OEM task-killer survival (Transsion/Infinix/Tecno/Xiaomi/Samsung), AES-256 SQLCipher WAL performance & memory zeroing, Rust JNI (`libdawa_search.so`) contracts, MapLibre offline vector maps, Render `/api/v1` parity, APK size optimization, and Capacitor-to-Kotlin OTA APK upgrades.
 ---
 
 # Dawa Lens — Android Clinical Systems & Offline Architecture Skill
 
-Use this skill whenever modifying alarms, notifications, audio chimes, background services, SQLCipher Room persistence, Rust JNI calls, Firebase observability, or GitHub Release OTA updates in `android-native/`.
+Use this skill whenever modifying alarms, notifications, audio chimes, background services, SQLCipher Room persistence, Rust JNI calls, MapLibre maps, Render `/api/v1` endpoints, APK packaging, or GitHub Release OTA updates in `android-native/`.
 
 ---
 
@@ -14,47 +14,53 @@ Use this skill whenever modifying alarms, notifications, audio chimes, backgroun
 1. **Exact Alarm Scheduling (`NativeAlarmManager.kt`)**
    - Check `alarmManager.canScheduleExactAlarms()` on API 31+.
    - When permitted, schedule medication alarms via `AlarmManager.setAlarmClock(AlarmClockInfo(triggerMs, showIntent), pendingIntent)` so Android grants Doze exemption and displays lock-screen alarm status; fallback cleanly to `setAndAllowWhileIdle(RTC_WAKEUP, ...)` if exact alarm permission was revoked.
-   - Never schedule multi-day cascades per reminder: schedule only the **single next occurrence** via `NativeRecurrenceEngine.computeNextOccurrence(...)`, then atomically schedule its successor inside `AlarmReceiver` and `NativeActionReceiver`.
+   - Schedule only the **single next occurrence** via `NativeRecurrenceEngine.computeNextOccurrence(...)`, then atomically schedule its successor inside `AlarmReceiver` and `NativeActionReceiver`.
 
 2. **Direct Boot & Lock-Screen Safety (`AlarmReceiver.kt`, `BootReceiver.kt`, `NativeRecurrenceStore.kt`)**
-   - Mirror minimal non-PII recurrence schedules into `context.createDeviceProtectedStorageContext()` (`NativeRecurrenceStore`) so `LOCKED_BOOT_COMPLETED` can reschedule alarms before the user enters their PIN after a power outage or reboot.
-   - Guard Room/SQLCipher reads inside `AlarmReceiver` behind `UserManager.isUserUnlocked` (credential-encrypted storage is unavailable during Direct Boot).
+   - Mirror minimal non-PII recurrence schedules into `context.createDeviceProtectedStorageContext()` (`NativeRecurrenceStore`) so `LOCKED_BOOT_COMPLETED` reschedules alarms before PIN unlock after a power outage or reboot.
+   - Guard Room/SQLCipher reads inside `AlarmReceiver` behind `UserManager.isUserUnlocked`.
 
-3. **Android 14+ Full-Screen Intent (`USE_FULL_SCREEN_INTENT`)**
-   - On API 34+ (`Build.VERSION_CODES.UPSIDE_DOWN_CAKE`), check `notificationManager.canUseFullScreenIntent()` before expecting lock-screen full-screen wakeups, and expose `Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT` in Reliability Diagnostics when revoked.
-   - Pair `VISIBILITY_PRIVATE` notifications with a redacted `.setPublicVersion(...)` so sensitive medication names are protected on shared lock screens while still waking the user.
+3. **Android 14+ Full-Screen Intent & Custom NotificationChannel Chimes**
+   - On API 34+, check `notificationManager.canUseFullScreenIntent()` and pair `VISIBILITY_PRIVATE` notifications with a redacted `.setPublicVersion(...)`.
+   - Encode the selected raw chime into the channel ID (`dawa_${category}_${soundRes}_v1`) and garbage-collect stale `dawa_${category}_*` channels whenever `SoundPrefsReader.ensureChannels(context)` runs.
 
-4. **Dynamic Custom Notification Channel Sounds (`SoundPrefsReader.kt` & `AlarmReceiver.kt`)**
-   - Android `NotificationChannel` sound URIs are **immutable once created**. Encode the selected raw resource name into the channel ID (`dawa_${category}_${soundRes}_v1`).
-   - Whenever `ensureChannels(context)` runs after a sound change, **garbage-collect stale `dawa_${category}_*` channels** via `nm.notificationChannels` -> `nm.deleteNotificationChannel(old.id)` so Android's system notification settings stay clean and uncluttered.
-   - Use `AudioAttributes.USAGE_ALARM` + `CONTENT_TYPE_SONIFICATION` on `medication` and `missed` channels, and `USAGE_NOTIFICATION` on `hydration`, `quotes`, `taken`, and `refill`.
-
-5. **OEM Task-Killer Resilience (East African Device Landscape)**
-   - Transsion (`Tecno`, `Infinix`, `itel` — XOS/HiOS Phone Master), Xiaomi (`MIUI`/`HyperOS`), and Samsung (`Device Care`) aggressively kill background receivers.
-   - Maintain the 3-layer defense: `setAlarmClock` + `AdherenceGuardianService` (`foregroundServiceType="specialUse"` with 60s overdue watchdog) + `MissedDoseWorker` (15m `WorkManager` safety net) + 1-tap `openAutostartSettings()` deep links.
+4. **OEM Task-Killer Resilience (East African Device Landscape)**
+   - Maintain the 3-layer defense for Transsion (`Tecno`, `Infinix`, `itel` XOS/HiOS), Xiaomi (`MIUI`/`HyperOS`), and Samsung: `setAlarmClock` + `AdherenceGuardianService` (`specialUse` foreground watchdog) + `MissedDoseWorker` (15m `WorkManager` safety net) + 1-tap `openAutostartSettings()`.
 
 ---
 
-## 2. AES-256 SQLCipher & Offline-First Persistence (`DawaDatabase.kt`)
+## 2. Render Backend (`/api/v1`) & Cross-Platform Firestore Parity
 
-1. **Key Wrapping & Heap Hygiene**
-   - Wrap the 32-byte random SQLCipher passphrase with a hardware-backed Android KeyStore `AES/GCM/NoPadding` 256-bit `SecretKey` (`DawaLensSqlCipherWrapKey`).
-   - Pass `clearPassphrase = true` to `SupportOpenHelperFactory(passphrase, hook, true)` so raw key bytes are zeroed in memory immediately after opening the database.
-   - Keep a single process-wide `DawaDatabase` singleton in `JournalMode.WRITE_AHEAD_LOGGING` (PBKDF2 key derivation is intentionally ~50–120ms; never re-open per query).
+1. **Render API Endpoints (`DawaApiService.kt`, base `https://dawa-lens.onrender.com/api/v1/`)**
+   - Warm Render free-tier instances non-blockingly on repository startup via `GET /api/health`.
+   - **Optical Pill & Label Scan (`POST vision/pill-id`)**: Downscale JPEG to max `800px` @ `75%` quality and strip any `data:image/jpeg;base64,` prefix (send raw Base64 in `PillIdRequest.image`), with **1 automatic retry** on transient `IOException` / HTTP `408` / `5xx` cold-start timeouts, plus instant offline fallback via ML Kit OCR + Rust JNI fuzzy drug matching.
+   - **FDA & RxNorm Intelligence**: Use `GET fda/drug-profile` (passing active patient `age`, `gender`, `conditions`, `allergies`), `POST fda/check-safety` for multi-drug cabinet watchdogs, and NLM RxNav (`approximateTerm.json`, `spellsuggest.json`, `interaction/list.json`) when online, falling back to Rust JNI offline.
+   - **Clinical AI Endpoints**: Wire `POST ai/holistic-safety`, `POST ai/wellness-insight`, `POST ai/emotion-reflection`, `POST ai/meal-check`, `POST ai/nutritional-guidance`, `POST ai/travel`, and SSE streaming `POST ai/chat/stream` (falling back to `POST ai/chat` and offline `FoodDrugCsvEngine` / `draDatabase` rules when offline).
 
-2. **Encrypted Page Scan Prevention**
-   - Every column used in `WHERE` or `ORDER BY` (`userId`, `patientId`, `reminderId`, `actionTime`, `timestamp`, `enabled`) **must** be indexed via `@Entity(indices = [...])` so SQLCipher never decrypts full tables on read.
-
----
-
-## 3. Shared Rust Engine Boundary (`rust/` -> `libdawa_search.so`)
-
-- Never duplicate fuzzy drug matching, drug-drug interaction rules, Haversine distance, NDA pharmacy spatial queries, 7-day vitality math, or SHA-256 audit chain hashing in Kotlin.
-- Keep `object NativeSearchPlugin` in package `com.dawainnovation.lens` so prebuilt JNI symbols (`Java_com_dawainnovation_lens_NativeSearchPlugin_*`) bind directly, and run all JNI calls on `Dispatchers.Default` wrapped in `DawaTelemetry.traceSync(...)`.
+2. **Web <-> Kotlin Firestore Schema Compatibility (`DawaRepository.kt`)**
+   - `wellnessLogs` documents must read and write the nested `data` map (`mood`, `energy`, `symptoms`, `aiReflection`, `meal`, `safety`) alongside root fields so reflections and meal logs created on Web or Android render identically on both platforms.
 
 ---
 
-## 4. Seamless Capacitor -> Kotlin Native OTA Upgrade (`NativeAppUpdater`)
+## 3. MapLibre Offline-Capable Vector Maps (`PharmacyFinderScreen.kt`, `WellnessTravelReportScreens.kt`)
 
-- Maintain `applicationId = "com.dawainnovation.lens"`, monotonically increasing `versionCode` (`>= 40`, above Capacitor's `35`) and `versionName` (`>= 2.0.0`, above Capacitor's `1.9.0`), identical signing certificate, and ABI split filenames `dawa-lens-${versionName}-${abi}.apk` + `SHA256SUMS.txt` targeting `https://api.github.com/repos/EmmahOwens/dawa-lens/releases/latest`.
-- Keep `CapacitorUpgradeMigrator` active so users upgrading in-place from Capacitor `1.9.0` have their `CapacitorStorage` preferences and `dawa_lens.db` records migrated into encrypted SQLCipher automatically on first boot.
+- Use `org.maplibre.android:android-sdk:11.8.0` with **one** atomic `map.setStyle(Style.Builder().fromJson(styleJson)) { style -> ... }` call per map initialization and mutate data via `GeoJsonSource.setGeoJson(...)` (never call `setStyle` inside reactive `update` lambdas).
+- Always attach a `LifecycleEventObserver` forwarding `onStart`/`onResume`/`onPause`/`onStop`/`onDestroy` to `MapView`.
+- Bundle minified offline GeoJSON assets (`assets/maps/ugandaBoundary.json` + `nda_outlets_compact.json` for NDA Pharmacy Locator; `assets/maps/worldLand.json` for Travel Companion great-circle flight arcs) so maps render immediately even without tile network connectivity.
+
+---
+
+## 4. AES-256 SQLCipher, Shared Rust JNI & APK Size Discipline
+
+1. **SQLCipher (`DawaDatabase.kt`)**: Wrap the 32-byte random passphrase with Android KeyStore `AES/GCM/NoPadding`, pass `clearPassphrase = true` to `SupportOpenHelperFactory`, keep a single WAL database instance, and index every `WHERE`/`ORDER BY` column.
+2. **Rust JNI (`libdawa_search.so`)**: Keep `object NativeSearchPlugin` in package `com.dawainnovation.lens` and execute all JNI calls on `Dispatchers.Default` inside `DawaTelemetry.traceSync(...)`.
+3. **APK Footprint Budget (`app/build.gradle.kts`)**:
+   - Keep `packaging.jniLibs.useLegacyPackaging = true` so `.so` libraries (`libmaplibre.so`, `libsqlcipher.so`, `libmlkit_google_ocr_pipeline.so`, `librive-android.so`, `libdawa_search.so`) are deflated inside the APK rather than stored uncompressed.
+   - Keep `androidResources.localeFilters += listOf("en")`, use `com.google.guava:listenablefuture:1.0` instead of full Guava, never add `compose-material-icons-extended`, and keep bundled JSON/GeoJSON assets minified.
+
+---
+
+## 5. Seamless Capacitor -> Kotlin Native OTA Upgrade (`NativeAppUpdater`)
+
+- Maintain `applicationId = "com.dawainnovation.lens"`, monotonically higher `versionCode` (`>= 40`, above Capacitor's `35`) and `versionName` (`>= 2.0.0`, above Capacitor's `1.9.0`), identical release keystore, and ABI split filenames `dawa-lens-${versionName}-${abi}.apk` + `SHA256SUMS.txt` on `EmmahOwens/dawa-lens` GitHub Releases.
+- Startup update checks run automatically via `AppShellViewModel` -> `StoreUpdateModal` (do not add manual updater cards in Settings), and `CapacitorUpgradeMigrator` migrates `CapacitorStorage` + `dawa_lens.db` into SQLCipher on first launch.
