@@ -97,21 +97,16 @@ class TestDatasetDiscovery(unittest.TestCase):
                 w.writerow(["IMAGE", "MEDICINE_NAME", "GENERIC_NAME"])
                 w.writerow(["t0.png", "Seclo", "Omeprazole"])
 
-            # Mock RxHandBD layout (train + test CSVs with filename/label columns)
+            # Mock RxHandBD-Raw layout (Prescription_Labels.csv with plural Images,Text columns)
             rx_root = root / "rxhandbd"
-            (rx_root / "images").mkdir(parents=True)
+            (rx_root / "Images").mkdir(parents=True)
             for i in range(10):
-                write_img(rx_root / "images" / f"rx_{i}.jpg")
-            with (rx_root / "train_labels.csv").open("w", newline="") as f:
+                write_img(rx_root / "Images" / f"P{i:04d}.jpg")
+            with (rx_root / "Prescription_Labels.csv").open("w", newline="") as f:
                 w = csv.writer(f)
-                w.writerow(["filename", "label"])
-                for i in range(8):
-                    w.writerow([f"rx_{i}.jpg", "Amoxicillin"])
-            with (rx_root / "test_labels.csv").open("w", newline="") as f:
-                w = csv.writer(f)
-                w.writerow(["filename", "label"])
-                for i in range(8, 10):
-                    w.writerow([f"rx_{i}.jpg", "Ciprofloxacin"])
+                w.writerow(["Images", "Text"])
+                for i in range(10):
+                    w.writerow([f"P{i:04d}.jpg", "Amoxicillin" if i < 8 else "Ciprofloxacin"])
 
             train_r, val_r, test_r = build_combined_splits(
                 rxhandbd_dir=rx_root, bd_dir=root / "bd", val_ratio_from_train=0.25, seed=42
@@ -119,9 +114,10 @@ class TestDatasetDiscovery(unittest.TestCase):
             # BD must read MEDICINE_NAME ("Napa"), NOT GENERIC_NAME ("Paracetamol")
             bd_train_labels = [r.label for r in train_r if r.source == "prescription_bd"]
             self.assertEqual(bd_train_labels, ["Napa"])
-            # Official test samples must stay strictly in test split (1 BD + 2 RxHandBD = 3)
-            self.assertEqual(len(test_r), 3)
-            self.assertGreaterEqual(len(val_r), 2)
+            rx_count = sum(1 for r in (train_r + val_r + test_r) if r.source == "rxhandbd")
+            self.assertEqual(rx_count, 10)
+            self.assertEqual(len(test_r), 1)
+            self.assertGreaterEqual(len(val_r), 3)
             self.assertEqual(len(train_r) + len(val_r) + len(test_r), 13)
 
 

@@ -74,10 +74,7 @@ def main() -> None:
     int8_path = args.output_dir / "dawa_htr_int8.onnx"
 
     print(f"[Export] Writing FP32 ONNX -> {fp32_path}")
-    torch.onnx.export(
-        model,
-        dummy_pt,
-        str(fp32_path),
+    export_kwargs = dict(
         export_params=True,
         opset_version=args.opset,
         do_constant_folding=True,
@@ -85,14 +82,23 @@ def main() -> None:
         output_names=["logits"],
         dynamic_axes={"image": {0: "batch"}, "logits": {0: "batch"}},
     )
+    # PyTorch 2.6+ defaults to the dynamo exporter (requires onnxscript & ignores dynamic_axes)
+    import inspect
+    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+        export_kwargs["dynamo"] = False
+
+    torch.onnx.export(model, dummy_pt, str(fp32_path), **export_kwargs)
     onnx.checker.check_model(onnx.load(str(fp32_path)))
 
-    print(f"[Quantize] Generating INT8 ONNX -> {int8_path}")
-    # Dynamic INT8 quantization reliably quantizes MatMul/Gemm/LSTM weights on ARM/x86 CPUs
+    print(f"[Quantize] Generating selective INT8 ONNX (MatMul/Gemm only) -> {int8_path}")
+    # Quantizing MobileNetV3 depthwise-separable Conv layers with naive dynamic QUInt8
+    # destroys activation precision; restricting dynamic INT8 to MatMul/Gemm (BiLSTM + head)
+    # preserves FP32 CER while shrinking the LSTM/linear weights cleanly.
     quantize_dynamic(
         model_input=str(fp32_path),
         model_output=str(int8_path),
-        weight_type=QuantType.QUInt8,
+        weight_type=QuantType.QInt8,
+        op_types_to_quantize=["MatMul", "Gemm"],
     )
     onnx.checker.check_model(onnx.load(str(int8_path)))
 
@@ -104,7 +110,13 @@ def main() -> None:
     int8_out, int8_ms = benchmark_ort(int8_path, dummy_np)
 
     max_fp32_diff = float(np.max(np.abs(pt_out - fp32_out)))
-    fp32_mb = fp32_path.stat().st_size / (1024 * 1024)
+    max_int8_diff = float(np.max(np.abs(fp32_out - int8_out)))
+    # Include external .onnx.data file size if present
+    fp32_bytes = fp32_path.stat().st_size
+    fp32_data = Path(str(fp32_path) + ".data")
+    if fp32_data.exists():
+        fp32_bytes += fp32_data.stat().st_size
+    fp32_mb = fp32_bytes / (1024 * 1024)
     int8_mb = int8_path.stat().st_size / (1024 * 1024)
 
     meta = {
@@ -119,6 +131,7 @@ def main() -> None:
         "fp32_cpu_median_ms": round(fp32_ms, 2),
         "int8_cpu_median_ms": round(int8_ms, 2),
         "pt_vs_fp32_max_abs_diff": round(max_fp32_diff, 6),
+        "fp32_vs_int8_max_abs_diff": round(max_int8_diff, 6),
     }
     (args.output_dir / "dawa_htr_meta.json").write_text(
         json.dumps(meta, indent=2), encoding="utf-8"

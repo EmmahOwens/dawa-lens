@@ -21,7 +21,7 @@ from src.preprocess import preprocess_image
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff"}
 
 # Ordered by priority: handwritten image text first, never GENERIC_NAME when MEDICINE_NAME exists
-IMAGE_COL_CANDIDATES = ("image", "filename", "file_name", "file", "img", "image_name", "path")
+IMAGE_COL_CANDIDATES = ("image", "images", "filename", "file_name", "file", "img", "image_name", "path")
 LABEL_COL_CANDIDATES = ("medicine_name", "label", "text", "transcription", "word", "ground_truth", "gt")
 
 
