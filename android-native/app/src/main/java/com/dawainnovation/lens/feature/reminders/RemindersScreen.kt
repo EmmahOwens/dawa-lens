@@ -5,7 +5,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,8 +73,10 @@ import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.feature.medications.DawaSearchPillBar
 import com.dawainnovation.lens.feature.medications.medicineAccentForKey
 import com.dawainnovation.lens.feature.medications.medicineIconForKey
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
 import com.dawainnovation.lens.ui.components.EditorialMetricItem
 import com.dawainnovation.lens.ui.components.EditorialMetricStrip
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
@@ -82,6 +85,8 @@ import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
 import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.components.MetricTone
 import com.dawainnovation.lens.ui.components.ScreenHeroImage
+import com.dawainnovation.lens.ui.components.SpringDoseCheckbox
+import com.dawainnovation.lens.ui.components.specularGlassSheen
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
@@ -607,60 +612,24 @@ fun RemindersScreen(
                 placeholder = "Search reminders by medicine, dose, or time...",
             )
 
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            val reminderFilterOptions = remember(totalCount, enabledCount, takenToday, skippedToday, missedToday, pausedCount) {
                 listOf(
-                    Triple("all", "All Reminders", totalCount to null),
-                    Triple("active", "Active", enabledCount to sky),
-                    Triple("taken", "Taken Today", takenToday to emerald),
-                    Triple("skipped", "Skipped", skippedToday to amber),
-                    Triple("missed", "Missed", missedToday to rose),
-                    Triple("paused", "Paused", pausedCount to palette.mutedForeground),
-                ).forEach { (id, label, countAndDot) ->
-                    val (cnt, dot) = countAndDot
-                    val active = statusFilter == id
-                    Surface(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable { statusFilter = id },
-                        shape = CircleShape,
-                        color = if (active) palette.primary else palette.card,
-                        border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (dot != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(if (active) Color.White else dot),
-                                )
-                            }
-                            Text(
-                                text = label,
-                                style = typo.caption.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (active) Color.White else palette.mutedForeground,
-                                ),
-                            )
-                            Text(
-                                text = "$cnt",
-                                style = typo.metricNumeral.copy(
-                                    fontSize = 11.sp,
-                                    color = if (active) Color.White.copy(alpha = 0.82f) else palette.mutedForeground,
-                                ),
-                            )
-                        }
-                    }
-                }
+                    DropdownOption("all", "All Reminders", count = totalCount),
+                    DropdownOption("active", "Active", count = enabledCount, dotColor = sky),
+                    DropdownOption("taken", "Taken Today", count = takenToday, dotColor = emerald),
+                    DropdownOption("skipped", "Skipped", count = skippedToday, dotColor = amber),
+                    DropdownOption("missed", "Missed", count = missedToday, dotColor = rose),
+                    DropdownOption("paused", "Paused", count = pausedCount, dotColor = palette.mutedForeground),
+                )
             }
+            EditorialFilterDropdown(
+                options = reminderFilterOptions,
+                selected = statusFilter,
+                onSelect = { statusFilter = it },
+                prefixLabel = "Filter",
+                leadingIcon = DawaIcons.Sliders,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         // Reminder List or Empty States
@@ -1289,9 +1258,18 @@ private fun ReminderCardItem(
                                 Row(
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Icon(pillIcon, contentDescription = null, tint = pillColor, modifier = Modifier.size(10.dp))
+                                    if (act == "taken" || act == null) {
+                                        SpringDoseCheckbox(
+                                            checked = act == "taken",
+                                            onCheckedChange = null,
+                                            size = 14.dp,
+                                            accentColor = emerald,
+                                        )
+                                    } else {
+                                        Icon(pillIcon, contentDescription = null, tint = pillColor, modifier = Modifier.size(10.dp))
+                                    }
                                     Text(
                                         text = pillText,
                                         style = typo.caption.copy(
@@ -1751,53 +1729,38 @@ fun AddReminderScreen(
                             text = "LINK TO INVENTORY (OPTIONAL)",
                             style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
                         )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { medicineId = null },
-                                shape = CircleShape,
-                                color = if (medicineId == null) palette.primary else palette.secondary,
-                            ) {
-                                Text(
-                                    text = "Manual Entry",
-                                    color = if (medicineId == null) Color.White else palette.foreground,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                            scopedMedicines.forEach { med ->
-                                val sel = medicineId == med.id
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            medicineId = med.id
-                                            medicineName = med.name
-                                            if (med.dosage.isNotBlank()) dose = med.dosage
-                                            med.color?.let { colorKey = it }
-                                            med.icon?.let { iconKey = it }
-                                            val freq = (med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
-                                            if (freq > 1) {
-                                                repeatSchedule = "custom"
-                                                timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", freq)
-                                            }
-                                        },
-                                    shape = CircleShape,
-                                    color = if (sel) palette.primary else palette.secondary,
-                                ) {
-                                    Text(
-                                        text = med.name,
-                                        color = if (sel) Color.White else palette.foreground,
-                                        fontSize = 12.sp,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        val cabinetDropdownOptions = remember(scopedMedicines) {
+                            listOf(DropdownOption<String?>(value = null, label = "Manual Entry")) +
+                                scopedMedicines.map { med ->
+                                    DropdownOption<String?>(
+                                        value = med.id,
+                                        label = "${med.name}${if (med.dosage.isNotBlank()) " (${med.dosage})" else ""}",
+                                        dotColor = medicineAccentForKey(med.color),
                                     )
                                 }
-                            }
                         }
+                        EditorialFilterDropdown(
+                            options = cabinetDropdownOptions,
+                            selected = medicineId,
+                            onSelect = { pickedId ->
+                                medicineId = pickedId
+                                val med = scopedMedicines.firstOrNull { it.id == pickedId }
+                                if (med != null) {
+                                    medicineName = med.name
+                                    if (med.dosage.isNotBlank()) dose = med.dosage
+                                    med.color?.let { colorKey = it }
+                                    med.icon?.let { iconKey = it }
+                                    val freq = (med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
+                                    if (freq > 1) {
+                                        repeatSchedule = "custom"
+                                        timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", freq)
+                                    }
+                                }
+                            },
+                            prefixLabel = "Cabinet",
+                            leadingIcon = DawaIcons.Pill,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
 
@@ -1812,9 +1775,9 @@ fun AddReminderScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                     if (fuzzyHits.isNotEmpty() && fuzzyHits.none { it.name.equals(medicineName.trim(), ignoreCase = true) }) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             fuzzyHits.forEach { hit ->
                                 Surface(
@@ -2180,7 +2143,7 @@ fun AddReminderScreen(
                     }
                 }
 
-                if (isAlreadyTracked && linkedMedicine != null && !isEditingStock) {
+                if (isAlreadyTracked && !isEditingStock) {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = teal.copy(alpha = 0.08f),
@@ -2273,28 +2236,14 @@ fun AddReminderScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        UNITS.forEach { u ->
-                            val sel = stockUnit == u
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { stockUnit = u },
-                                shape = CircleShape,
-                                color = if (sel) teal else palette.secondary,
-                            ) {
-                                Text(
-                                    text = u,
-                                    color = if (sel) Color.White else palette.foreground,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
+                    EditorialFilterDropdown(
+                        options = remember { UNITS.map { u -> DropdownOption(value = u, label = u) } },
+                        selected = stockUnit,
+                        onSelect = { stockUnit = it },
+                        prefixLabel = "Unit",
+                        leadingIcon = DawaIcons.Package,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
                     if (parsedStockQty != null && parsedStockQty >= 0.0) {
                         val dosesOnHand = floor(parsedStockQty / parsedStockPerDose).toInt()
@@ -2350,13 +2299,25 @@ fun AddReminderScreen(
             }
         }
 
-        // Primary Editorial Roll Save Button (AddReminderPage.tsx lines 1076-1097)
+        // Primary Editorial Roll Save Button with 115° Specular Glass-Sheen
+        val saveInteraction = remember { MutableInteractionSource() }
+        val savePressed by saveInteraction.collectIsPressedAsState()
+        val saveEnabled = !isSaving && !isStockOverCapacity
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clip(CircleShape)
-                .clickable(enabled = !isSaving && !isStockOverCapacity) {
+                .specularGlassSheen(
+                    pressed = savePressed,
+                    enabled = saveEnabled,
+                    shape = CircleShape,
+                    triggerKey = medicineName.isNotBlank() && dose.isNotBlank(),
+                )
+                .clickable(
+                    enabled = saveEnabled,
+                    interactionSource = saveInteraction,
+                    indication = null,
+                ) {
                     if (medicineName.isBlank() || dose.isBlank()) {
                         errorMsg = "Please fill in both Medicine Name and Dose / Instruction."
                         return@clickable
@@ -2369,7 +2330,7 @@ fun AddReminderScreen(
 
                         if (resolvedMedId == null) {
                             val created = repository.addMedicine(
-                                Medicine(
+                                med = Medicine(
                                     id = "",
                                     name = medicineName.trim(),
                                     dosage = dose.trim(),
@@ -2381,7 +2342,8 @@ fun AddReminderScreen(
                                     color = colorKey,
                                     icon = iconKey,
                                     patientId = targetPatientId,
-                                )
+                                ),
+                                emitToast = false,
                             )
                             resolvedMedId = created.id
                         } else if (linkedMedicine != null && (isEditingStock || linkedMedicine.currentQuantity == null) && sQty != null) {

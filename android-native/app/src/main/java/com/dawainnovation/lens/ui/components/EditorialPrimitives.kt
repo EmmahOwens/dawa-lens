@@ -37,7 +37,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +65,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -78,6 +83,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -1063,6 +1069,275 @@ fun InteractiveHairlineFigure(
                     drawLine(ink, center, hourTip, strokeWidth = hairline.width)
                     drawCircle(accentColor, radius = 2.4.dp.toPx(), center = center)
                 }
+            }
+        }
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MOBILE ERGONOMIC PRIMITIVES (Icon-Only Action Buttons & Compact Dropdowns)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Tactile icon-only circular/squircle action button designed for mobile toolbars & cards.
+ * Eliminates wordy multi-button header clutter while maintaining >=40-44dp accessible hit bounds.
+ */
+@Composable
+fun EditorialIconActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    size: Dp = 38.dp,
+    iconSize: Dp = 16.dp,
+    containerColor: Color = DawaTheme.palette.card,
+    contentColor: Color = DawaTheme.palette.foreground,
+    borderColor: Color = DawaTheme.palette.border.copy(alpha = 0.85f),
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.91f else 1f,
+        animationSpec = DawaMotion.tactileSpring(),
+        label = "iconActionScale",
+    )
+
+    Surface(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        shape = CircleShape,
+        color = if (enabled) containerColor else containerColor.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) contentColor else contentColor.copy(alpha = 0.5f),
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+@Immutable
+data class DropdownOption<T>(
+    val value: T,
+    val label: String,
+    val count: Int? = null,
+    val dotColor: Color? = null,
+    val groupHeader: String? = null,
+)
+
+/**
+ * Compact mobile dropdown filter/selector pill that replaces horizontal-scrolling chip strips
+ * while keeping full tabular count badges and color dots inside an anchored menu.
+ */
+@Composable
+fun <T> EditorialFilterDropdown(
+    options: List<DropdownOption<T>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    prefixLabel: String? = null,
+    leadingIcon: ImageVector? = null,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    var expanded by remember { mutableStateOf(false) }
+
+    val activeOpt = remember(options, selected) {
+        options.firstOrNull { it.value == selected } ?: options.firstOrNull()
+    }
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = DawaMotion.tactileSpring(),
+        label = "dropdownChevron",
+    )
+
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(CircleShape)
+                .clickable { expanded = true },
+            shape = CircleShape,
+            color = palette.card,
+            border = BorderStroke(
+                1.dp,
+                if (expanded) palette.primary else palette.border.copy(alpha = 0.88f),
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    if (activeOpt?.dotColor != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(activeOpt.dotColor),
+                        )
+                    } else if (leadingIcon != null) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = palette.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (!prefixLabel.isNullOrBlank()) {
+                        Text(
+                            text = "$prefixLabel:",
+                            style = typo.caption.copy(
+                                fontSize = 11.5.sp,
+                                color = palette.mutedForeground,
+                            ),
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        text = activeOpt?.label ?: "Select",
+                        style = typo.caption.copy(
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.foreground,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (activeOpt?.count != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = palette.primary.copy(alpha = 0.12f),
+                        ) {
+                            Text(
+                                text = "${activeOpt.count}",
+                                style = typo.metricNumeral.copy(
+                                    fontSize = 10.5.sp,
+                                    color = palette.primary,
+                                ),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Icon(
+                        imageVector = DawaIcons.ChevronDown,
+                        contentDescription = null,
+                        tint = palette.mutedForeground,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .graphicsLayer { rotationZ = chevronRot },
+                    )
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.card,
+        ) {
+            var lastGroup: String? = null
+            options.forEach { opt ->
+                if (!opt.groupHeader.isNullOrBlank() && opt.groupHeader != lastGroup) {
+                    lastGroup = opt.groupHeader
+                    Text(
+                        text = opt.groupHeader.uppercase(),
+                        style = typo.monoEyebrow.copy(
+                            fontSize = 9.sp,
+                            color = palette.mutedForeground,
+                        ),
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                val isSel = opt.value == selected
+                DropdownMenuItem(
+                    text = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (opt.dotColor != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(opt.dotColor),
+                                    )
+                                }
+                                Text(
+                                    text = opt.label,
+                                    style = typo.body.copy(
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (isSel) palette.primary else palette.foreground,
+                                    ),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (opt.count != null) {
+                                    Text(
+                                        text = "${opt.count}",
+                                        style = typo.metricNumeral.copy(
+                                            fontSize = 11.5.sp,
+                                            color = if (isSel) palette.primary else palette.mutedForeground,
+                                        ),
+                                    )
+                                }
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = DawaIcons.CheckPlain,
+                                        contentDescription = null,
+                                        tint = palette.primary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(opt.value)
+                    },
+                )
             }
         }
     }

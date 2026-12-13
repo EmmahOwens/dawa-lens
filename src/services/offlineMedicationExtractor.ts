@@ -17,6 +17,7 @@
 
 import type { PillMatch, PillIdResponse } from "./pillIdService";
 import { CANONICAL_DRUGS } from "./clinicalInteractionsData";
+import { parseEastAfricanDosage } from "./eastAfricanDosageParser";
 
 interface FormularyItem {
   id: string;
@@ -483,9 +484,12 @@ export function extractMedicationFromOcr(ocrText: string): PillIdResponse {
     }
   }
 
-  // Extract detected strength for label information
+  // Extract detected strength and East African dosing shorthand (confirmation hint only)
+  const scheduleHint = parseEastAfricanDosage(ocrText);
   const strengthMatch = ocrText.match(STRENGTH_REGEX);
-  const detectedStrength = strengthMatch ? strengthMatch[0].trim() : undefined;
+  const detectedStrength = strengthMatch
+    ? strengthMatch[0].trim()
+    : scheduleHint.strength || undefined;
 
   // Match against local formulary
   interface MatchScore {
@@ -590,11 +594,15 @@ export function extractMedicationFromOcr(ocrText: string): PillIdResponse {
       indications: item.indications,
       boxedWarning: item.boxedWarning || null,
       unverifiedNotice: "Recognized offline via on-device medical formulary.",
+      scheduleHint: scheduleHint.confirmationPrompt ? scheduleHint : undefined,
     };
   });
 
   const best = matches[0];
-  const summary = `Recognized **${best.name}** (${best.genericName}) with ${(best.confidence * 100).toFixed(0)}% confidence using on-device medical formulary. Dose must be entered as prescribed.`;
+  const scheduleNote = scheduleHint.confirmationPrompt
+    ? ` Parsed shorthand: "${scheduleHint.confirmationPrompt}" (please verify with your prescription before saving).`
+    : " Dose must be entered as prescribed.";
+  const summary = `Recognized **${best.name}** (${best.genericName}) with ${(best.confidence * 100).toFixed(0)}% confidence using on-device medical formulary.${scheduleNote}`;
 
   return {
     success: true,

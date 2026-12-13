@@ -8,7 +8,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,8 +63,11 @@ import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.dawainnovation.lens.feature.medications.DawaSearchPillBar
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
+import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.HairlineFigureKind
 import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
@@ -302,48 +304,32 @@ fun HistoryScreen(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Surface(
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                        exportLauncher.launch("dawalens-history-$day.csv")
-                                    },
-                                shape = CircleShape,
-                                color = palette.primary,
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(DawaIcons.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                                    Text("Export", style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = Color.White))
-                                }
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EditorialIconActionButton(
+                                icon = DawaIcons.Download,
+                                contentDescription = "Export CSV",
+                                onClick = {
+                                    val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                    exportLauncher.launch("dawalens-history-$day.csv")
+                                },
+                                size = 38.dp,
+                                iconSize = 15.dp,
+                                containerColor = palette.primary,
+                                contentColor = Color.White,
+                                borderColor = palette.primary,
+                            )
 
-                            Surface(
-                                modifier = Modifier
-                                    .height(36.dp)
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "*/*"))
-                                    },
-                                shape = CircleShape,
-                                color = palette.card,
-                                border = BorderStroke(1.dp, palette.border),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(DawaIcons.Upload, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
-                                    Text("Import", style = typo.caption.copy(fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = palette.foreground))
-                                }
-                            }
+                            EditorialIconActionButton(
+                                icon = DawaIcons.Upload,
+                                contentDescription = "Import CSV",
+                                onClick = {
+                                    importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "*/*"))
+                                },
+                                size = 38.dp,
+                                iconSize = 15.dp,
+                                containerColor = palette.card,
+                                contentColor = palette.primary,
+                            )
                         }
                     }
 
@@ -524,70 +510,43 @@ fun HistoryScreen(
                     placeholder = "Search medicine logs...",
                 )
 
-                if (patients.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        val profileTabs = listOf(
-                            "all" to "All Profiles",
-                            "self" to (userProfile?.name?.ifBlank { "You" } ?: "You"),
-                        ) + patients.map { it.id to it.name }
-
-                        profileTabs.forEach { (id, label) ->
-                            val active = patientFilter == id
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { patientFilter = id },
-                                shape = CircleShape,
-                                color = if (active) palette.primary else palette.card,
-                                border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = typo.caption.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (active) Color.White else palette.mutedForeground,
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
+                // Compact Profile & Status Dropdown Menus (zero horizontal scroll!)
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(
-                        "All" to "All",
-                        "taken" to "Taken",
-                        "skipped" to "Skipped",
-                        "missed" to "Missed",
-                    ).forEach { (key, label) ->
-                        val active = statusFilter == key
-                        Surface(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { statusFilter = key },
-                            shape = CircleShape,
-                            color = if (active) palette.primary else palette.card,
-                            border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
-                        ) {
-                            Text(
-                                text = label,
-                                style = typo.caption.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (active) Color.White else palette.mutedForeground,
-                                ),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                            )
+                    if (patients.isNotEmpty()) {
+                        val profileOptions = remember(patients, userProfile?.name) {
+                            listOf(
+                                DropdownOption(value = "all", label = "All Profiles"),
+                                DropdownOption(value = "self", label = userProfile?.name?.ifBlank { "You" } ?: "You"),
+                            ) + patients.map { DropdownOption(value = it.id, label = it.name) }
                         }
+                        EditorialFilterDropdown(
+                            options = profileOptions,
+                            selected = patientFilter,
+                            onSelect = { patientFilter = it },
+                            leadingIcon = DawaIcons.Users,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+
+                    val statusOptions = remember {
+                        listOf(
+                            DropdownOption(value = "All", label = "All Statuses"),
+                            DropdownOption(value = "taken", label = "Taken", dotColor = Color(0xFF10B981)),
+                            DropdownOption(value = "skipped", label = "Skipped", dotColor = Color(0xFFF59E0B)),
+                            DropdownOption(value = "missed", label = "Missed", dotColor = Color(0xFFF43F5E)),
+                        )
+                    }
+                    EditorialFilterDropdown(
+                        options = statusOptions,
+                        selected = statusFilter,
+                        onSelect = { statusFilter = it },
+                        prefixLabel = if (patients.isEmpty()) "Filter" else null,
+                        leadingIcon = DawaIcons.Sliders,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }

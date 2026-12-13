@@ -1,6 +1,8 @@
 package com.dawainnovation.lens.ui.components
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,9 +10,12 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +23,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.isImeVisible
@@ -44,10 +50,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +106,8 @@ fun FloatingBottomDock(
     haptics: NativeHapticsManager,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
+    backdropLayer: GraphicsLayer? = null,
+    backdropRootOffset: Offset = Offset.Zero,
 ) {
     val imeVisible = WindowInsets.isImeVisible
     val hiddenRoutes = setOf("scan", "welcome", "auth", "onboarding", "add_reminder")
@@ -96,6 +115,7 @@ fun FloatingBottomDock(
 
     val palette = DawaTheme.palette
     val view = LocalView.current
+    var dockRootOffset by remember { mutableStateOf(Offset.Zero) }
 
     val items = remember(pendingReminderCount) {
         listOf(
@@ -117,40 +137,102 @@ fun FloatingBottomDock(
     ) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth()) {
-                // Frosted pill dock surface with MotionSites liquid-glass vertical lens rim
+                // 1:1 `.frosted-bottom-dock` Liquid-Glass Rim + Real GPU Backdrop Blur (`backdrop-filter: saturate(170%) blur(16px)`)
                 val dockLensRim = remember(palette.isDark) {
                     if (palette.isDark) {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.30f),
-                                0.25f to Color.White.copy(alpha = 0.11f),
-                                0.50f to Color.White.copy(alpha = 0.04f),
-                                0.78f to Color.White.copy(alpha = 0.11f),
-                                1.00f to Color.White.copy(alpha = 0.22f),
+                                0.00f to Color.White.copy(alpha = 0.28f),
+                                0.35f to Color.White.copy(alpha = 0.12f),
+                                0.70f to Color.White.copy(alpha = 0.08f),
+                                1.00f to Color.White.copy(alpha = 0.18f),
                             )
                         )
                     } else {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = 0.92f),
-                                0.50f to palette.glassBorder,
-                                1.00f to Color.White.copy(alpha = 0.75f),
+                                0.00f to Color.White.copy(alpha = 0.96f),
+                                0.50f to Color.White.copy(alpha = 0.72f),
+                                1.00f to Color(0x260F172A),
                             )
                         )
                     }
                 }
-                Surface(
+
+                val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
+                val frostTint = if (palette.isDark) {
+                    Color(0xFF16161C).copy(alpha = if (hasHardwareBlur) 0.58f else 0.82f)
+                } else {
+                    Color.White.copy(alpha = if (hasHardwareBlur) 0.62f else 0.80f)
+                }
+
+                // Frosted Capsule Container (avoids M3 Surface opaque shadow caster so translucency & blur shine through!)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.BottomCenter),
-                    shape = DawaShapes.pill,
-                    color = palette.glassSurface,
-                    border = BorderStroke(1.1.dp, dockLensRim),
-                    shadowElevation = 10.dp,
+                        .height(56.dp)
+                        .align(Alignment.BottomCenter)
+                        .onGloballyPositioned { coords ->
+                            dockRootOffset = coords.positionInRoot()
+                        }
+                        .drawBehind {
+                            // Soft floating ambient drop shadow matching `0 10px 28px -4px rgba(15,23,42,0.14)`
+                            val shadowColor = if (palette.isDark) {
+                                Color.Black.copy(alpha = 0.46f)
+                            } else {
+                                Color(0xFF0F172A).copy(alpha = 0.13f)
+                            }
+                            drawRoundRect(
+                                color = shadowColor,
+                                topLeft = Offset(4.dp.toPx(), 6.dp.toPx()),
+                                size = size.copy(width = size.width - 8.dp.toPx()),
+                                cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                            )
+                        }
+                        .clip(DawaShapes.pill)
+                        .border(1.1.dp, dockLensRim, DawaShapes.pill),
                 ) {
+                    // Layer 1: Live 120Hz GPU Backdrop Blur of content scrolling underneath the dock
+                    if (hasHardwareBlur && backdropLayer != null) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    renderEffect = BlurEffect(
+                                        radiusX = 20.dp.toPx(),
+                                        radiusY = 20.dp.toPx(),
+                                        edgeTreatment = TileMode.Clamp,
+                                    )
+                                },
+                        ) {
+                            val dx = -(dockRootOffset.x - backdropRootOffset.x)
+                            val dy = -(dockRootOffset.y - backdropRootOffset.y)
+                            translate(left = dx, top = dy) {
+                                drawLayer(backdropLayer)
+                            }
+                        }
+                    }
+
+                    // Layer 2: Frosted Milky Glass Veil + Inner Top Specular Frost Highlight
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(frostTint)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.56f),
+                                        0.38f to Color.White.copy(alpha = if (palette.isDark) 0.03f else 0.18f),
+                                        1.00f to if (palette.isDark) Color.Black.copy(alpha = 0.18f) else Color(0x0D0F172A),
+                                    )
+                                )
+                            ),
+                    )
+
+                    // Layer 3: Interactive Navigation Cells
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -194,21 +276,44 @@ fun FloatingBottomDock(
                     }
                 }
 
-                // Protruding Central Optical Scanner FAB (-18dp offset matching BottomNav.tsx)
+                // Protruding Central Optical Scanner FAB (`BottomNav.tsx` lines 160-175 1:1)
+                val scanInteraction = remember { MutableInteractionSource() }
+                val scanPressed by scanInteraction.collectIsPressedAsState()
+                val scanScale by animateFloatAsState(
+                    targetValue = if (scanPressed) 0.94f else 1f,
+                    animationSpec = DawaMotion.tactileSpring(),
+                    label = "scanDockScale",
+                )
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .offset(y = (-16).dp)
                         .size(56.dp)
-                        .shadow(12.dp, CircleShape, ambientColor = palette.primary, spotColor = palette.primary)
+                        .graphicsLayer {
+                            scaleX = scanScale
+                            scaleY = scanScale
+                        }
+                        .shadow(14.dp, CircleShape, ambientColor = palette.primary, spotColor = palette.primary)
                         .clip(CircleShape)
-                        .background(palette.primary)
+                        .background(palette.primary.copy(alpha = 0.96f))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.28f),
+                                    Color.Transparent,
+                                )
+                            )
+                        )
                         .border(
                             width = 3.5.dp,
-                            color = if (palette.isDark) Color(0xB318181B) else Color.White.copy(alpha = 0.85f),
+                            color = if (palette.isDark) Color(0xB318181B) else Color.White.copy(alpha = 0.72f),
                             shape = CircleShape,
                         )
-                        .clickable {
+                        .clickable(
+                            interactionSource = scanInteraction,
+                            indication = null,
+                        ) {
                             haptics.impact(HapticImpactStyle.MEDIUM, view)
                             onNavigate("scan")
                         },
@@ -233,26 +338,57 @@ private fun DockIconCell(
     onClick: () -> Unit,
 ) {
     val palette = DawaTheme.palette
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = DawaMotion.tactileSpring(),
+        label = "dockCellScale",
+    )
+
     Box(
         modifier = Modifier
             .size(44.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
             .background(
                 if (active) {
-                    if (palette.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+                    if (palette.isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.68f)
                 } else {
                     Color.Transparent
                 }
             )
-            .clickable(onClick = onClick),
+            .then(
+                if (active) {
+                    Modifier.border(
+                        width = 0.9.dp,
+                        color = if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.88f),
+                        shape = CircleShape,
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = item.icon,
                 contentDescription = item.label,
-                tint = if (active) palette.primary else palette.foreground.copy(alpha = 0.75f),
-                modifier = Modifier.size(21.dp),
+                tint = if (active) {
+                    palette.primary
+                } else {
+                    if (palette.isDark) Color.White.copy(alpha = 0.82f) else palette.foreground.copy(alpha = 0.78f)
+                },
+                modifier = Modifier.size(20.dp),
             )
             if (item.badgeCount > 0) {
                 Box(
@@ -262,7 +398,11 @@ private fun DockIconCell(
                         .size(8.dp)
                         .clip(CircleShape)
                         .background(palette.destructive)
-                        .border(1.5.dp, palette.card, CircleShape)
+                        .border(
+                            1.5.dp,
+                            if (palette.isDark) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.75f),
+                            CircleShape,
+                        )
                 )
             }
             if (active) {

@@ -271,8 +271,9 @@ fun PageLoader(
 
 /**
  * 1:1 Compose recreation of `src/components/SplashScreen.tsx`:
- * Ambient radial glow backdrop + 200dp orbital logo + "Dawa" + coral "#E05C30" "Lens" +
- * "Smart Medicine Reminder" + minimal spinning ring "Loading...".
+ * Full-bleed `#111114` / `#E8EAF0` canvas + dual ambient radial pill glows + radial edge vignette +
+ * 220dp floating orbital `/logo.webp` with soft drop-shadow + "Dawa" + coral `#E05C30` "Lens" +
+ * "Smart Medicine Reminder" + minimal 22dp 0.85s ring spinner + "Loading...".
  */
 @Composable
 fun DawaSplashScreen(modifier: Modifier = Modifier) {
@@ -300,65 +301,118 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(bg)
             .drawBehind {
+                // 1. Ambient blurred pill radial glows (18% 20% Sapphire + 82% 78% Coral)
+                val r1 = size.maxDimension * 0.46f
+                val c1 = Offset(size.width * 0.18f, size.height * 0.20f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
                             if (isDark) Color(0x242997FF) else Color(0x1C0066CC),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.18f, size.height * 0.20f),
-                        radius = size.maxDimension * 0.46f,
+                        center = c1,
+                        radius = r1,
                     ),
-                    radius = size.maxDimension * 0.46f,
-                    center = Offset(size.width * 0.18f, size.height * 0.20f),
+                    radius = r1,
+                    center = c1,
                 )
+
+                val r2 = size.maxDimension * 0.48f
+                val c2 = Offset(size.width * 0.82f, size.height * 0.78f)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0x24E05C30),
+                            if (isDark) Color(0x24E05C30) else Color(0x1AE05C30),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width * 0.82f, size.height * 0.78f),
-                        radius = size.maxDimension * 0.48f,
+                        center = c2,
+                        radius = r2,
                     ),
-                    radius = size.maxDimension * 0.48f,
-                    center = Offset(size.width * 0.82f, size.height * 0.78f),
+                    radius = r2,
+                    center = c2,
+                )
+
+                // 2. Subtle edge vignette matching SplashScreen.tsx lines 139-149
+                val vigRadius = size.maxDimension * 0.72f
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color.Transparent,
+                            0.42f to Color.Transparent,
+                            1.00f to if (isDark) Color.Black.copy(alpha = 0.55f) else Color(0x73B4B9C8),
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = vigRadius.coerceAtLeast(1f),
+                    )
                 )
             },
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            DawaAssetImage(
-                assetPath = "images/logo.webp",
-                contentDescription = "Dawa Lens",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(196.dp),
-            )
-            Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            // 220dp Central Orbital Hero Logo with soft elevation halo matching OrbitalCenter
+            Box(
+                modifier = Modifier
+                    .size(220.dp)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    if (isDark) Color.Black.copy(alpha = 0.48f) else Color(0x2E505A78),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(size.width * 0.5f, size.height * 0.54f),
+                                radius = size.minDimension * 0.48f,
+                            ),
+                            radius = size.minDimension * 0.48f,
+                            center = Offset(size.width * 0.5f, size.height * 0.54f),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                DawaAssetImage(
+                    assetPath = "images/logo.webp",
+                    contentDescription = "Dawa Lens",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(220.dp),
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Dawa",
                     style = typo.displayLarge.copy(
-                        fontSize = 36.sp,
+                        fontSize = 38.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
                         color = titleDawa,
                     ),
                 )
                 Text(
                     text = "Lens",
                     style = typo.displayLarge.copy(
-                        fontSize = 36.sp,
+                        fontSize = 38.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
                         color = titleLens,
                     ),
                 )
             }
-            Spacer(Modifier.height(6.dp))
+
+            Spacer(Modifier.height(8.dp))
+
             Text(
                 text = "Smart Medicine Reminder",
-                style = typo.body.copy(fontSize = 14.5.sp, color = taglineColor),
+                style = typo.body.copy(
+                    fontSize = 14.8.sp,
+                    letterSpacing = 0.15.sp,
+                    color = taglineColor,
+                ),
             )
-            Spacer(Modifier.height(48.dp))
+
+            Spacer(Modifier.height(56.dp))
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -394,6 +448,7 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
                     text = "Loading...",
                     style = typo.caption.copy(
                         fontSize = 11.5.sp,
+                        letterSpacing = 0.25.sp,
                         color = if (isDark) Color.White.copy(alpha = 0.55f) else Color(0x8C505064),
                     ),
                 )

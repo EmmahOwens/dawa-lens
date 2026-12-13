@@ -34,10 +34,10 @@ so Gradle picks them up automatically.
 ## Architecture
 
 ```
-JS / React (TypeScript)
+Jetpack Compose UI (Kotlin)
         │
-        ▼  Capacitor Bridge
-NativeSearchPlugin (Kotlin)
+        ▼
+NativeSearchEngine (Kotlin JNI)
         │
         ▼  JNI (Android)
 libdawa_search (Rust)

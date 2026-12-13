@@ -12,7 +12,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,8 +81,11 @@ import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.ui.components.BouncingPillsLoader
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
+import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialMetricItem
 import com.dawainnovation.lens.ui.components.EditorialMetricStrip
 import com.dawainnovation.lens.ui.components.EditorialPillButton
@@ -92,6 +96,7 @@ import com.dawainnovation.lens.ui.components.PillLoaderSize
 import com.dawainnovation.lens.ui.components.PremiumLoader
 import com.dawainnovation.lens.ui.components.ScreenHeroImage
 import com.dawainnovation.lens.ui.components.ScreenHeroMetric
+import com.dawainnovation.lens.ui.components.specularGlassSheen
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -1201,21 +1206,13 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
                 ScreenHeroMetric("Conflicts", "$activeConflictsCount"),
             ),
             actions = {
-                Surface(
-                    modifier = Modifier.clickable { shareSafetyReport() },
-                    shape = DawaShapes.pill,
-                    color = palette.card,
-                    border = BorderStroke(1.dp, palette.border),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        Icon(DawaIcons.Share2, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(14.dp))
-                        Text("Share Report", style = typo.labelMedium.copy(color = palette.foreground))
-                    }
-                }
+                EditorialIconActionButton(
+                    icon = DawaIcons.Share2,
+                    contentDescription = "Share Safety Report",
+                    onClick = { shareSafetyReport() },
+                    size = 38.dp,
+                    iconSize = 16.dp,
+                )
             },
         )
 
@@ -1732,18 +1729,28 @@ Please provide concise, patient-friendly guidance:
                         Text("Clear", style = typo.labelMedium)
                     }
                 }
+                val holisticInteraction = remember { MutableInteractionSource() }
+                val holisticPressed by holisticInteraction.collectIsPressedAsState()
+                val holisticEnabled = !holisticLoading && lifestyleFactors.isNotEmpty() && activeHolisticMeds.isNotEmpty()
                 Button(
                     onClick = { runHolisticAnalysis() },
-                    enabled = !holisticLoading && lifestyleFactors.isNotEmpty() && activeHolisticMeds.isNotEmpty(),
+                    enabled = holisticEnabled,
+                    interactionSource = holisticInteraction,
                     shape = DawaShapes.pill,
                     colors = ButtonDefaults.buttonColors(containerColor = palette.primary),
+                    modifier = Modifier.specularGlassSheen(
+                        pressed = holisticPressed,
+                        enabled = holisticEnabled,
+                        shape = DawaShapes.pill,
+                        triggerKey = lifestyleFactors.size,
+                    ),
                 ) {
                     Icon(DawaIcons.Sparkles, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (holisticLoading) "Analyzing..."
-                        else if (lifestyleFactors.isNotEmpty()) "Analyze (${lifestyleFactors.size})"
-                        else "Analyze",
+                        text = if (holisticLoading) "Checking Holistic Safety..."
+                        else if (lifestyleFactors.isNotEmpty()) "Check Holistic Safety (${lifestyleFactors.size})"
+                        else "Check Holistic Safety",
                         style = typo.labelMedium.copy(color = Color.White),
                     )
                 }
@@ -2716,14 +2723,46 @@ fun FamilyHubScreen(
             )
         }
 
-        // 02 / Circular Avatar Profile Switcher Strip
+        // 02 / Compact Profile Switcher Dropdown + Wrapped Avatar Grid (zero horizontal scroll!)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            EditorialEyebrow(index = "02", label = "Profile Switcher", dotColor = palette.primary)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                EditorialEyebrow(index = "02", label = "Profile Switcher", dotColor = palette.primary)
+                if (patients.isNotEmpty()) {
+                    val switcherOptions = remember(patients, userProfile?.name) {
+                        listOf(
+                            DropdownOption<String?>(
+                                value = null,
+                                label = userProfile?.name?.takeIf { it.isNotBlank() } ?: "You (Host)",
+                                dotColor = palette.primary,
+                            )
+                        ) + patients.map { p ->
+                            DropdownOption<String?>(
+                                value = p.id,
+                                label = p.name,
+                                dotColor = DawaJewelBrushes.accentForKey(p.color),
+                            )
+                        }
+                    }
+                    EditorialFilterDropdown(
+                        options = switcherOptions,
+                        selected = selectedPatient?.id,
+                        onSelect = { id ->
+                            haptics.selection(view)
+                            scope.launch { repository.setSelectedPatient(id) }
+                        },
+                        leadingIcon = DawaIcons.Users,
+                        modifier = Modifier.width(188.dp),
+                    )
+                }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Self Avatar
                 ProfileAvatarChip(

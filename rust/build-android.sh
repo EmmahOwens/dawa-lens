@@ -28,8 +28,8 @@ cargo ndk \
     -P 24 \
     -- build --release --features android
 
-# Copy .so files to the Android jniLibs directory
-ANDROID_JNILIBS="../android/app/src/main/jniLibs"
+# Copy .so files to the Native Kotlin Android jniLibs directory
+ANDROID_JNILIBS="../android-native/app/src/main/jniLibs"
 mkdir -p \
     "$ANDROID_JNILIBS/arm64-v8a" \
     "$ANDROID_JNILIBS/armeabi-v7a" \

@@ -3,7 +3,7 @@ name: Build & Release APK
 on:
   push:
     tags:
-      - 'v*' # Triggers on tags like v1.0.8
+      - 'v*' # Triggers on tags like v2.0.0
 
 jobs:
   build:
@@ -11,36 +11,34 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: '.nvmrc'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build Web App
-        run: npm run build
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
+          cache: 'gradle'
 
-      - name: Sync Capacitor
-        run: npx cap sync android
-
-      - name: Build Android APK
+      - name: Restore google-services.json
         run: |
-          cd android
+          if [ -n "${FIREBASE_GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android-native/app/google-services.json
+          elif [ -f google-services.json ]; then
+            cp google-services.json android-native/app/google-services.json
+          fi
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+
+      - name: Build Native Kotlin Release APKs & Checksums
+        run: |
+          cd android-native
           chmod +x gradlew
           ./gradlew assembleRelease
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: android/app/build/outputs/apk/release/dawa-lens-*.apk
+          files: |
+            android-native/app/build/outputs/apk/release/dawa-lens-*.apk
+            android-native/app/build/outputs/apk/release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -3,7 +3,12 @@ package com.dawainnovation.lens.feature.clinical
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
+import android.graphics.PointF
 import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -17,10 +22,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,9 +38,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,13 +74,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -112,9 +124,14 @@ import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeLocationManager
 import com.dawainnovation.lens.core.util.NativePdfReportGenerator
 import com.dawainnovation.lens.ui.components.BouncingPillsLoader
+import com.dawainnovation.lens.ui.components.ClinicalEcgPulseTrace
+import com.dawainnovation.lens.ui.components.ClinicalEcgTelemetryBadge
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
+import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
@@ -151,9 +168,12 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -161,6 +181,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -697,7 +718,18 @@ fun WellnessScreen(
         // AI Wellness Insight Card (`WellnessInsightCard.tsx` 1:1)
         if (insightLoading) {
             EditorialCard {
-                PageLoader(inline = true, label = "Synthesizing wellness intelligence...")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ClinicalEcgTelemetryBadge(
+                        label = "Streaming Vitality Telemetry",
+                        active = true,
+                        accentColor = palette.primary,
+                    )
+                    PageLoader(inline = true, label = "Synthesizing wellness intelligence...")
+                }
             }
         } else if (insight != null) {
             WellnessInsightComposableCard(
@@ -1929,94 +1961,598 @@ private fun WellnessReflectionFeedItem(
 
 // ─── 2. Vitality Trends 2D Interactive Chart (`VitalityTrends2D.tsx` 1:1) ─────
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VitalityTrendsCanvasCard(
     points: List<VitalityDataPoint>,
 ) {
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
-    var scrubbedIndex by remember(points) { mutableIntStateOf(points.lastIndex.coerceAtLeast(0)) }
-    val selectedPoint = points.getOrNull(scrubbedIndex)
+    val density = LocalDensity.current
 
-    EditorialCard {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var showAdherence by remember { mutableStateOf(true) }
+    var showEnergy by remember { mutableStateOf(true) }
+    var showMood by remember { mutableStateOf(true) }
+    var scrubbedIndex by remember(points) { mutableStateOf<Int?>(null) }
+
+    val blue = Color(0xFF3B82F6)
+    val emerald = Color(0xFF10B981)
+    val violet = Color(0xFFA855F7)
+
+    val isNoData = remember(points) {
+        points.isEmpty() || points.all { it.energy == null && it.mood == null && it.adherence == 100.0 }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "vitalityTodayPulse")
+    val pulseFrac by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "vitalityPulseFrac",
+    )
+
+    fun normalizeStarRating(raw: Int?): Int? {
+        if (raw == null) return null
+        val stars = if (raw > 5) (raw / 20.0).roundToInt() else raw
+        return stars.coerceIn(1, 5)
+    }
+
+    fun buildSmoothSpline(pts: List<Offset>): Path {
+        val p = Path()
+        if (pts.isEmpty()) return p
+        p.moveTo(pts.first().x, pts.first().y)
+        for (i in 0 until pts.size - 1) {
+            val curr = pts[i]
+            val next = pts[i + 1]
+            val dx = (next.x - curr.x) * 0.40f
+            p.cubicTo(curr.x + dx, curr.y, next.x - dx, next.y, next.x, next.y)
+        }
+        return p
+    }
+
+    fun buildSmoothArea(pts: List<Offset>, bottomY: Float): Path {
+        val p = buildSmoothSpline(pts)
+        if (pts.isEmpty()) return p
+        p.lineTo(pts.last().x, bottomY)
+        p.lineTo(pts.first().x, bottomY)
+        p.close()
+        return p
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border),
+        shadowElevation = if (palette.isDark) 0.dp else 1.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Header (`VitalityTrends2D.tsx` lines 144-151 1:1)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                EditorialEyebrow(label = "7-Day Vitality & Adherence", dotColor = palette.primary)
-                if (selectedPoint != null) {
-                    Text(
-                        text = "${selectedPoint.name}: ${selectedPoint.adherence.toInt()}% adh" +
-                            (selectedPoint.mood?.let { " · Mood ${it / 20}/5" } ?: ""),
-                        style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 9.5.sp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = DawaIcons.TrendingUp,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(16.dp),
                     )
-                }
-            }
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(145.dp)
-                    .pointerInput(points) {
-                        detectTapGestures { offset ->
-                            if (points.size > 1) {
-                                val step = size.width / (points.size - 1).toFloat()
-                                scrubbedIndex = ((offset.x / step).roundToInt()).coerceIn(0, points.lastIndex)
-                            }
-                        }
-                    },
-            ) {
-                if (points.size < 2) return@Canvas
-                val w = size.width
-                val h = size.height - 18.dp.toPx()
-                val stepX = w / (points.size - 1).toFloat()
-
-                listOf(0.25f, 0.5f, 0.75f).forEach { frac ->
-                    drawLine(
-                        color = palette.border,
-                        start = Offset(0f, h * frac),
-                        end = Offset(w, h * frac),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-
-                val adhPath = Path()
-                points.forEachIndexed { i, pt ->
-                    val x = i * stepX
-                    val y = h * (1f - (pt.adherence.toFloat() / 100f).coerceIn(0f, 1f))
-                    if (i == 0) adhPath.moveTo(x, y) else adhPath.lineTo(x, y)
-                }
-                drawPath(adhPath, color = palette.primary, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-
-                val moodPts = points.mapIndexedNotNull { i, pt -> pt.mood?.let { i to it } }
-                if (moodPts.size >= 2) {
-                    val mPath = Path()
-                    moodPts.forEachIndexed { idx, (slot, mVal) ->
-                        val x = slot * stepX
-                        val y = h * (1f - (mVal / 100f).coerceIn(0f, 1f))
-                        if (idx == 0) mPath.moveTo(x, y) else mPath.lineTo(x, y)
-                    }
-                    drawPath(mPath, color = Color(0xFF10B981), style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
-                }
-
-                val sx = scrubbedIndex * stepX
-                val sy = h * (1f - (points[scrubbedIndex].adherence.toFloat() / 100f).coerceIn(0f, 1f))
-                drawCircle(color = palette.primary, radius = 5.dp.toPx(), center = Offset(sx, sy))
-            }
-
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                points.forEachIndexed { idx, pt ->
                     Text(
-                        text = pt.name,
-                        style = typo.monoEyebrow.copy(
-                            fontSize = 9.sp,
-                            color = if (idx == scrubbedIndex) palette.primary else palette.mutedForeground,
+                        text = "Vitality Trends",
+                        style = typo.body.copy(
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.foreground,
                         ),
                     )
+                    ClinicalEcgPulseTrace(
+                        width = 36.dp,
+                        height = 13.dp,
+                        active = true,
+                        accentColor = palette.primary,
+                    )
+                }
+                Surface(
+                    shape = DawaShapes.pill,
+                    color = palette.muted.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, palette.border),
+                ) {
+                    Text(
+                        text = "7-DAY SNAPSHOT",
+                        style = typo.monoEyebrow.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.mutedForeground,
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                    )
                 }
             }
+
+            // Dual Y-Axis + Interactive Spline Area Canvas + Glass Tooltip
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(196.dp),
+            ) {
+                val leftAxisW = 34.dp
+                val rightAxisW = 28.dp
+                val chartTopPad = 12.dp
+                val chartBottomPad = 24.dp
+                val plotWidthDp = (maxWidth - leftAxisW - rightAxisW).coerceAtLeast(80.dp)
+                val plotHeightDp = (maxHeight - chartTopPad - chartBottomPad).coerceAtLeast(80.dp)
+
+                // Left Y-Axis (100% .. 0%)
+                Column(
+                    modifier = Modifier
+                        .width(leftAxisW)
+                        .fillMaxHeight()
+                        .padding(top = chartTopPad - 5.dp, bottom = chartBottomPad - 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End,
+                ) {
+                    listOf("100%", "75%", "50%", "25%", "0%").forEach { lbl ->
+                        Text(
+                            text = lbl,
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.mutedForeground.copy(alpha = 0.72f),
+                            ),
+                            modifier = Modifier.padding(end = 6.dp),
+                        )
+                    }
+                }
+
+                // Right Y-Axis (5★ .. 1★)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .width(rightAxisW)
+                        .fillMaxHeight()
+                        .padding(top = chartTopPad - 5.dp, bottom = chartBottomPad - 5.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.Start,
+                ) {
+                    listOf("5★", "4★", "3★", "2★", "1★").forEach { lbl ->
+                        Text(
+                            text = lbl,
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 8.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.mutedForeground.copy(alpha = 0.72f),
+                            ),
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
+
+                // Main Plot Canvas + X-Axis Labels
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = leftAxisW, end = rightAxisW),
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(chartTopPad + plotHeightDp)
+                            .pointerInput(points) {
+                                detectTapGestures(
+                                    onTap = { offset ->
+                                        if (points.size > 1) {
+                                            val step = size.width / (points.size - 1).toFloat()
+                                            val idx = ((offset.x / step).roundToInt()).coerceIn(0, points.lastIndex)
+                                            scrubbedIndex = if (scrubbedIndex == idx) null else idx
+                                        }
+                                    }
+                                )
+                            }
+                            .pointerInput(points) {
+                                detectHorizontalDragGestures(
+                                    onDragEnd = { },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        if (points.size > 1) {
+                                            val step = size.width / (points.size - 1).toFloat()
+                                            scrubbedIndex = ((change.position.x / step).roundToInt()).coerceIn(0, points.lastIndex)
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                        val topPx = chartTopPad.toPx()
+                        val plotH = (size.height - topPx).coerceAtLeast(1f)
+                        val bottomY = topPx + plotH
+                        val w = size.width
+                        val totalIntervals = (points.size - 1).coerceAtLeast(1)
+                        val stepX = w / totalIntervals.toFloat()
+
+                        fun adhY(valPct: Double): Float {
+                            val clamped = valPct.toFloat().coerceIn(0f, 100f)
+                            return bottomY - (clamped / 100f) * plotH
+                        }
+
+                        fun starY(stars: Int): Float {
+                            val clamped = stars.coerceIn(1, 5)
+                            return bottomY - ((clamped - 1) / 4f) * plotH
+                        }
+
+                        val dashGrid = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
+                        val gridColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else palette.border.copy(alpha = 0.55f)
+
+                        // Dashed Horizontal Grid Lines (0%, 25%, 50%, 75%, 100%)
+                        listOf(0.0, 25.0, 50.0, 75.0, 100.0).forEach { pct ->
+                            val gy = adhY(pct)
+                            drawLine(
+                                color = gridColor,
+                                start = Offset(0f, gy),
+                                end = Offset(w, gy),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = dashGrid,
+                            )
+                        }
+
+                        if (points.isEmpty()) return@Canvas
+
+                        val adhPts = points.mapIndexed { i, pt -> Offset(i * stepX, adhY(pt.adherence)) }
+                        val energyPts = points.mapIndexedNotNull { i, pt ->
+                            normalizeStarRating(pt.energy)?.let { st -> Offset(i * stepX, starY(st)) }
+                        }
+                        val moodPts = points.mapIndexedNotNull { i, pt ->
+                            normalizeStarRating(pt.mood)?.let { st -> Offset(i * stepX, starY(st)) }
+                        }
+
+                        // Gradient Area Fills
+                        if (showAdherence && adhPts.size >= 2) {
+                            drawPath(
+                                path = buildSmoothArea(adhPts, bottomY),
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to blue.copy(alpha = 0.34f),
+                                        0.62f to blue.copy(alpha = 0.08f),
+                                        1.0f to Color.Transparent,
+                                    ),
+                                    startY = topPx,
+                                    endY = bottomY,
+                                ),
+                            )
+                        }
+                        if (showEnergy && energyPts.size >= 2) {
+                            drawPath(
+                                path = buildSmoothArea(energyPts, bottomY),
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to emerald.copy(alpha = 0.28f),
+                                        0.62f to emerald.copy(alpha = 0.06f),
+                                        1.0f to Color.Transparent,
+                                    ),
+                                    startY = topPx,
+                                    endY = bottomY,
+                                ),
+                            )
+                        }
+                        if (showMood && moodPts.size >= 2) {
+                            drawPath(
+                                path = buildSmoothArea(moodPts, bottomY),
+                                brush = Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to violet.copy(alpha = 0.28f),
+                                        0.62f to violet.copy(alpha = 0.06f),
+                                        1.0f to Color.Transparent,
+                                    ),
+                                    startY = topPx,
+                                    endY = bottomY,
+                                ),
+                            )
+                        }
+
+                        // Active Scrub Snap Crosshair Line
+                        scrubbedIndex?.let { sIdx ->
+                            val sx = sIdx * stepX
+                            drawLine(
+                                color = if (palette.isDark) Color.White.copy(alpha = 0.32f) else palette.primary.copy(alpha = 0.50f),
+                                start = Offset(sx, topPx - 4.dp.toPx()),
+                                end = Offset(sx, bottomY + 4.dp.toPx()),
+                                strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx()), 0f),
+                            )
+                        }
+
+                        // Glowing Smooth Cubic Spline Curves
+                        if (showAdherence && adhPts.isNotEmpty()) {
+                            val sp = buildSmoothSpline(adhPts)
+                            drawPath(sp, color = blue.copy(alpha = 0.24f), style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(sp, color = blue, style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                        if (showEnergy && energyPts.isNotEmpty()) {
+                            val sp = buildSmoothSpline(energyPts)
+                            drawPath(sp, color = emerald.copy(alpha = 0.22f), style = Stroke(width = 5.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(sp, color = emerald, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+                        if (showMood && moodPts.isNotEmpty()) {
+                            val sp = buildSmoothSpline(moodPts)
+                            drawPath(sp, color = violet.copy(alpha = 0.22f), style = Stroke(width = 5.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                            drawPath(sp, color = violet, style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        }
+
+                        // Ringed Data Nodes + Today Pulsing Beacon
+                        points.forEachIndexed { idx, day ->
+                            val cx = idx * stepX
+                            val isScrubbed = scrubbedIndex == idx
+                            val isToday = idx == points.lastIndex
+                            val dotRadius = if (isScrubbed) 5.5.dp.toPx() else 3.4.dp.toPx()
+                            val dotStroke = if (isScrubbed) 2.4.dp.toPx() else 1.6.dp.toPx()
+                            val pulseR = (3.5.dp.toPx() + 6.5.dp.toPx() * pulseFrac)
+                            val pulseAlpha = (1f - pulseFrac) * 0.55f
+
+                            if (showAdherence) {
+                                val cy = adhY(day.adherence)
+                                if (isToday) {
+                                    drawCircle(blue.copy(alpha = pulseAlpha), radius = pulseR, center = Offset(cx, cy))
+                                }
+                                drawCircle(palette.card, radius = dotRadius, center = Offset(cx, cy))
+                                drawCircle(blue, radius = dotRadius, center = Offset(cx, cy), style = Stroke(width = dotStroke))
+                            }
+                            normalizeStarRating(day.energy)?.let { st ->
+                                if (showEnergy) {
+                                    val cy = starY(st)
+                                    if (isToday) {
+                                        drawCircle(emerald.copy(alpha = pulseAlpha), radius = pulseR, center = Offset(cx, cy))
+                                    }
+                                    drawCircle(palette.card, radius = dotRadius, center = Offset(cx, cy))
+                                    drawCircle(emerald, radius = dotRadius, center = Offset(cx, cy), style = Stroke(width = dotStroke))
+                                }
+                            }
+                            normalizeStarRating(day.mood)?.let { st ->
+                                if (showMood) {
+                                    val cy = starY(st)
+                                    if (isToday) {
+                                        drawCircle(violet.copy(alpha = pulseAlpha), radius = pulseR, center = Offset(cx, cy))
+                                    }
+                                    drawCircle(palette.card, radius = dotRadius, center = Offset(cx, cy))
+                                    drawCircle(violet, radius = dotRadius, center = Offset(cx, cy), style = Stroke(width = dotStroke))
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom X-Axis Day Labels
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        points.forEachIndexed { idx, pt ->
+                            val isToday = idx == points.lastIndex
+                            val isScrubbed = scrubbedIndex == idx
+                            val shortName = pt.name.split(" ").getOrNull(1) ?: pt.name
+                            Text(
+                                text = shortName,
+                                style = typo.monoEyebrow.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = when {
+                                        isToday -> FontWeight.Black
+                                        isScrubbed -> FontWeight.Bold
+                                        else -> FontWeight.SemiBold
+                                    },
+                                    color = when {
+                                        isToday -> palette.primary
+                                        isScrubbed -> palette.foreground
+                                        else -> palette.mutedForeground
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+
+                // No Activity Data Overlay (`VitalityTrends2D.tsx` lines 154-164 1:1)
+                if (isNoData) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.muted.copy(alpha = if (palette.isDark) 0.55f else 0.72f))
+                            .border(1.dp, palette.border, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                imageVector = DawaIcons.Activity,
+                                contentDescription = null,
+                                tint = palette.mutedForeground.copy(alpha = 0.55f),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = "NO ACTIVITY DATA YET",
+                                style = typo.monoEyebrow.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = palette.mutedForeground),
+                            )
+                            Text(
+                                text = "Log your wellness in the Wellness Hub",
+                                style = typo.caption.copy(fontSize = 10.5.sp, color = palette.mutedForeground.copy(alpha = 0.75f)),
+                            )
+                        }
+                    }
+                }
+
+                // Floating Frosted Glass Tooltip Card (`VitalityTrends2D.tsx` lines 505-561 1:1)
+                val activeDay = scrubbedIndex?.let { points.getOrNull(it) }
+                if (activeDay != null && scrubbedIndex != null && points.size > 1) {
+                    val sIdx = scrubbedIndex!!
+                    val frac = sIdx.toFloat() / (points.size - 1).toFloat()
+                    val cardWidth = 142.dp
+                    val rawOffsetDp = leftAxisW + (plotWidthDp * frac) - (cardWidth / 2)
+                    val clampedOffsetX = rawOffsetDp.coerceIn(4.dp, (maxWidth - cardWidth - 4.dp).coerceAtLeast(4.dp))
+
+                    Surface(
+                        modifier = Modifier
+                            .width(cardWidth)
+                            .offset(x = clampedOffsetX, y = 4.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (palette.isDark) Color(0xF20F1629) else palette.card.copy(alpha = 0.96f),
+                        border = BorderStroke(
+                            1.dp,
+                            if (palette.isDark) Color.White.copy(alpha = 0.16f) else palette.border,
+                        ),
+                        shadowElevation = 8.dp,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = activeDay.name.uppercase(),
+                                style = typo.monoEyebrow.copy(
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = palette.mutedForeground,
+                                ),
+                            )
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+                            if (showAdherence) {
+                                VitalityTooltipMetricRow("Adherence", "${activeDay.adherence.roundToInt()}%", blue)
+                            }
+                            normalizeStarRating(activeDay.energy)?.let { st ->
+                                if (showEnergy) {
+                                    VitalityTooltipMetricRow("Energy", "$st/5", emerald)
+                                }
+                            }
+                            normalizeStarRating(activeDay.mood)?.let { st ->
+                                if (showMood) {
+                                    VitalityTooltipMetricRow("Mood", "$st/5", violet)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Interactive Toggleable Legend Pills (`VitalityTrends2D.tsx` lines 565-601 1:1)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VitalityLegendTogglePill(
+                    label = "Adherence",
+                    color = blue,
+                    active = showAdherence,
+                    onClick = { showAdherence = !showAdherence },
+                )
+                VitalityLegendTogglePill(
+                    label = "Energy",
+                    color = emerald,
+                    active = showEnergy,
+                    onClick = { showEnergy = !showEnergy },
+                )
+                VitalityLegendTogglePill(
+                    label = "Mood",
+                    color = violet,
+                    active = showMood,
+                    onClick = { showMood = !showMood },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VitalityTooltipMetricRow(
+    label: String,
+    value: String,
+    dotColor: Color,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Text(
+                text = label,
+                style = typo.caption.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = palette.mutedForeground,
+                ),
+            )
+        }
+        Text(
+            text = value,
+            style = typo.metricNumeral.copy(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = palette.foreground,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun VitalityLegendTogglePill(
+    label: String,
+    color: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    Surface(
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = if (active) color.copy(alpha = 0.11f) else palette.muted.copy(alpha = 0.40f),
+        border = BorderStroke(1.dp, if (active) color.copy(alpha = 0.32f) else Color.Transparent),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (active) color else palette.mutedForeground.copy(alpha = 0.45f)),
+            )
+            Text(
+                text = label.uppercase(),
+                style = typo.monoEyebrow.copy(
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (active) color else palette.mutedForeground.copy(alpha = 0.55f),
+                ),
+            )
         }
     }
 }
@@ -2500,11 +3036,13 @@ fun TravelCompanionScreen(
             ),
         )
 
-        // Interactive World Flight Corridor Map (`TravelMap.tsx` 1:1 with bundled `maps/worldLand.json`)
+        // Interactive World Flight Corridor Map (`TravelMap.tsx` 1:1: Online OpenFreeMap + Plane on Arc + Offline Low-Detail Reserve)
         TravelWorldMapView(
             originLng = originLng,
             originLat = originLat,
             destLngLat = destCoords,
+            destinationLabel = resolvedSpec?.displayName ?: destination.trim(),
+            isOnline = isOnline,
             isAnimating = isFlightAnimating,
         )
 
@@ -2538,60 +3076,46 @@ fun TravelCompanionScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // East Africa Corridor Presets
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("EAST AFRICA CORRIDOR", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.primary))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        eastAfricaCorridor.forEach { country ->
-                            val active = destination.equals(country, ignoreCase = true)
-                            Surface(
-                                modifier = Modifier.clickable { analyzeDestination(country) },
-                                shape = DawaShapes.pill,
-                                color = if (active) palette.primary else palette.secondary.copy(alpha = 0.7f),
-                                border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
-                            ) {
-                                Text(
-                                    text = country,
-                                    style = typo.caption.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (active) Color.White else palette.foreground,
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                                )
-                            }
-                        }
+                // Compact Corridor Dropdown + Wrapped Top Neighbors (eliminates horizontal scrollbars!)
+                val corridorDropdownOptions = remember(eastAfricaCorridor, globalCorridors) {
+                    eastAfricaCorridor.map { c ->
+                        DropdownOption(value = c, label = c, groupHeader = "East Africa Corridor")
+                    } + globalCorridors.map { c ->
+                        DropdownOption(value = c, label = c, groupHeader = "Popular Global Corridors")
                     }
                 }
 
-                // Popular Global Destinations
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("POPULAR GLOBAL DESTINATIONS", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        globalCorridors.forEach { country ->
-                            val active = destination.equals(country, ignoreCase = true)
-                            Surface(
-                                modifier = Modifier.clickable { analyzeDestination(country) },
-                                shape = DawaShapes.pill,
-                                color = if (active) palette.primary else palette.secondary.copy(alpha = 0.55f),
-                                border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
-                            ) {
-                                Text(
-                                    text = country,
-                                    style = typo.caption.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = if (active) Color.White else palette.mutedForeground,
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                                )
-                            }
+                EditorialFilterDropdown(
+                    options = corridorDropdownOptions,
+                    selected = corridorDropdownOptions.firstOrNull { it.value.equals(destination, ignoreCase = true) }?.value
+                        ?: eastAfricaCorridor.first(),
+                    onSelect = { country -> analyzeDestination(country) },
+                    prefixLabel = "Quick Corridor",
+                    leadingIcon = DawaIcons.Plane,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    listOf("Kenya", "Rwanda", "Tanzania", "United Kingdom", "United Arab Emirates").forEach { country ->
+                        val active = destination.equals(country, ignoreCase = true)
+                        Surface(
+                            modifier = Modifier.clickable { analyzeDestination(country) },
+                            shape = DawaShapes.pill,
+                            color = if (active) palette.primary else palette.secondary.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
+                        ) {
+                            Text(
+                                text = if (country == "United Arab Emirates") "UAE" else if (country == "United Kingdom") "UK" else country,
+                                style = typo.caption.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (active) Color.White else palette.foreground,
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
                         }
                     }
                 }
@@ -3025,30 +3549,40 @@ fun TravelCompanionScreen(
 
 /**
  * MapLibre GL World Flight Corridor Map (`src/components/travel/TravelMap.tsx` 1:1):
- * Uses bundled `assets/maps/worldLand.json` 177-country GeoJSON polygons on deep navy `#0D1527`
- * with `#1E293B` continents and `#3B82F6` borders, curved great-circle `#007AFF` flight arc,
- * glowing origin/destination pins, and an animated aircraft beacon gliding along the arc.
+ * - Online: Uses `https://tiles.openfreemap.org/styles/positron` (with OpenStreetMap raster backup)
+ *   exactly matching `TravelMap.tsx` line 153 (`PRIMARY_STYLE`).
+ * - Offline ONLY: Reserves bundled `assets/maps/worldLand.json` low-detail 177-country polygons
+ *   for offline use and displays the amber `Offline Map` pill.
+ * - Renders the curved great-circle `#007AFF` solid + dashed flight arc, `#007AFF` origin pin,
+ *   `#FF3B30` destination pin, and a tangent-rotated aircraft jet sprite with contrail gliding
+ *   along the arc.
  */
 @Composable
 private fun TravelWorldMapView(
     originLng: Double,
     originLat: Double,
     destLngLat: Pair<Double, Double>?,
+    destinationLabel: String,
+    isOnline: Boolean,
     isAnimating: Boolean,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val density = LocalDensity.current
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
 
     remember { MapLibre.getInstance(context) }
 
-    var worldStyleJson by remember { mutableStateOf<String?>(null) }
+    val planeBitmap = remember(density) { buildTravelJetBitmap(with(density) { 34.dp.toPx() }.roundToInt().coerceAtLeast(48)) }
+    var offlineWorldStyleJson by remember { mutableStateOf<String?>(null) }
     var mapInstance by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
+    // 0 = Online OpenFreeMap Positron (`PRIMARY_STYLE`), 1 = Online OSM Raster Backup, 2 = Offline `worldLand.json`
+    var activeStyleTier by remember(isOnline) { mutableIntStateOf(if (isOnline) 0 else 2) }
 
     LaunchedEffect(Unit) {
-        worldStyleJson = withContext(Dispatchers.IO) {
+        offlineWorldStyleJson = withContext(Dispatchers.IO) {
             runCatching {
                 val landRaw = context.assets.open("maps/worldLand.json").bufferedReader().use { it.readText() }
                 """
@@ -3085,17 +3619,43 @@ private fun TravelWorldMapView(
         }
     }
 
+    val osmBackupStyleJson = remember {
+        """
+        {
+          "version": 8,
+          "sources": {
+            "osm-tiles": {
+              "type": "raster",
+              "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+              "tileSize": 256,
+              "attribution": "© OpenStreetMap contributors",
+              "maxzoom": 19
+            }
+          },
+          "layers": [
+            {
+              "id": "osm-backup-layer",
+              "type": "raster",
+              "source": "osm-tiles",
+              "minzoom": 0,
+              "maxzoom": 22
+            }
+          ]
+        }
+        """.trimIndent()
+    }
+
     val arcCoords = remember(originLng, originLat, destLngLat) {
         if (destLngLat == null) emptyList()
-        else buildFlightArcCoords(originLng, originLat, destLngLat.first, destLngLat.second, steps = 80)
+        else buildFlightArcCoords(originLng, originLat, destLngLat.first, destLngLat.second, steps = 100)
     }
 
     val infinite = rememberInfiniteTransition(label = "planeFlight")
-    val flightProgress by infinite.animateFloat(
+    val flightCycle by infinite.animateFloat(
         initialValue = 0f,
-        targetValue = 1f,
+        targetValue = 1.12f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isAnimating) 2600 else 5200, easing = LinearEasing),
+            animation = tween(durationMillis = if (isAnimating) 1600 else 2600, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "flightProgress",
@@ -3106,6 +3666,16 @@ private fun TravelWorldMapView(
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        val failListener = MapView.OnDidFailLoadingMapListener {
+            // Automatic fallback cascade: OpenFreeMap Vector -> OSM Raster -> Offline worldLand.json
+            if (activeStyleTier == 0) {
+                activeStyleTier = 1
+            } else if (activeStyleTier == 1) {
+                activeStyleTier = 2
+            }
+        }
+        mapView.addOnDidFailLoadingMapListener(failListener)
+
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
@@ -3118,101 +3688,137 @@ private fun TravelWorldMapView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            mapView.removeOnDidFailLoadingMapListener(failListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             mapView.onDestroy()
         }
     }
 
-    // Apply offline-first world style once
-    LaunchedEffect(mapInstance, worldStyleJson) {
+    // Apply Online OpenFreeMap Positron (or OSM backup / Offline worldLand.json when offline)
+    LaunchedEffect(mapInstance, activeStyleTier, offlineWorldStyleJson) {
         val map = mapInstance ?: return@LaunchedEffect
-        val json = worldStyleJson ?: return@LaunchedEffect
-        if (styleReady) return@LaunchedEffect
+        val styleBuilder = when (activeStyleTier) {
+            0 -> Style.Builder().fromUri("https://tiles.openfreemap.org/styles/positron")
+            1 -> Style.Builder().fromJson(osmBackupStyleJson)
+            else -> {
+                val json = offlineWorldStyleJson ?: return@LaunchedEffect
+                Style.Builder().fromJson(json)
+            }
+        }
 
+        styleReady = false
         map.uiSettings.isAttributionEnabled = false
         map.uiSettings.isLogoEnabled = false
         map.uiSettings.isRotateGesturesEnabled = false
         map.uiSettings.isTiltGesturesEnabled = false
 
-        map.setStyle(Style.Builder().fromJson(json)) { style ->
+        map.setStyle(styleBuilder) { style ->
+            runCatching { style.addImage("dawa-plane-jet", planeBitmap) }
+
             style.addSource(GeoJsonSource("flight-arc-src", """{"type":"FeatureCollection","features":[]}"""))
-            style.addSource(GeoJsonSource("flight-pins-src", """{"type":"FeatureCollection","features":[]}"""))
+            style.addSource(GeoJsonSource("flight-origin-src", """{"type":"FeatureCollection","features":[]}"""))
+            style.addSource(GeoJsonSource("flight-dest-src", """{"type":"FeatureCollection","features":[]}"""))
             style.addSource(GeoJsonSource("flight-plane-src", """{"type":"FeatureCollection","features":[]}"""))
 
+            // Soft outer glow + dashed under-arc + solid core arc (`TravelMap.tsx` lines 230-256)
             style.addLayer(
                 LineLayer("flight-arc-glow", "flight-arc-src").withProperties(
                     PropertyFactory.lineColor(AndroidColor.parseColor("#38BDF8")),
                     PropertyFactory.lineWidth(6f),
-                    PropertyFactory.lineOpacity(0.24f),
+                    PropertyFactory.lineOpacity(0.20f),
                 )
             )
             style.addLayer(
-                LineLayer("flight-arc-line", "flight-arc-src").withProperties(
+                LineLayer("flight-arc-dashes", "flight-arc-src").withProperties(
+                    PropertyFactory.lineColor(AndroidColor.parseColor("#007AFF")),
+                    PropertyFactory.lineWidth(2f),
+                    PropertyFactory.lineDasharray(arrayOf(4f, 4f)),
+                    PropertyFactory.lineOpacity(0.50f),
+                )
+            )
+            style.addLayer(
+                LineLayer("flight-arc-solid", "flight-arc-src").withProperties(
                     PropertyFactory.lineColor(AndroidColor.parseColor("#007AFF")),
                     PropertyFactory.lineWidth(2.6f),
-                    PropertyFactory.lineOpacity(0.95f),
+                    PropertyFactory.lineOpacity(0.92f),
                 )
             )
+
+            // Blue Origin Pin (`#007AFF`)
             style.addLayer(
-                CircleLayer("flight-pins-halo", "flight-pins-src").withProperties(
+                CircleLayer("flight-origin-halo", "flight-origin-src").withProperties(
                     PropertyFactory.circleRadius(10f),
                     PropertyFactory.circleColor(AndroidColor.parseColor("#007AFF")),
-                    PropertyFactory.circleOpacity(0.26f),
+                    PropertyFactory.circleOpacity(0.28f),
                 )
             )
             style.addLayer(
-                CircleLayer("flight-pins-core", "flight-pins-src").withProperties(
-                    PropertyFactory.circleRadius(5.5f),
+                CircleLayer("flight-origin-core", "flight-origin-src").withProperties(
+                    PropertyFactory.circleRadius(5.8f),
                     PropertyFactory.circleColor(AndroidColor.parseColor("#007AFF")),
-                    PropertyFactory.circleStrokeWidth(2.2f),
+                    PropertyFactory.circleStrokeWidth(2.6f),
                     PropertyFactory.circleStrokeColor(AndroidColor.WHITE),
                 )
             )
+
+            // Red Destination Pin (`#FF3B30` matching `TravelMap.tsx` line 844)
             style.addLayer(
-                CircleLayer("flight-plane-glow", "flight-plane-src").withProperties(
-                    PropertyFactory.circleRadius(9f),
-                    PropertyFactory.circleColor(AndroidColor.parseColor("#38BDF8")),
-                    PropertyFactory.circleOpacity(0.40f),
+                CircleLayer("flight-dest-halo", "flight-dest-src").withProperties(
+                    PropertyFactory.circleRadius(12f),
+                    PropertyFactory.circleColor(AndroidColor.parseColor("#FF3B30")),
+                    PropertyFactory.circleOpacity(0.25f),
                 )
             )
             style.addLayer(
-                CircleLayer("flight-plane-dot", "flight-plane-src").withProperties(
-                    PropertyFactory.circleRadius(4.2f),
-                    PropertyFactory.circleColor(AndroidColor.WHITE),
-                    PropertyFactory.circleStrokeWidth(2f),
-                    PropertyFactory.circleStrokeColor(AndroidColor.parseColor("#007AFF")),
+                CircleLayer("flight-dest-core", "flight-dest-src").withProperties(
+                    PropertyFactory.circleRadius(6.8f),
+                    PropertyFactory.circleColor(AndroidColor.parseColor("#FF3B30")),
+                    PropertyFactory.circleStrokeWidth(2.8f),
+                    PropertyFactory.circleStrokeColor(AndroidColor.WHITE),
                 )
             )
-            map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(originLat, originLng), 2.1))
+
+            // Rotated Airplane Jet Icon on the Flight Arc (`TravelMap.tsx` lines 337-422 & 862-915)
+            style.addLayer(
+                SymbolLayer("flight-plane-symbol", "flight-plane-src").withProperties(
+                    PropertyFactory.iconImage("dawa-plane-jet"),
+                    PropertyFactory.iconSize(1.0f),
+                    PropertyFactory.iconRotate(Expression.get("bearing")),
+                    PropertyFactory.iconOpacity(Expression.get("opacity")),
+                    PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                )
+            )
+
+            if (destLngLat == null) {
+                map.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(originLat, originLng), 2.3))
+            }
             styleReady = true
         }
     }
 
-    // Update flight arc & pins + camera bounds when destination changes
+    // Update flight arc, origin/destination pins, and camera fitBounds when destination changes
     LaunchedEffect(styleReady, originLng, originLat, destLngLat, arcCoords) {
         if (!styleReady) return@LaunchedEffect
-        val style = mapInstance?.style ?: return@LaunchedEffect
+        val map = mapInstance ?: return@LaunchedEffect
+        val style = map.style ?: return@LaunchedEffect
 
-        val pinsFeatures = JSONArray().apply {
-            put(
-                JSONObject()
-                    .put("type", "Feature")
-                    .put("properties", JSONObject().put("role", "origin"))
-                    .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(originLng).put(originLat)))
-            )
-            if (destLngLat != null) {
-                put(
-                    JSONObject()
-                        .put("type", "Feature")
-                        .put("properties", JSONObject().put("role", "dest"))
-                        .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(destLngLat.first).put(destLngLat.second)))
-                )
-            }
-        }
-        style.getSourceAs<GeoJsonSource>("flight-pins-src")
-            ?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", pinsFeatures).toString())
+        val originFeature = JSONObject()
+            .put("type", "Feature")
+            .put("properties", JSONObject())
+            .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(originLng).put(originLat)))
+        style.getSourceAs<GeoJsonSource>("flight-origin-src")
+            ?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(originFeature)).toString())
 
         if (arcCoords.isNotEmpty() && destLngLat != null) {
+            val destFeature = JSONObject()
+                .put("type", "Feature")
+                .put("properties", JSONObject())
+                .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(destLngLat.first).put(destLngLat.second)))
+            style.getSourceAs<GeoJsonSource>("flight-dest-src")
+                ?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(destFeature)).toString())
+
             val lineCoords = JSONArray()
             arcCoords.forEach { (lng, lat) ->
                 lineCoords.put(JSONArray().put(lng).put(lat))
@@ -3225,48 +3831,89 @@ private fun TravelWorldMapView(
                 ?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(arcFeature)).toString())
 
             runCatching {
-                val minLat = min(originLat, destLngLat.second) - 6.0
-                val maxLat = max(originLat, destLngLat.second) + 14.0
-                val minLng = min(originLng, destLngLat.first) - 8.0
-                val maxLng = max(originLng, destLngLat.first) + 8.0
-                val bounds = LatLngBounds.from(
-                    maxLat.coerceIn(-84.0, 84.0),
-                    maxLng.coerceIn(-179.0, 179.0),
-                    minLat.coerceIn(-84.0, 84.0),
-                    minLng.coerceIn(-179.0, 179.0),
-                )
-                mapInstance?.easeCamera(CameraUpdateFactory.newLatLngBounds(bounds, 72), 1100)
+                val boundsBuilder = LatLngBounds.Builder()
+                    .include(LatLng(originLat, originLng))
+                    .include(LatLng(destLngLat.second, destLngLat.first))
+                arcCoords.forEach { (lng, lat) ->
+                    boundsBuilder.include(LatLng(lat.coerceIn(-82.0, 82.0), lng.coerceIn(-179.0, 179.0)))
+                }
+                map.easeCamera(CameraUpdateFactory.newLatLngBounds(boundsBuilder.build(), 64), 1300)
             }
         } else {
+            style.getSourceAs<GeoJsonSource>("flight-dest-src")
+                ?.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
             style.getSourceAs<GeoJsonSource>("flight-arc-src")
                 ?.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
             style.getSourceAs<GeoJsonSource>("flight-plane-src")
                 ?.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
-            mapInstance?.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(originLat, originLng), 2.2), 900)
+            map.easeCamera(CameraUpdateFactory.newLatLngZoom(LatLng(originLat, originLng), 2.3), 1000)
         }
     }
 
-    // Update animated plane beacon position along flight arc
-    LaunchedEffect(styleReady, arcCoords, flightProgress) {
-        if (!styleReady || arcCoords.isEmpty()) return@LaunchedEffect
-        val style = mapInstance?.style ?: return@LaunchedEffect
-        val idx = (flightProgress * (arcCoords.size - 1)).roundToInt().coerceIn(0, arcCoords.lastIndex)
-        val (pLng, pLat) = arcCoords[idx]
+    // Update animated airplane position + instantaneous tangent bearing along the flight arc
+    LaunchedEffect(styleReady, arcCoords, flightCycle) {
+        if (!styleReady || arcCoords.size < 2) return@LaunchedEffect
+        val map = mapInstance ?: return@LaunchedEffect
+        val style = map.style ?: return@LaunchedEffect
+
+        if (flightCycle > 1.0f) {
+            // Brief touchdown pause before next takeoff (`TravelMap.tsx` lines 905-910)
+            style.getSourceAs<GeoJsonSource>("flight-plane-src")
+                ?.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
+            return@LaunchedEffect
+        }
+
+        val t = flightCycle.coerceIn(0f, 1f)
+        val total = arcCoords.size - 1
+        val rawIdx = t * total
+        val idx = rawIdx.toInt().coerceIn(0, total - 1)
+        val subT = (rawIdx - idx).coerceIn(0f, 1f)
+        val p1 = arcCoords[idx]
+        val p2 = arcCoords[idx + 1]
+        val pLng = p1.first + (p2.first - p1.first) * subT
+        val pLat = p1.second + (p2.second - p1.second) * subT
+
+        // Central-difference screen-space tangent bearing (`TravelMap.tsx` lines 314-329)
+        val s1Idx = (idx - 1).coerceAtLeast(0)
+        val s2Idx = (idx + 2).coerceAtMost(total)
+        val bearingDeg = runCatching {
+            val pt1: PointF = map.projection.toScreenLocation(LatLng(arcCoords[s1Idx].second, arcCoords[s1Idx].first))
+            val pt2: PointF = map.projection.toScreenLocation(LatLng(arcCoords[s2Idx].second, arcCoords[s2Idx].first))
+            val dx = pt2.x - pt1.x
+            val dy = pt2.y - pt1.y
+            if (kotlin.math.abs(dx) > 0.01f || kotlin.math.abs(dy) > 0.01f) {
+                (atan2(dy.toDouble(), dx.toDouble()) * 180.0 / PI).toFloat()
+            } else 0f
+        }.getOrDefault(0f)
+
+        val opacity = when {
+            t < 0.08f -> (t / 0.08f).coerceIn(0.15f, 1f)
+            t > 0.92f -> ((1f - t) / 0.08f).coerceIn(0.15f, 1f)
+            else -> 1f
+        }
+
         val planeFeat = JSONObject()
             .put("type", "Feature")
-            .put("properties", JSONObject())
+            .put(
+                "properties",
+                JSONObject()
+                    .put("bearing", bearingDeg)
+                    .put("opacity", opacity),
+            )
             .put("geometry", JSONObject().put("type", "Point").put("coordinates", JSONArray().put(pLng).put(pLat)))
         style.getSourceAs<GeoJsonSource>("flight-plane-src")
             ?.setGeoJson(JSONObject().put("type", "FeatureCollection").put("features", JSONArray().put(planeFeat)).toString())
     }
 
+    val usingOfflineMap = activeStyleTier == 2
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(236.dp)
+            .height(272.dp)
             .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xFF0D1527))
-            .border(1.dp, palette.border, RoundedCornerShape(24.dp)),
+            .background(if (usingOfflineMap) Color(0xFF0D1527) else palette.muted)
+            .border(1.dp, palette.primary.copy(alpha = 0.18f), RoundedCornerShape(24.dp)),
     ) {
         AndroidView(
             factory = {
@@ -3278,28 +3925,221 @@ private fun TravelWorldMapView(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Floating HUD Telemetry Pill
+        if (!styleReady) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.background.copy(alpha = 0.35f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = DawaShapes.pill,
+                    color = palette.card.copy(alpha = 0.92f),
+                    border = BorderStroke(1.dp, palette.border),
+                    shadowElevation = 4.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(DawaIcons.Globe, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "Loading global map...",
+                            style = typo.caption.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Top-left Origin Label (`TravelMap.tsx` lines 973-977)
         Surface(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp),
             shape = DawaShapes.pill,
-            color = Color(0xCC0D1527),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+            color = palette.card.copy(alpha = 0.86f),
+            border = BorderStroke(1.dp, palette.border),
+            shadowElevation = 2.dp,
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(DawaIcons.Plane, contentDescription = null, tint = Color(0xFF38BDF8), modifier = Modifier.size(12.dp))
+                RiveMoji(emoji = "📍", size = 12.dp)
                 Text(
-                    text = if (destLngLat != null) "LIVE FLIGHT CORRIDOR" else "GLOBAL CORRIDOR READY",
-                    style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White),
+                    text = "Current Location",
+                    style = typo.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.mutedForeground),
                 )
             }
         }
+
+        // Top-right Offline Map Badge OR En Route Badge (`TravelMap.tsx` lines 980-985 & 1005-1019)
+        if (usingOfflineMap) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                shape = DawaShapes.pill,
+                color = palette.card.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(DawaIcons.Globe, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(11.dp))
+                    Text(
+                        text = "OFFLINE MAP",
+                        style = typo.monoEyebrow.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFF59E0B)),
+                    )
+                }
+            }
+        } else if (isAnimating || destLngLat != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                shape = DawaShapes.pill,
+                color = palette.card.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.25f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(DawaIcons.Plane, contentDescription = null, tint = palette.primary, modifier = Modifier.size(11.5.dp))
+                    Text(
+                        text = "EN ROUTE",
+                        style = typo.monoEyebrow.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = palette.primary),
+                    )
+                }
+            }
+        }
+
+        // Bottom-right Destination Pill (`TravelMap.tsx` lines 989-1002)
+        if (destinationLabel.isNotBlank() && destLngLat != null) {
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp),
+                shape = DawaShapes.pill,
+                color = palette.primary,
+                shadowElevation = 4.dp,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    RiveMoji(emoji = "✈️", size = 14.dp)
+                    Text(
+                        text = destinationLabel,
+                        style = typo.caption.copy(
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.primaryForeground,
+                        ),
+                    )
+                }
+            }
+        }
     }
+}
+
+/**
+ * Renders the exact `TravelMap.tsx` jet aircraft silhouette (`#007AFF` fill, `#FFFFFF` outline)
+ * + glowing cyan jet contrail onto a high-DPI `Bitmap` pointing East (`+X`, `0°` screen bearing).
+ */
+private fun buildTravelJetBitmap(sizePx: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bmp)
+    val scale = sizePx / 32f
+
+    // 1. Glowing cyan jet contrail behind tail (`x: 1..11, y: 16`)
+    val contrailPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            1f * scale,
+            16f * scale,
+            12f * scale,
+            16f * scale,
+            intArrayOf(
+                AndroidColor.TRANSPARENT,
+                AndroidColor.argb(190, 0, 198, 255),
+                AndroidColor.argb(245, 255, 255, 255),
+            ),
+            floatArrayOf(0f, 0.58f, 1f),
+            android.graphics.Shader.TileMode.CLAMP,
+        )
+        style = AndroidPaint.Style.FILL
+    }
+    canvas.drawRoundRect(
+        1f * scale,
+        14.1f * scale,
+        12.5f * scale,
+        17.9f * scale,
+        3f * scale,
+        3f * scale,
+        contrailPaint,
+    )
+
+    // 2. Jet silhouette shifted by (+6, +4) inside 32x32 frame so contrail + fuselage fit cleanly
+    fun sx(x: Float) = (x + 6f) * scale
+    fun sy(y: Float) = (y + 4f) * scale
+
+    val jetPath = AndroidPath().apply {
+        moveTo(sx(22f), sy(12f))
+        cubicTo(sx(22f), sy(12f), sx(18.5f), sy(10.2f), sx(14f), sy(10.5f))
+        lineTo(sx(9.5f), sy(3.5f))
+        lineTo(sx(7.3f), sy(5.6f))
+        lineTo(sx(10.8f), sy(11.2f))
+        lineTo(sx(4.5f), sy(10.8f))
+        lineTo(sx(3.0f), sy(8.4f))
+        lineTo(sx(1.4f), sy(9.2f))
+        lineTo(sx(2.4f), sy(12f))
+        lineTo(sx(1.4f), sy(14.8f))
+        lineTo(sx(3.0f), sy(15.6f))
+        lineTo(sx(4.5f), sy(13.2f))
+        lineTo(sx(10.8f), sy(12.8f))
+        lineTo(sx(7.3f), sy(18.4f))
+        lineTo(sx(9.5f), sy(20.5f))
+        lineTo(sx(14f), sy(13.5f))
+        cubicTo(sx(18.5f), sy(13.8f), sx(22f), sy(12f), sx(22f), sy(12f))
+        close()
+    }
+
+    // Drop-shadow halo
+    val haloPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.argb(95, 0, 122, 255)
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = 3.2f * scale
+        strokeJoin = AndroidPaint.Join.ROUND
+        strokeCap = AndroidPaint.Cap.ROUND
+    }
+    canvas.drawPath(jetPath, haloPaint)
+
+    // Primary `#007AFF` aircraft fill
+    val fillPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.parseColor("#007AFF")
+        style = AndroidPaint.Style.FILL
+    }
+    canvas.drawPath(jetPath, fillPaint)
+
+    // Crisp `#FFFFFF` fuselage & wing stroke
+    val strokePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = 1.15f * scale
+        strokeJoin = AndroidPaint.Join.ROUND
+        strokeCap = AndroidPaint.Cap.ROUND
+    }
+    canvas.drawPath(jetPath, strokePaint)
+
+    return bmp
 }
 
 private fun buildFlightArcCoords(
@@ -3604,9 +4444,9 @@ fun ReportScreen(
             accentWord = "Report",
             subtitle = "Shareable 7-day adherence, active regimen, and wellness summary for $patientName.",
             actions = {
-                FlowRow(
+                Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Surface(
                         modifier = Modifier.clickable(enabled = !exportingPdf) { exportAndSharePdf() },
@@ -3614,44 +4454,33 @@ fun ReportScreen(
                         color = palette.primary,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(DawaIcons.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                             Text(
-                                text = if (exportingPdf) "Generating…" else "Download PDF",
+                                text = if (exportingPdf) "PDF…" else "PDF",
                                 style = typo.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                             )
                         }
                     }
 
-                    Surface(
-                        modifier = Modifier.clickable { showPreviewDialog = true },
-                        shape = DawaShapes.pill,
-                        color = palette.card,
-                        border = BorderStroke(1.dp, palette.border),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(DawaIcons.Eye, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(14.dp))
-                            Text("Preview", style = typo.labelMedium.copy(color = palette.foreground))
-                        }
-                    }
+                    EditorialIconActionButton(
+                        icon = DawaIcons.Eye,
+                        contentDescription = "Preview Report",
+                        onClick = { showPreviewDialog = true },
+                        size = 36.dp,
+                        iconSize = 15.dp,
+                    )
 
-                    Surface(
-                        modifier = Modifier.clickable { shareTextSummary() },
-                        shape = CircleShape,
-                        color = palette.card,
-                        border = BorderStroke(1.dp, palette.border),
-                    ) {
-                        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                            Icon(DawaIcons.Share2, contentDescription = "Share Summary", tint = palette.foreground, modifier = Modifier.size(15.dp))
-                        }
-                    }
+                    EditorialIconActionButton(
+                        icon = DawaIcons.Share2,
+                        contentDescription = "Share Summary",
+                        onClick = { shareTextSummary() },
+                        size = 36.dp,
+                        iconSize = 15.dp,
+                    )
                 }
             },
         )

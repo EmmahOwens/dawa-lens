@@ -61,7 +61,10 @@ import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.feature.clinical.FoodDrugCsvEngine
+import com.dawainnovation.lens.ui.components.ClinicalEcgPulseTrace
+import com.dawainnovation.lens.ui.components.ClinicalEcgTelemetryBadge
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
+import com.dawainnovation.lens.ui.components.EditorialSegmentRail
 import com.dawainnovation.lens.ui.components.HairlineFigureKind
 import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
 import com.dawainnovation.lens.ui.components.PageLoader
@@ -376,12 +379,23 @@ fun MedicineInfoScreen(
             }
         }
 
-        // Bouncing Pills PageLoader while querying (user requirement: page loader animation!)
+        // Bouncing Pills PageLoader + Clinical ECG Pulse-Trace Telemetry while querying
         if (loading) {
-            PageLoader(
-                inline = true,
-                label = "Querying RxNorm & openFDA clinical registry...",
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ClinicalEcgTelemetryBadge(
+                    label = "Streaming FDA & RxNorm Telemetry",
+                    active = true,
+                    accentColor = palette.primary,
+                )
+                PageLoader(
+                    inline = true,
+                    label = "Querying RxNorm & openFDA clinical registry...",
+                )
+            }
         }
 
         // Error Banner (MedicineInfoPage.tsx lines 130-139)
@@ -758,13 +772,24 @@ private fun FdaSafetyOverviewCard(info: ParsedDrugMonograph) {
                                 }
                             }
                         }
-                        Text(
-                            text = "Official labeling & surveillance ground",
-                            style = typo.caption.copy(
-                                fontSize = 11.sp,
-                                color = palette.mutedForeground,
-                            ),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "Official labeling & surveillance ground",
+                                style = typo.caption.copy(
+                                    fontSize = 11.sp,
+                                    color = palette.mutedForeground,
+                                ),
+                            )
+                            ClinicalEcgPulseTrace(
+                                width = 42.dp,
+                                height = 13.dp,
+                                active = true,
+                                accentColor = palette.primary,
+                            )
+                        }
                     }
                 }
 
@@ -890,50 +915,17 @@ private fun FdaSafetyOverviewCard(info: ParsedDrugMonograph) {
                 }
             }
 
-            // Segmented Navigation (Precautions | Signals (N) | Storage)
+            // Magnetic Sliding Segmented Navigation (Precautions | Signals (N) | Storage)
             val tabs = listOf(
                 "Precautions",
                 "Signals (${info.topReactions.size})",
                 "Storage",
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(CircleShape)
-                    .background(palette.muted.copy(alpha = 0.65f))
-                    .border(1.dp, palette.border, CircleShape)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                tabs.forEachIndexed { idx, label ->
-                    val selected = activeTab == idx
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(CircleShape)
-                            .clickable { activeTab = idx },
-                        shape = CircleShape,
-                        color = if (selected) palette.card else Color.Transparent,
-                        shadowElevation = if (selected && !palette.isDark) 1.dp else 0.dp,
-                    ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 7.dp, horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = typo.caption.copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) palette.foreground else palette.mutedForeground,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
+            EditorialSegmentRail(
+                options = tabs,
+                selectedIndex = activeTab,
+                onSelect = { activeTab = it },
+            )
 
             // Tab Content
             when (activeTab) {

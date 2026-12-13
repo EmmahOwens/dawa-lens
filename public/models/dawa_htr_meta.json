@@ -1,0 +1,18 @@
+{
+  "alphabet": "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -./+%()",
+  "blank_idx": 0,
+  "img_height": 64,
+  "img_width": 256,
+  "output_shape": [
+    1,
+    32,
+    71
+  ],
+  "fp32_size_mb": 32.395,
+  "int8_size_mb": 16.122,
+  "compression_ratio": 2.01,
+  "fp32_cpu_median_ms": 3.97,
+  "int8_cpu_median_ms": 4.0,
+  "pt_vs_fp32_max_abs_diff": 2.2e-05,
+  "fp32_vs_int8_max_abs_diff": 0.098269
+}

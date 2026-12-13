@@ -8,8 +8,6 @@
     "public/tesseract/**"
   ],
   "ignoreDependencies": [
-    "@capacitor/android",
-    "@capacitor/assets",
     "tailwindcss-animate"
   ]
 }

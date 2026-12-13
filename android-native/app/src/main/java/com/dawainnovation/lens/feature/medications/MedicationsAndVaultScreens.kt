@@ -7,7 +7,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,8 +72,10 @@ import androidx.compose.ui.unit.sp
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
 import com.dawainnovation.lens.ui.components.EditorialMetricItem
 import com.dawainnovation.lens.ui.components.EditorialMetricStrip
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
@@ -571,58 +572,23 @@ fun MedicationsScreen(
             placeholder = "Search saved medications or generic names...",
         )
 
-        // Filter / Inventory Status Chips (MedicationsPage.tsx lines 895-926)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        // Compact Inventory Status Dropdown (eliminates horizontal scroll!)
+        val medFilterOptions = remember(stats.total, stats.inStock, stats.lowStock, stats.untracked) {
             listOf(
-                FilterChipSpec("all", "All", stats.total, null),
-                FilterChipSpec("in-stock", "In Stock", stats.inStock, emerald),
-                FilterChipSpec("low-stock", "Low / Out", stats.lowStock, amber),
-                FilterChipSpec("untracked", "Untracked", stats.untracked, palette.mutedForeground.copy(alpha = 0.55f)),
-            ).forEach { chip ->
-                val active = filter == chip.id
-                Surface(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { filter = chip.id },
-                    shape = CircleShape,
-                    color = if (active) palette.primary else palette.card,
-                    border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        if (chip.dotColor != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) Color.White else chip.dotColor),
-                            )
-                        }
-                        Text(
-                            text = chip.label,
-                            style = typo.caption.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (active) Color.White else palette.mutedForeground,
-                            ),
-                        )
-                        Text(
-                            text = "${chip.count}",
-                            style = typo.metricNumeral.copy(
-                                fontSize = 11.5.sp,
-                                color = if (active) Color.White.copy(alpha = 0.82f) else palette.mutedForeground,
-                            ),
-                        )
-                    }
-                }
-            }
+                DropdownOption("all", "All Medications", count = stats.total),
+                DropdownOption("in-stock", "In Stock", count = stats.inStock, dotColor = emerald),
+                DropdownOption("low-stock", "Low / Out", count = stats.lowStock, dotColor = amber),
+                DropdownOption("untracked", "Untracked", count = stats.untracked, dotColor = palette.mutedForeground.copy(alpha = 0.55f)),
+            )
         }
+        EditorialFilterDropdown(
+            options = medFilterOptions,
+            selected = filter,
+            onSelect = { filter = it },
+            prefixLabel = "Status",
+            leadingIcon = DawaIcons.Sliders,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         // Medications List / Empty State
         if (filtered.isEmpty()) {
@@ -1508,58 +1474,23 @@ fun MedVaultScreen(
             placeholder = "Search inventory by medicine or generic name...",
         )
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        val vaultFilterOptions = remember(tracked.size, inStockCount, warningCount, criticalCount, untracked.size) {
             listOf(
-                FilterChipSpec("all", "All Inventory", tracked.size, null),
-                FilterChipSpec("in-stock", "Good Supply", inStockCount, emerald),
-                FilterChipSpec("low-stock", "Running Low", warningCount, amber),
-                FilterChipSpec("critical", "Critical", criticalCount, rose),
-                FilterChipSpec("untracked", "Untracked", untracked.size, palette.mutedForeground.copy(alpha = 0.55f)),
-            ).forEach { chip ->
-                val active = filter == chip.id
-                Surface(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { filter = chip.id },
-                    shape = CircleShape,
-                    color = if (active) palette.primary else palette.card,
-                    border = BorderStroke(1.dp, if (active) palette.primary else palette.border.copy(alpha = 0.85f)),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        if (chip.dotColor != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) Color.White else chip.dotColor),
-                            )
-                        }
-                        Text(
-                            text = chip.label,
-                            style = typo.caption.copy(
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (active) Color.White else palette.mutedForeground,
-                            ),
-                        )
-                        Text(
-                            text = "${chip.count}",
-                            style = typo.metricNumeral.copy(
-                                fontSize = 11.5.sp,
-                                color = if (active) Color.White.copy(alpha = 0.82f) else palette.mutedForeground,
-                            ),
-                        )
-                    }
-                }
-            }
+                DropdownOption("all", "All Inventory", count = tracked.size),
+                DropdownOption("in-stock", "Good Supply", count = inStockCount, dotColor = emerald),
+                DropdownOption("low-stock", "Running Low", count = warningCount, dotColor = amber),
+                DropdownOption("critical", "Critical", count = criticalCount, dotColor = rose),
+                DropdownOption("untracked", "Untracked", count = untracked.size, dotColor = palette.mutedForeground.copy(alpha = 0.55f)),
+            )
         }
+        EditorialFilterDropdown(
+            options = vaultFilterOptions,
+            selected = filter,
+            onSelect = { filter = it },
+            prefixLabel = "Supply Filter",
+            leadingIcon = DawaIcons.Sliders,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         if (tracked.isEmpty() && untracked.isEmpty()) {
             EditorialCard(contentPadding = PaddingValues(vertical = 38.dp, horizontal = 24.dp)) {
@@ -2459,9 +2390,9 @@ private fun MedicineFormSheet(
                 text = "MEDICATION THEME COLOR",
                 style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground),
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SWATCHES.forEach { (key, label) ->
                     val swatchColor = medicineAccentForKey(key)
@@ -2668,29 +2599,14 @@ private fun MedicineFormSheet(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    UNITS.forEach { u ->
-                        val sel = unit == u
-                        Surface(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { unit = u },
-                            shape = CircleShape,
-                            color = if (sel) palette.primary else palette.secondary,
-                            border = BorderStroke(1.dp, if (sel) palette.primary else palette.border),
-                        ) {
-                            Text(
-                                text = u,
-                                color = if (sel) Color.White else palette.foreground,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
+                EditorialFilterDropdown(
+                    options = remember { UNITS.map { u -> DropdownOption(value = u, label = u) } },
+                    selected = unit,
+                    onSelect = { unit = it },
+                    prefixLabel = "Unit",
+                    leadingIcon = DawaIcons.Package,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 if (parsedQty != null && parsedQty >= 0.0) {
                     val dosesInStock = floor(parsedQty / parsedPerDose).toInt()
@@ -2919,29 +2835,14 @@ private fun RefillStockSheet(
             )
         }
 
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            UNITS.forEach { u ->
-                val sel = unit == u
-                Surface(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { unit = u },
-                    shape = CircleShape,
-                    color = if (sel) palette.primary else palette.secondary,
-                    border = BorderStroke(1.dp, if (sel) palette.primary else palette.border),
-                ) {
-                    Text(
-                        text = u,
-                        color = if (sel) Color.White else palette.foreground,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
-                }
-            }
-        }
+        EditorialFilterDropdown(
+            options = remember { UNITS.map { u -> DropdownOption(value = u, label = u) } },
+            selected = unit,
+            onSelect = { unit = it },
+            prefixLabel = "Unit",
+            leadingIcon = DawaIcons.Package,
+            modifier = Modifier.fillMaxWidth(),
+        )
 
         // Daily Frequency Tiles (1x..4x/day)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

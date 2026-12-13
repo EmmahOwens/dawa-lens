@@ -81,6 +81,7 @@ import com.dawainnovation.lens.ui.components.EditorialSectionHeader
 import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.components.LottieMoji
 import com.dawainnovation.lens.ui.components.RiveMoji
+import com.dawainnovation.lens.ui.components.SpringDoseCheckbox
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
@@ -1148,14 +1149,36 @@ private fun DailyTimelineSection(
                                 shape = CircleShape,
                                 color = badgeTone.copy(alpha = 0.14f),
                             ) {
-                                Text(
-                                    text = loggedAction.uppercase(),
-                                    style = typo.monoEyebrow.copy(color = badgeTone, fontSize = 9.5.sp),
+                                Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                )
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (loggedAction == "taken") {
+                                        SpringDoseCheckbox(
+                                            checked = true,
+                                            onCheckedChange = null,
+                                            size = 17.dp,
+                                            accentColor = badgeTone,
+                                        )
+                                    }
+                                    Text(
+                                        text = loggedAction.uppercase(),
+                                        style = typo.monoEyebrow.copy(color = badgeTone, fontSize = 9.5.sp),
+                                    )
+                                }
                             }
                         } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                SpringDoseCheckbox(
+                                    checked = false,
+                                    onCheckedChange = { onAction(rem, slotTime, "taken") },
+                                    size = 26.dp,
+                                    accentColor = palette.success,
+                                )
                                 IconButtonChip(
                                     icon = DawaIcons.ClosePlain,
                                     tint = palette.mutedForeground,

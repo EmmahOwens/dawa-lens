@@ -746,6 +746,27 @@ object DawaIcons {
         )
     }
 
+    val Maximize2: ImageVector by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildIcon(
+            "Maximize2",
+            Spec("M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7", filled = false, stroked = true, strokeWidth = 2.0f),
+        )
+    }
+
+    val Minimize2: ImageVector by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildIcon(
+            "Minimize2",
+            Spec("M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7", filled = false, stroked = true, strokeWidth = 2.0f),
+        )
+    }
+
+    val Sliders: ImageVector by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildIcon(
+            "Sliders",
+            Spec("M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6", filled = false, stroked = true, strokeWidth = 1.9f),
+        )
+    }
+
     // ── Semantic Aliases matching src/lib/icons.tsx ──────────────────────────
     val Bell: ImageVector get() = Notification
     val History: ImageVector get() = TimeSquare

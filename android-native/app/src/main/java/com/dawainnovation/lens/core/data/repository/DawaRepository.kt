@@ -39,6 +39,8 @@ import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
+import com.dawainnovation.lens.ui.components.DawaToastKind
+import com.dawainnovation.lens.ui.components.DawaToastNotice
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -139,6 +141,17 @@ class DawaRepository @Inject constructor(
 
     private val _streakCelebration = MutableStateFlow<StreakCelebration?>(null)
     val streakCelebration: StateFlow<StreakCelebration?> = _streakCelebration.asStateFlow()
+
+    private val _statusToast = MutableStateFlow<DawaToastNotice?>(null)
+    val statusToast: StateFlow<DawaToastNotice?> = _statusToast.asStateFlow()
+
+    fun showStatusToast(notice: DawaToastNotice) {
+        _statusToast.value = notice
+    }
+
+    fun dismissStatusToast() {
+        _statusToast.value = null
+    }
 
     fun dismissSmartSuggestion() {
         _smartScheduleSuggestion.value = null
@@ -386,7 +399,7 @@ class DawaRepository @Inject constructor(
 
     // --- Medicines ---
 
-    suspend fun addMedicine(med: Medicine): Medicine {
+    suspend fun addMedicine(med: Medicine, emitToast: Boolean = true): Medicine {
         val uid = if (prefsFlow.value.storageMode == StorageMode.LOCAL) "local" else (_currentUserId.value ?: "local")
         val id = med.id.ifBlank { "lmed-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}" }
         val patientId = med.patientId ?: prefsFlow.value.selectedPatientId
@@ -397,6 +410,13 @@ class DawaRepository @Inject constructor(
             addedAt = med.addedAt.ifBlank { ScheduleLogic.nowIso() },
         )
         medicineDao.upsert(MedicineEntity.fromModel(item))
+        if (emitToast) {
+            _statusToast.value = DawaToastNotice(
+                title = "Saved to Cabinet",
+                subtitle = "${item.name} added to your prescription cabinet.",
+                kind = DawaToastKind.CABINET_SAVED,
+            )
+        }
 
         if (uid != "local" && prefsFlow.value.storageMode == StorageMode.CLOUD) {
             val map = mapOf(
@@ -560,6 +580,11 @@ class DawaRepository @Inject constructor(
         doseLogDao.upsert(DoseLogEntity.fromModel(entry))
 
         if (action == "taken") {
+            _statusToast.value = DawaToastNotice(
+                title = "Dose Logged",
+                subtitle = "$medicineName${if (dose.isNotBlank()) " · $dose" else ""} marked as taken.",
+                kind = DawaToastKind.DOSE_LOGGED,
+            )
             // 1. Stock decrement
             val med = medicines.value.find {
                 it.id == reminder?.medicineId || it.name.equals(medicineName, ignoreCase = true)
@@ -859,6 +884,7 @@ class DawaRepository @Inject constructor(
     suspend fun flushOfflineQueue() {
         if (!_isOnline.value || _currentUserId.value == null) return
         val ops = offlineOpDao.getAll()
+        var syncedCount = 0
         for (op in ops) {
             val success = runCatching {
                 if (op.type.startsWith("delete-")) {
@@ -876,10 +902,16 @@ class DawaRepository @Inject constructor(
             }.getOrDefault(false)
             if (success) {
                 offlineOpDao.deleteById(op.id)
+                syncedCount++
             }
         }
-        if (ops.isNotEmpty()) {
+        if (syncedCount > 0) {
             prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+            _statusToast.value = DawaToastNotice(
+                title = "Offline Sync Complete",
+                subtitle = "$syncedCount clinical record${if (syncedCount == 1) "" else "s"} synced to cloud vault.",
+                kind = DawaToastKind.OFFLINE_SYNCED,
+            )
         }
     }
 

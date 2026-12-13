@@ -489,61 +489,6 @@ fun ResultsScreen(
 
             Spacer(Modifier.height(92.dp))
         }
-
-        // Saved Confirmation Overlay Modal (ResultsPage.tsx lines 185-229)
-        AnimatedVisibility(
-            visible = state.showSavedToast,
-            enter = fadeIn(tween(200)),
-            exit = fadeOut(tween(200)),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(palette.background.copy(alpha = 0.72f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                val emerald = if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
-                EditorialCard(
-                    modifier = Modifier.size(192.dp),
-                    contentPadding = PaddingValues(24.dp),
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Canvas(modifier = Modifier.size(52.dp)) {
-                            val sw = 2.6.dp.toPx()
-                            drawCircle(
-                                color = emerald,
-                                radius = (size.minDimension - sw) / 2f,
-                                style = Stroke(width = sw),
-                            )
-                            val check = Path().apply {
-                                moveTo(size.width * 0.28f, size.height * 0.52f)
-                                lineTo(size.width * 0.44f, size.height * 0.68f)
-                                lineTo(size.width * 0.76f, size.height * 0.32f)
-                            }
-                            drawPath(
-                                path = check,
-                                color = emerald,
-                                style = Stroke(
-                                    width = 3.2.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                ),
-                            )
-                        }
-                        Spacer(Modifier.height(16.dp))
-                        Text(
-                            text = "SAVED TO CABINET",
-                            style = typo.monoEyebrow.copy(fontSize = 10.5.sp, color = emerald),
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 

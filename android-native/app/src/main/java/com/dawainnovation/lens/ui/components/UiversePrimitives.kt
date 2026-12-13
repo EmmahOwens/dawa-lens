@@ -360,11 +360,13 @@ fun SpringDoseCheckbox(
                 }
             )
             .drawWithCache {
+                val cw = this.size.width
+                val ch = this.size.height
                 val corner = (this.size.minDimension * 0.34f)
                 val fullCheckPath = Path().apply {
-                    moveTo(this.size.width * 0.26f, this.size.height * 0.53f)
-                    lineTo(this.size.width * 0.44f, this.size.height * 0.70f)
-                    lineTo(this.size.width * 0.76f, this.size.height * 0.33f)
+                    moveTo(cw * 0.26f, ch * 0.53f)
+                    lineTo(cw * 0.44f, ch * 0.70f)
+                    lineTo(cw * 0.76f, ch * 0.33f)
                 }
                 val pathMeasure = PathMeasure().apply { setPath(fullCheckPath, false) }
                 val totalLen = pathMeasure.length
@@ -895,7 +897,7 @@ fun StackedFrostedToastCard(
                             }
                             DawaToastKind.OFFLINE_SYNCED -> {
                                 Icon(
-                                    imageVector = DawaIcons.Cloud,
+                                    imageVector = DawaIcons.RefreshCw,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(19.dp),

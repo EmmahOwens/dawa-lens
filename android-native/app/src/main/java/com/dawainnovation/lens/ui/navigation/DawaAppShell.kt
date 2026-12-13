@@ -33,6 +33,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -92,6 +98,7 @@ import com.dawainnovation.lens.feature.settings.SettingsScreen
 import com.dawainnovation.lens.ui.components.FloatingBottomDock
 import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
+import com.dawainnovation.lens.ui.components.StackedFrostedToastOverlay
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -237,6 +244,7 @@ fun DawaAppShell(
     val updateDownloadPct by shellViewModel.updateDownloadPct.collectAsState()
     val updateError by shellViewModel.updateError.collectAsState()
     val streakCelebration by shellViewModel.repository.streakCelebration.collectAsState()
+    val statusToast by shellViewModel.repository.statusToast.collectAsState()
 
     val startDestination = remember {
         when {
@@ -308,6 +316,9 @@ fun DawaAppShell(
         scopedReminders.count { it.enabled && it.id !in loggedIds }
     }
 
+    val backdropLayer = rememberGraphicsLayer()
+    var backdropRootOffset by remember { mutableStateOf(Offset.Zero) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -316,6 +327,16 @@ fun DawaAppShell(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    backdropRootOffset = coords.positionInRoot()
+                }
+                .drawWithContent {
+                    backdropLayer.record {
+                        drawRect(color = palette.background)
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(backdropLayer)
+                }
                 .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding()),
         ) {
             if (!isFullScreen) {
@@ -612,13 +633,22 @@ fun DawaAppShell(
             modifier = Modifier.align(Alignment.BottomEnd),
         )
 
-        // Floating Frosted Capsule Bottom Dock
+        // Floating Frosted Capsule Bottom Dock with live GPU backdrop blur
         FloatingBottomDock(
             currentRoute = currentRoute.substringBefore("?"),
             pendingReminderCount = pendingReminderCount,
             haptics = shellViewModel.haptics,
             onNavigate = { route -> navigateSingleTop(navController, route) },
             modifier = Modifier.align(Alignment.BottomCenter),
+            backdropLayer = backdropLayer,
+            backdropRootOffset = backdropRootOffset,
+        )
+
+        // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")
+        StackedFrostedToastOverlay(
+            notice = statusToast,
+            onDismiss = { shellViewModel.repository.dismissStatusToast() },
+            modifier = Modifier.align(Alignment.TopCenter),
         )
 
         // DawaGPT Modal Sheet Overlay

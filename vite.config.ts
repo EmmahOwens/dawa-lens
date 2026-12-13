@@ -57,6 +57,9 @@ export default defineConfig(({ mode }) => ({
             if (id.includes('tesseract.js')) {
               return 'tesseract-bundle';
             }
+            if (id.includes('onnxruntime-web')) {
+              return 'onnx-runtime';
+            }
             if (id.includes('jspdf') || id.includes('html2canvas')) {
               return 'pdf-bundle';
             }

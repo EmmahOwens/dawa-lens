@@ -8,10 +8,10 @@
 
 **A personal pharmacist in your pocket, built for patients and families in Uganda.**
 
-[![Version](https://img.shields.io/badge/version-1.8.2-0ea5e9?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.0.0-0ea5e9?style=flat-square)](package.json)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Capacitor](https://img.shields.io/badge/Capacitor-8.0-119EFF?style=flat-square&logo=capacitor&logoColor=white)](https://capacitorjs.com/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](android-native/)
 [![Rust](https://img.shields.io/badge/Rust-JNI%20Search-DEA584?style=flat-square&logo=rust&logoColor=black)](rust/README.md)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%26%20Auth-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.14-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -107,12 +107,13 @@ Caregiving is rarely a solo job. One sibling might buy the refills in Kampala wh
 
 <br />
 
-Web apps wrapped in Capacitor often fail at medication reminders because mobile operating systems aggressively kill background web views to save battery. Dawa Lens solves this by splitting the workload across four layers:
+Hybrid WebView wrappers often fail at medication reminders because mobile operating systems aggressively kill background web views to save battery. Dawa Lens ships a 100% native Android app (`android-native/`) alongside the Web app (`src/`), splitting the workload across four layers:
 
-1. **Native Kotlin Watchdog (`android/`)**:
+1. **Native Kotlin + Jetpack Compose Android App (`android-native/`)**:
+   - Pure Jetpack Compose 120Hz UI with Direct-Boot medication alarms, SQLCipher AES-256 encrypted Room storage, and offline MapLibre GL pharmacy/travel vector maps.
    - `AdherenceGuardianService.kt` runs as an Android foreground service (`FOREGROUND_SERVICE_TYPE_DATA_SYNC`) that survives Xiaomi MIUI, Samsung OneUI, and Transsion (Tecno/Infinix HiOS) battery killers.
    - `NativeRecurrenceEngine.kt` schedules exact OS-level alarms via `AlarmManager.setExactAndAllowWhileIdle()`.
-   - `NativeActionReceiver.kt` handles **Take**, **Snooze (15m)**, and **Skip** taps directly from the notification tray without spinning up the Chromium engine.
+   - `NativeActionReceiver.kt` handles **Take**, **Snooze (15m)**, and **Skip** taps directly from the notification tray or lockscreen full-screen alarm.
 2. **Rust JNI Search (`rust/`)**:
    - `libdawa_search.so` compiles for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, matching noisy OCR text against essential medicines in under a millisecond with zero network calls.
 3. **Offline-First Client (`src/`)**:
@@ -151,7 +152,7 @@ flowchart TD
         UI_Family["<b>👨‍👩‍👧 Family Hub</b><br/><span style='font-size:10px;color:#94a3b8'>Multi-Dependent · Caregiver Sync</span>"]:::client
     end
 
-    subgraph AndroidLayer ["⚡ Native Android & Rust Core · Capacitor 8 + Kotlin + JNI"]
+    subgraph AndroidLayer ["⚡ Native Android & Rust Core · Kotlin + Jetpack Compose + JNI"]
         K_Guardian[["<b>🛡️ AdherenceGuardianService</b><br/><span style='font-size:10px;color:#c084fc'>Foreground Watchdog · Persistent Notification</span>"]]:::native
         K_Engine[["<b>⏰ NativeRecurrenceEngine</b><br/><span style='font-size:10px;color:#c084fc'>On-Device AlarmManager · Exact Alarms</span>"]]:::native
         K_Receiver[["<b>🎯 NativeActionReceiver</b><br/><span style='font-size:10px;color:#c084fc'>Headless Action: Take / Snooze / Skip</span>"]]:::native
@@ -192,9 +193,8 @@ flowchart TD
     style BackendAPI fill:#140e04,stroke:#d97706,stroke-width:1.5px,stroke-dasharray: 4 2,color:#fbbf24;
     style ExternalServices fill:#091024,stroke:#4f46e5,stroke-width:1.5px,stroke-dasharray: 4 2,color:#818cf8;
 
-    ClientUI ==>|Capacitor Bridge & JNI| AndroidLayer
     ClientUI -->|Local Queries| OfflineSync
-    AndroidLayer -->|Alarm Signals| OfflineSync
+    AndroidLayer -->|SQLCipher Room & JNI| OfflineSync
 
     OfflineSync --> S_Storage
     S_Storage <==>|HTTPS Delta Sync| C_Firestore
@@ -230,11 +230,10 @@ dawa-lens/
 │       ├── middleware/           # Firebase JWT verification, rate limiters, error handlers
 │       ├── routes/               # REST endpoints (/api/v1/vision, /ai, /fda, /medicines, etc.)
 │       └── index.js              # Express entrypoint and security middleware
-├── android/                      # Native Android project (Kotlin guardian service & exact alarms)
+├── android-native/               # Pure Kotlin + Jetpack Compose Android app (120Hz UI, SQLCipher, Direct-Boot alarms)
 ├── rust/                         # Rust crate (dawa-search) for sub-ms offline Jaro-Winkler search
 ├── scripts/                      # Python scrapers & data fusion scripts for NDA Uganda pharmacies
-├── firestore.rules               # Role-based Firestore security rules
-└── capacitor.config.ts           # Capacitor 8 native bridge configuration
+└── firestore.rules               # Role-based Firestore security rules
 ```
 
 ---
@@ -304,11 +303,17 @@ npm run dev
 npm run dev
 ```
 
-### 4. Build for Android (Optional)
+### 4. Build Native Kotlin Android App (Optional)
 
 ```bash
-npm run cap:sync
-npx cap open android
+# Build Debug APKs
+cd android-native && ./gradlew assembleDebug
+
+# Build & install directly onto a connected Android device
+cd android-native && ./gradlew installDebug
+
+# Build signed Release APKs + SHA256SUMS.txt
+cd android-native && ./gradlew assembleRelease
 ```
 
 If you edit the offline drug index in `rust/src/search.rs`, rebuild the JNI shared libraries with:
@@ -328,9 +333,10 @@ cd rust && ./build-android.sh
 | `npm run test` | `/` | Run the Vitest unit and integration test suite |
 | `npm run test:watch` | `/` | Run Vitest in interactive watch mode |
 | `npm run lint` | `/` | Check TypeScript and React files with ESLint |
-| `npm run cap:sync` | `/` | Build web assets and sync them to the Capacitor Android project |
 | `npm run scrape:nda` | `/` | Refresh the licensed pharmacy list from the Uganda NDA registry |
 | `npm run deploy:web` | `/` | Build and deploy the web app to Firebase Hosting |
+| `./gradlew assembleDebug` | `/android-native` | Build Debug APKs for the native Kotlin Android app |
+| `./gradlew assembleRelease` | `/android-native` | Build R8-shrunk Release APKs + `SHA256SUMS.txt` |
 | `npm run dev` | `/server` | Run the Express API server with Nodemon |
 | `npm start` | `/server` | Run the Express API server in production mode |
 

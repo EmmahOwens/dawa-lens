@@ -10,23 +10,33 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
+import com.dawainnovation.lens.ui.components.DawaSplashScreen
 import com.dawainnovation.lens.ui.navigation.DawaAppShell
+import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.dawainnovation.lens.ui.theme.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -78,15 +88,33 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            var showStartupSplash by rememberSaveable { mutableStateOf(true) }
+            LaunchedEffect(Unit) {
+                if (showStartupSplash) {
+                    delay(1_150L)
+                    showStartupSplash = false
+                }
+            }
+
             DawaTheme(
                 themeMode = prefs.themeMode,
                 adaptiveMoodEnabled = prefs.adaptiveMoodEnabled,
                 activeMoodLevel = prefs.activeMoodLevel,
             ) {
-                DawaAppShell(
-                    notificationExtraJson = pendingNotificationExtra,
-                    onNotificationExtraConsumed = { pendingNotificationExtra = null },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    DawaAppShell(
+                        notificationExtraJson = pendingNotificationExtra,
+                        onNotificationExtraConsumed = { pendingNotificationExtra = null },
+                    )
+                    // 1:1 Web App SplashScreen.tsx overlay on cold launch
+                    AnimatedVisibility(
+                        visible = showStartupSplash,
+                        exit = fadeOut(animationSpec = tween(280, easing = DawaMotion.EditorialOut)),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        DawaSplashScreen()
+                    }
+                }
             }
         }
     }

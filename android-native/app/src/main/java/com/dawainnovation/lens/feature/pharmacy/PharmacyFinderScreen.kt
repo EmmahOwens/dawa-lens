@@ -9,7 +9,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -67,8 +69,11 @@ import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.util.NativeLocationManager
 import com.dawainnovation.lens.core.util.NativeMapsNavigationManager
+import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
+import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -105,6 +110,8 @@ import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 @Serializable
 private data class PharmaciesAssetWrapper(val pharmacies: List<NdaPharmacy> = emptyList())
@@ -116,7 +123,39 @@ data class RouteGeometryResult(
     val coordinatesLngLat: List<Pair<Double, Double>>,
     val distanceKm: Double,
     val durationMinutes: Int,
+    val rawDrivingSeconds: Double? = null,
 )
+
+/**
+ * Mode-aware Ugandan urban/peri-urban travel time estimator matching `pharmacyService.ts`:
+ * - `boda_boda`: ~30 km/h weaving through traffic
+ * - `driving`: ~20 km/h urban car traffic (never faster than boda-boda in town)
+ * - `walking`: ~4.8 km/h pedestrian pace
+ */
+private fun computeModeEtaMinutes(
+    distanceKm: Double,
+    mode: String,
+    osrmDrivingSeconds: Double? = null,
+): Int {
+    if (distanceKm <= 0.03) return 1
+    return when (mode) {
+        "walking" -> ((distanceKm / 4.8) * 60.0).roundToInt().coerceAtLeast(1)
+        "boda_boda" -> ((distanceKm / 30.0) * 60.0).roundToInt().coerceAtLeast(1)
+        else -> {
+            val bodaMins = ((distanceKm / 30.0) * 60.0).roundToInt().coerceAtLeast(1)
+            val urbanCarMins = ((distanceKm / 20.0) * 60.0).roundToInt().coerceAtLeast(2)
+            val osrmCarMins = osrmDrivingSeconds?.let { (it / 60.0).roundToInt() } ?: urbanCarMins
+            max(max(urbanCarMins, osrmCarMins), if (distanceKm >= 0.35) bodaMins + 1 else bodaMins)
+        }
+    }
+}
+
+private fun formatEtaMinutes(minutes: Int): String {
+    if (minutes < 60) return "$minutes min"
+    val hrs = minutes / 60
+    val rem = minutes % 60
+    return if (rem == 0) "${hrs}h" else "${hrs}h ${rem}m"
+}
 
 @Singleton
 class NdaPharmacyService @Inject constructor(
@@ -221,8 +260,7 @@ class NdaPharmacyService @Inject constructor(
         destLng: Double,
         mode: String,
     ): RouteGeometryResult = withContext(Dispatchers.IO) {
-        val osrmProfile = if (mode == "walking") "foot" else "driving"
-        val url = "https://router.project-osrm.org/route/v1/$osrmProfile/$userLng,$userLat;$destLng,$destLat?overview=full&geometries=geojson"
+        val url = "https://router.project-osrm.org/route/v1/driving/$userLng,$userLat;$destLng,$destLat?overview=full&geometries=geojson"
 
         val cloudRoute = runCatching {
             val req = Request.Builder().url(url).header("User-Agent", "DawaLens-Android").build()
@@ -241,28 +279,21 @@ class NdaPharmacyService @Inject constructor(
                     lng to lat
                 }
                 if (pts.size < 2) return@runCatching null
-                val km = ((distMeters / 1000.0) * 100.0).toInt() / 100.0
-                val mins = when (mode) {
-                    "boda_boda" -> ((durSecs * 0.72) / 60.0).toInt().coerceAtLeast(1)
-                    else -> (durSecs / 60.0).toInt().coerceAtLeast(1)
-                }
-                RouteGeometryResult(pts, km, mins)
+                val km = ((distMeters / 1000.0) * 100.0).roundToInt() / 100.0
+                val mins = computeModeEtaMinutes(km, mode, durSecs)
+                RouteGeometryResult(pts, km, mins, rawDrivingSeconds = durSecs)
             }
         }.getOrNull()
 
         if (cloudRoute != null) return@withContext cloudRoute
 
-        val fallbackKm = searchEngine.haversineDistanceKm(userLat, userLng, destLat, destLng)
-        val speedKmh = when (mode) {
-            "walking" -> 4.8
-            "boda_boda" -> 34.0
-            else -> 26.0
-        }
-        val fallbackMins = ((fallbackKm / speedKmh) * 60.0).toInt().coerceAtLeast(1)
+        val fallbackKm = ((searchEngine.haversineDistanceKm(userLat, userLng, destLat, destLng)) * 100.0).roundToInt() / 100.0
+        val fallbackMins = computeModeEtaMinutes(fallbackKm, mode, null)
         RouteGeometryResult(
             coordinatesLngLat = listOf(userLng to userLat, destLng to destLat),
             distanceKm = fallbackKm,
             durationMinutes = fallbackMins,
+            rawDrivingSeconds = null,
         )
     }
 
@@ -353,10 +384,18 @@ fun PharmacyFinderScreen(
     var retailOnly by remember { mutableStateOf(true) }
     var outlets by remember { mutableStateOf<List<NdaPharmacy>>(emptyList()) }
     var selectedOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
-    var activeRoute by remember { mutableStateOf<RouteGeometryResult?>(null) }
+    var baseRoute by remember { mutableStateOf<RouteGeometryResult?>(null) }
+    var isMapFullscreen by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var verifyDialogOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
     var feedbackToast by remember { mutableStateOf<String?>(null) }
+
+    // Instant zero-latency ETA recalculation whenever transportMode changes (Boda / Drive / Walk)
+    val activeRoute = remember(baseRoute, transportMode) {
+        baseRoute?.let { r ->
+            r.copy(durationMinutes = computeModeEtaMinutes(r.distanceKm, transportMode, r.rawDrivingSeconds))
+        }
+    }
 
     val locPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -402,12 +441,197 @@ fun PharmacyFinderScreen(
         loading = false
     }
 
-    LaunchedEffect(selectedOutlet, transportMode, userLat, userLng) {
+    LaunchedEffect(selectedOutlet, userLat, userLng) {
         val sel = selectedOutlet ?: run {
-            activeRoute = null
+            baseRoute = null
             return@LaunchedEffect
         }
-        activeRoute = pharmacyService.fetchRoute(userLat, userLng, sel.latitude, sel.longitude, transportMode)
+        baseRoute = pharmacyService.fetchRoute(userLat, userLng, sel.latitude, sel.longitude, transportMode)
+    }
+
+    val transportModeLabel = when (transportMode) {
+        "boda_boda" -> "Boda"
+        "walking" -> "Walk"
+        else -> "Car"
+    }
+
+    // Full-Screen Interactive Pharmacy Locator Map Dialog (`PharmacyRouteMap.tsx` fullscreen parity)
+    if (isMapFullscreen) {
+        Dialog(
+            onDismissRequest = { isMapFullscreen = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(palette.background),
+            ) {
+                MapLibreRouteView(
+                    context = context,
+                    isDark = palette.isDark,
+                    userLat = userLat,
+                    userLng = userLng,
+                    outlets = outlets.take(50),
+                    selectedOutlet = selectedOutlet,
+                    route = activeRoute,
+                    onSelectOutlet = { clicked -> selectedOutlet = clicked },
+                )
+
+                // Top Floating Full-Screen HUD
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .align(Alignment.TopCenter),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = DawaShapes.pill,
+                        color = Color(0xFF0A101D).copy(alpha = 0.84f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (outletTab == 0) Color(0xFF10B981) else Color(0xFF0EA5E9)),
+                            )
+                            Text(
+                                text = "${outlets.size} ${if (outletTab == 0) "Pharmacies" else "Drug Shops"}",
+                                style = typo.monoEyebrow.copy(color = Color.White, fontSize = 10.sp),
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            onClick = {
+                                scope.launch {
+                                    locationManager.getCurrentLocation()?.let { fix ->
+                                        userLat = fix.latitude
+                                        userLng = fix.longitude
+                                    }
+                                }
+                            },
+                            shape = CircleShape,
+                            color = Color(0xFF0A101D).copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(DawaIcons.Crosshair, contentDescription = "Center GPS", tint = Color.White, modifier = Modifier.size(17.dp))
+                            }
+                        }
+
+                        Surface(
+                            onClick = { isMapFullscreen = false },
+                            shape = CircleShape,
+                            color = Color(0xFF0A101D).copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(DawaIcons.Minimize2, contentDescription = "Exit Full Screen", tint = Color.White, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Floating Transport Mode Switcher + Selected Outlet Sheet
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(14.dp)
+                        .align(Alignment.BottomCenter),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    PharmacyTransportSelectorPill(
+                        transportMode = transportMode,
+                        activeEtaText = activeRoute?.let { "~${formatEtaMinutes(it.durationMinutes)}" },
+                        primaryColor = palette.primary,
+                        onSelectMode = { transportMode = it },
+                    )
+
+                    if (selectedOutlet != null && activeRoute != null) {
+                        val sel = selectedOutlet!!
+                        val r = activeRoute
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = palette.card.copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, palette.border),
+                            shadowElevation = 10.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = sel.name,
+                                        style = typo.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${r.distanceKm} km · ~${formatEtaMinutes(r.durationMinutes)} ($transportModeLabel) · ${sel.district}",
+                                        style = typo.caption.copy(color = Color(0xFF0D9488), fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (!sel.phone.isNullOrBlank()) {
+                                        EditorialIconActionButton(
+                                            icon = DawaIcons.Phone,
+                                            contentDescription = "Call Outlet",
+                                            onClick = { mapsNavigation.dialPhone(sel.phone) },
+                                            size = 36.dp,
+                                            iconSize = 15.dp,
+                                        )
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            mapsNavigation.launchExternalNavigation(sel.latitude, sel.longitude, sel.name, transportMode)
+                                        },
+                                        shape = CircleShape,
+                                        color = palette.primary,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Icon(DawaIcons.Navigation, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Text("Start", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (verifyDialogOutlet != null) {
@@ -564,37 +788,55 @@ fun PharmacyFinderScreen(
                     }
                 }
 
-                // Bottom-center Transport Mode Selector (Boda Boda / Drive / Walk)
+                // Top-right Fullscreen & GPS Controls
                 Row(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(10.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0A101D).copy(alpha = 0.82f))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        .align(Alignment.TopEnd)
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    listOf(
-                        Triple("boda_boda", "Boda", DawaIcons.Bike),
-                        Triple("driving", "Drive", DawaIcons.Car),
-                        Triple("walking", "Walk", DawaIcons.Walk),
-                    ).forEach { (key, label, icon) ->
-                        val active = transportMode == key
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (active) palette.primary else Color.Transparent)
-                                .clickable { transportMode = key }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Surface(
+                        onClick = {
+                            scope.launch {
+                                locationManager.getCurrentLocation()?.let { fix ->
+                                    userLat = fix.latitude
+                                    userLng = fix.longitude
+                                }
+                            }
+                        },
+                        shape = CircleShape,
+                        color = Color(0xFF0A101D).copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(DawaIcons.Crosshair, contentDescription = "Center GPS", tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
+
+                    Surface(
+                        onClick = { isMapFullscreen = true },
+                        shape = CircleShape,
+                        color = Color(0xFF0A101D).copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(DawaIcons.Maximize2, contentDescription = "Full Screen Map", tint = Color.White, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
+
+                // Bottom-center Transport Mode Selector (Boda Boda / Drive / Walk) with live ETA
+                PharmacyTransportSelectorPill(
+                    transportMode = transportMode,
+                    activeEtaText = activeRoute?.let { "~${formatEtaMinutes(it.durationMinutes)}" },
+                    primaryColor = palette.primary,
+                    onSelectMode = { transportMode = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(10.dp),
+                )
             }
         }
 
@@ -626,8 +868,8 @@ fun PharmacyFinderScreen(
                                 )
                             }
                             Text(
-                                text = "${r.distanceKm} km · ~${r.durationMinutes} min (${transportMode.replace('_', ' ')}) · ${sel.district}",
-                                style = typo.caption.copy(color = Color(0xFF0D9488), fontWeight = FontWeight.Medium),
+                                text = "${r.distanceKm} km · ~${formatEtaMinutes(r.durationMinutes)} ($transportModeLabel) · ${sel.district}",
+                                style = typo.caption.copy(color = Color(0xFF0D9488), fontWeight = FontWeight.SemiBold),
                             )
                             if (sel.premiseNo.isNotBlank()) {
                                 Text(
@@ -684,48 +926,50 @@ fun PharmacyFinderScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                // Compact District Dropdown + Retail Toggle (zero horizontal scroll!)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val districtOptions = remember {
+                        UGANDA_DISTRICTS.map { dist ->
+                            DropdownOption(
+                                value = dist,
+                                label = if (dist == "All") "All Districts" else dist,
+                            )
+                        }
+                    }
+                    EditorialFilterDropdown(
+                        options = districtOptions,
+                        selected = selectedDistrict,
+                        onSelect = { selectedDistrict = it },
+                        prefixLabel = "District",
+                        leadingIcon = DawaIcons.MapPin,
+                        modifier = Modifier.weight(1f),
+                    )
+
                     if (outletTab == 0) {
                         Surface(
                             onClick = { retailOnly = !retailOnly },
                             shape = DawaShapes.pill,
                             color = if (retailOnly) Color(0xFF059669).copy(alpha = 0.14f) else palette.card,
                             border = BorderStroke(1.dp, if (retailOnly) Color(0xFF059669) else palette.border),
+                            modifier = Modifier.height(38.dp),
                         ) {
-                            Text(
-                                text = if (retailOnly) "Retail Only ✓" else "All Licenses",
-                                style = typo.caption.copy(
-                                    fontSize = 12.sp,
-                                    color = if (retailOnly) Color(0xFF059669) else palette.mutedForeground,
-                                    fontWeight = FontWeight.Medium,
-                                ),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                    UGANDA_DISTRICTS.forEach { dist ->
-                        val active = selectedDistrict == dist
-                        Surface(
-                            onClick = { selectedDistrict = dist },
-                            shape = DawaShapes.pill,
-                            color = if (active) palette.primary else palette.card,
-                            border = BorderStroke(1.dp, if (active) palette.primary else palette.border),
-                        ) {
-                            Text(
-                                text = dist,
-                                style = typo.caption.copy(
-                                    fontSize = 12.sp,
-                                    color = if (active) palette.primaryForeground else palette.foreground,
-                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+                            Box(
+                                modifier = Modifier.padding(horizontal = 13.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (retailOnly) "Retail ✓" else "All Types",
+                                    style = typo.caption.copy(
+                                        fontSize = 12.sp,
+                                        color = if (retailOnly) Color(0xFF059669) else palette.mutedForeground,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
@@ -801,16 +1045,21 @@ fun PharmacyFinderScreen(
                                 }
                             }
                             outlet.distanceKm?.let { km ->
+                                val itemEta = formatEtaMinutes(computeModeEtaMinutes(km, transportMode, null))
                                 Surface(shape = CircleShape, color = palette.secondary) {
                                     Text(
-                                        text = "$km km",
-                                        style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 10.sp),
+                                        text = "$km km · ~$itemEta",
+                                        style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 9.5.sp),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                                     )
                                 }
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Surface(
                                 onClick = {
                                     mapsNavigation.launchExternalNavigation(outlet.latitude, outlet.longitude, outlet.name, transportMode)
@@ -819,47 +1068,83 @@ fun PharmacyFinderScreen(
                                 color = palette.primary.copy(alpha = 0.12f),
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
                                     Icon(DawaIcons.Navigation, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
-                                    Text("Directions", style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.Medium))
+                                    Text("Directions", style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.SemiBold))
                                 }
                             }
-                            if (!outlet.phone.isNullOrBlank()) {
-                                Surface(
-                                    onClick = { mapsNavigation.dialPhone(outlet.phone) },
-                                    shape = CircleShape,
-                                    color = palette.secondary,
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    ) {
-                                        Icon(DawaIcons.Phone, contentDescription = null, tint = palette.foreground, modifier = Modifier.size(13.dp))
-                                        Text("Call", style = typo.caption)
-                                    }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (!outlet.phone.isNullOrBlank()) {
+                                    EditorialIconActionButton(
+                                        icon = DawaIcons.Phone,
+                                        contentDescription = "Call ${outlet.name}",
+                                        onClick = { mapsNavigation.dialPhone(outlet.phone) },
+                                        size = 34.dp,
+                                        iconSize = 14.dp,
+                                        containerColor = palette.secondary,
+                                    )
                                 }
-                            }
-                            Surface(
-                                onClick = { verifyDialogOutlet = outlet },
-                                shape = CircleShape,
-                                color = palette.success.copy(alpha = 0.12f),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.success, modifier = Modifier.size(13.dp))
-                                    Text("Verify", style = typo.caption.copy(color = palette.success))
-                                }
+                                EditorialIconActionButton(
+                                    icon = DawaIcons.CheckCircle,
+                                    contentDescription = "Verify ${outlet.name}",
+                                    onClick = { verifyDialogOutlet = outlet },
+                                    size = 34.dp,
+                                    iconSize = 14.dp,
+                                    containerColor = palette.success.copy(alpha = 0.12f),
+                                    contentColor = palette.success,
+                                    borderColor = palette.success.copy(alpha = 0.30f),
+                                )
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PharmacyTransportSelectorPill(
+    transportMode: String,
+    activeEtaText: String?,
+    primaryColor: Color,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0xFF0A101D).copy(alpha = 0.85f))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            Triple("boda_boda", "Boda", DawaIcons.Bike),
+            Triple("driving", "Car", DawaIcons.Car),
+            Triple("walking", "Walk", DawaIcons.Walk),
+        ).forEach { (key, label, icon) ->
+            val active = transportMode == key
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) primaryColor else Color.Transparent)
+                    .clickable { onSelectMode(key) }
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.5.dp))
+                Text(
+                    text = if (active && !activeEtaText.isNullOrBlank()) "$label · $activeEtaText" else label,
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                )
             }
         }
     }

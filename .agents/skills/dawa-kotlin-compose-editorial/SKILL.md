@@ -29,11 +29,23 @@ This skill defines the exact visual, typographic, motion, and frame-budget engin
    - **Loaders (`DawaLoaders.kt`)**: Use `BouncingPillsLoader`, `PageLoader` (`inline = true` or full skeleton), `DawaSplashScreen`, and `PremiumLoader` (3-step optical/safety diagnostic modal) so loading choreography matches the Web app 1:1.
    - **Animated Emojis (`DawaEmoji.kt`)**: Render mood selector emojis (`😔`, `😕`, `😐`, `🙂`, `🤩`) via 60fps offline `LottieMoji` and wellness/milestone badges via `RiveMoji`.
    - **Bundled Photography & Interactive Isometric Hairline Figures (`EditorialPrimitives.kt`)**: Render bundled `assets/images/...` WebPs via LRU-cached `DawaAssetImage` and `ScreenHeroImage` (zero frame-0 flicker; never use `AsyncImage` for bundled APK assets). Use `InteractiveHairlineFigure` (`CAPSULE`, `VAULT_BOTTLE`, `ALARM_BELL`, `CHRONO_DIAL`) on empty/prompt states for touch-responsive `1.25dp` isometric line art.
+   - **Uiverse Clinical Micro-Interaction Primitives (`UiversePrimitives.kt` & `EditorialPrimitives.kt`)**:
+     1. `HorizonThemeSwitch`: Daylight horizon sky (golden sun + solar rays + clouds) -> starry midnight cosmos (selenite moon + craters) toggle in `SettingsScreen`.
+     2. `SpringDoseCheckbox`: Tactile rounded checkbox with animated `PathMeasure` stroke-dashoffset checkmark + radial emerald pulse on `DashboardScreen` and `RemindersScreen`.
+     3. `ClinicalEcgPulseTrace` & `ClinicalEcgTelemetryBadge`: `1.35dp` hairline P-QRS-T waveform sweep for `FDA Clinical Intelligence` and `Vitality Trends` telemetry.
+     4. `Modifier.specularGlassSheen`: `115°` diagonal specular light-sweep across `EditorialPillButton` and primary clinical CTA pills (`Analyze Trip & Dosing Drift`, `Check Holistic Safety`, `Save Reminder`).
+     5. `EditorialSegmentRail`: Magnetic spring-gliding liquid-glass active indicator pill (`IntOffset` deferred to layout) across `Cabinet Safety`/`Safety Sandbox`, `Daily Journal`/`Food Log`, `Precautions`/`Signals`/`Storage`, and `Light`/`Dark`/`System`.
+     6. `StackedFrostedToastOverlay` & `DawaRepository.statusToast`: 3-layer stacked frosted confirmation toast card with an animated bottom countdown hairline for `"Dose Logged"`, `"Saved to Cabinet"`, and `"Offline Sync Complete"`.
 
-4. **Edge-to-Edge & Single-Top Dock Navigation (`ShellComponents.kt` & `DawaAppShell.kt`)**
-   - `MainActivity` runs `enableEdgeToEdge()` with `WindowCompat.getInsetsController` syncing status/navigation bar icon luminance to `isDark`.
-   - `FloatingBottomDock` and `DawaGPTFloatingOrb` apply `navigationBarsPadding()` and auto-hide cleanly when `WindowInsets.isImeVisible` is true.
-   - **Home Button Rule**: `navigateSingleTop(navController, "dashboard")` must call `navController.popBackStack("dashboard", inclusive = false)` and dock routes must set `saveState = false` / `restoreState = false` so tapping **Home** always opens `DashboardScreen` rather than restoring a cached sub-screen.
+   - **Edge-to-Edge, Cold-Start Splash & Live GPU Frosty BottomNav (`MainActivity.kt`, `DawaLoaders.kt`, `ShellComponents.kt` & `DawaAppShell.kt`)**
+     - `MainActivity` renders `DawaSplashScreen()` (`220dp` orbital `images/logo.webp`, dual radial pill glows, edge vignette, `"Dawa"` + `#E05C30` `"Lens"`, `"Smart Medicine Reminder"`, `0.85s` ring spinner) on cold startup matching `SplashScreen.tsx` 1:1.
+     - `DawaAppShell` records the scrolling content tree into `rememberGraphicsLayer()` and passes it to `FloatingBottomDock`, which applies live 120Hz `BlurEffect` GPU backdrop blur (`API 31+`) + frosted milky glass veil + `180°` specular rim (never use M3 `Surface(shadowElevation)` on translucent docks, which casts an opaque shadow box).
+     - `FloatingBottomDock` and `DawaGPTFloatingOrb` apply `navigationBarsPadding()` and auto-hide cleanly when `WindowInsets.isImeVisible` is true.
+     - **Home Button Rule**: `navigateSingleTop(navController, "dashboard")` must call `navController.popBackStack("dashboard", inclusive = false)` and dock routes must set `saveState = false` / `restoreState = false` so tapping **Home** always opens `DashboardScreen` rather than restoring a cached sub-screen.
+   - **Mobile Ergonomics, Maps & Chart Parity Rules**
+     - **Compact Action Density**: Prefer `EditorialIconActionButton` (`34dp–38dp` circular icon-only buttons with descriptive `contentDescription`) for secondary toolbar/card actions (`Export/Import CSV`, `Preview/Share Report`, `Call/Verify Outlet`) and `EditorialFilterDropdown` / `FlowRow` instead of horizontal-scrolling chip bars (`horizontalScroll` is reserved strictly for wide code fences or photo carousels).
+     - **Maps (`TravelWorldMapView` & `PharmacyFinderScreen`)**: Use online OpenFreeMap Positron vector tiles (`https://tiles.openfreemap.org/styles/positron`, OSM raster backup) for `TravelWorldMapView` with a tangent-rotated `SymbolLayer` jet sprite along the flight arc, reserving `maps/worldLand.json` strictly for offline mode. Provide full-screen map expansion (`Maximize2`/`Minimize2`) and mode-specific Ugandan transit ETAs (`boda_boda` ~30 km/h, `driving` ~20 km/h urban, `walking` ~4.8 km/h) on `PharmacyFinderScreen`.
+     - **Vitality Trends (`VitalityTrendsCanvasCard`)**: Render dual Y-axes (`0%–100%` left, `1★–5★` right), dashed reference gridlines, 3 smooth cubic Bezier curves + vertical gradient area fills (`Adherence`, `Energy`, `Mood`), touch/drag snap crosshair with floating frosted tooltip, and toggleable legend pills.
 
 ---
 

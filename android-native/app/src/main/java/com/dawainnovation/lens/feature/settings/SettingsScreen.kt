@@ -78,6 +78,7 @@ import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
+import com.dawainnovation.lens.ui.components.HorizonThemeSwitch
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
 import com.dawainnovation.lens.ui.components.ScreenHeroImage
@@ -619,6 +620,13 @@ fun SettingsScreen(
                                 color = palette.mutedForeground,
                             )
                         }
+                        HorizonThemeSwitch(
+                            isDark = palette.isDark,
+                            onToggle = { nextDark ->
+                                viewModel.haptics.selection(view)
+                                viewModel.setThemeMode(if (nextDark) ThemeMode.DARK else ThemeMode.LIGHT)
+                            },
+                        )
                     }
 
                     EditorialSegmentRail(

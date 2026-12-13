@@ -1,6 +1,7 @@
 import { visionApi } from './api';
 import { extractTextFromImage } from './visionService';
 import { extractMedicationFromOcr } from './offlineMedicationExtractor';
+import type { ParsedScheduleHint } from './eastAfricanDosageParser';
 import { hasNetwork } from '@/lib/appLifecycle';
 
 export interface PillMatch {
@@ -13,6 +14,7 @@ export interface PillMatch {
   ndcValidated?: boolean;
   deaSchedule?: string | null;
   storageWarning?: string | null;
+  scheduleHint?: ParsedScheduleHint;
 }
 
 export interface PillIdResponse {

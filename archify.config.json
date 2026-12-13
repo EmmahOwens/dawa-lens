@@ -46,9 +46,8 @@
       "excludeGlobs": [
         "dist/**",
         "build/**",
-        "android/.gradle/**",
-        "android/app/build/**",
-        "android/app/src/main/assets/public/**",
+        "android-native/.gradle/**",
+        "android-native/app/build/**",
         "rust/target/**",
         "node_modules/**",
         ".archify/**",
