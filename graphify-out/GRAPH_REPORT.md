@@ -1,16 +1,16 @@
 # Graph Report - dawa-lens  (2026-12-13)
 
 ## Corpus Check
-- 830 files · ~2,281,194 words
+- 830 files · ~2,286,038 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 11982 nodes · 18527 edges · 841 communities (753 shown, 88 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 419 edges (avg confidence: 0.71)
+- 11998 nodes · 18616 edges · 847 communities (759 shown, 88 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 456 edges (avg confidence: 0.72)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `f06b44fe`
+- Built from commit: `c68c5c4a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -55,19 +55,31 @@
 - [[_COMMUNITY_Community 37|Community 37]]
 - [[_COMMUNITY_Community 38|Community 38]]
 - [[_COMMUNITY_Community 40|Community 40]]
+- [[_COMMUNITY_Community 41|Community 41]]
 - [[_COMMUNITY_Community 42|Community 42]]
 - [[_COMMUNITY_Community 43|Community 43]]
+- [[_COMMUNITY_Community 44|Community 44]]
 - [[_COMMUNITY_Community 45|Community 45]]
 - [[_COMMUNITY_Community 46|Community 46]]
 - [[_COMMUNITY_Community 47|Community 47]]
+- [[_COMMUNITY_Community 48|Community 48]]
 - [[_COMMUNITY_Community 49|Community 49]]
 - [[_COMMUNITY_Community 50|Community 50]]
 - [[_COMMUNITY_Community 51|Community 51]]
+- [[_COMMUNITY_Community 52|Community 52]]
 - [[_COMMUNITY_Community 53|Community 53]]
+- [[_COMMUNITY_Community 54|Community 54]]
 - [[_COMMUNITY_Community 55|Community 55]]
+- [[_COMMUNITY_Community 56|Community 56]]
 - [[_COMMUNITY_Community 57|Community 57]]
+- [[_COMMUNITY_Community 58|Community 58]]
+- [[_COMMUNITY_Community 59|Community 59]]
 - [[_COMMUNITY_Community 60|Community 60]]
 - [[_COMMUNITY_Community 61|Community 61]]
+- [[_COMMUNITY_Community 62|Community 62]]
+- [[_COMMUNITY_Community 63|Community 63]]
+- [[_COMMUNITY_Community 64|Community 64]]
+- [[_COMMUNITY_Community 65|Community 65]]
 - [[_COMMUNITY_Community 66|Community 66]]
 - [[_COMMUNITY_Community 67|Community 67]]
 - [[_COMMUNITY_Community 68|Community 68]]
@@ -309,7 +321,6 @@
 - [[_COMMUNITY_Community 386|Community 386]]
 - [[_COMMUNITY_Community 387|Community 387]]
 - [[_COMMUNITY_Community 388|Community 388]]
-- [[_COMMUNITY_Community 389|Community 389]]
 - [[_COMMUNITY_Community 390|Community 390]]
 - [[_COMMUNITY_Community 391|Community 391]]
 - [[_COMMUNITY_Community 392|Community 392]]
@@ -580,7 +591,6 @@
 - [[_COMMUNITY_Community 691|Community 691]]
 - [[_COMMUNITY_Community 692|Community 692]]
 - [[_COMMUNITY_Community 693|Community 693]]
-- [[_COMMUNITY_Community 694|Community 694]]
 - [[_COMMUNITY_Community 695|Community 695]]
 - [[_COMMUNITY_Community 696|Community 696]]
 - [[_COMMUNITY_Community 697|Community 697]]
@@ -806,12 +816,8 @@
 - [[_COMMUNITY_Community 962|Community 962]]
 - [[_COMMUNITY_Community 963|Community 963]]
 - [[_COMMUNITY_Community 964|Community 964]]
-- [[_COMMUNITY_Community 966|Community 966]]
-- [[_COMMUNITY_Community 968|Community 968]]
-- [[_COMMUNITY_Community 969|Community 969]]
 - [[_COMMUNITY_Community 970|Community 970]]
 - [[_COMMUNITY_Community 971|Community 971]]
-- [[_COMMUNITY_Community 972|Community 972]]
 - [[_COMMUNITY_Community 973|Community 973]]
 
 ## God Nodes (most connected - your core abstractions)
@@ -829,14 +835,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `SettingsPage()` --calls--> `calculateAge()`  [INFERRED]
   src/pages/SettingsPage.tsx → server/src/services/aiService.js
-- `extractDeterministicAction()` --calls--> `getMsgText()`  [INFERRED]
-  src/services/aiAssistantService.ts → server/src/utils/aiDeterministicUtils.js
 - `str` --uses--> `TailwindConfigGenerator`  [INFERRED]
   .agents/skills/ui-styling/scripts/tests/test_tailwind_config_gen.py → .agents/skills/ui-styling/scripts/tailwind_config_gen.py
 - `WellnessScreen()` --calls--> `NutritionalWarning`  [INFERRED]
   android-native/app/src/main/java/com/dawainnovation/lens/feature/clinical/WellnessTravelReportScreens.kt → android-native/app/src/main/java/com/dawainnovation/lens/core/network/DawaApiService.kt
 - `WellnessScreen()` --calls--> `NutritionalRecommendation`  [INFERRED]
   android-native/app/src/main/java/com/dawainnovation/lens/feature/clinical/WellnessTravelReportScreens.kt → android-native/app/src/main/java/com/dawainnovation/lens/core/network/DawaApiService.kt
+- `bool` --uses--> `CTCLabelConverter`  [INFERRED]
+  ml/src/dataset.py → ml/src/alphabet.py
 
 ## Import Cycles
 - 1-file cycle: `rust/src/interaction.rs -> rust/src/interaction.rs`
@@ -845,23 +851,23 @@
 - 3-file cycle: `server/src/services/aiService.js -> server/src/services/doseLogService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
 - 3-file cycle: `server/src/services/aiService.js -> server/src/services/medicineService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
 - 3-file cycle: `server/src/services/aiService.js -> server/src/services/wellnessService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
-- 4-file cycle: `server/src/services/aiService.js -> server/src/services/patientService.js -> server/src/services/doseLogService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
 - 4-file cycle: `server/src/services/aiService.js -> server/src/services/doseLogService.js -> server/src/services/medicineService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
+- 4-file cycle: `server/src/services/aiService.js -> server/src/services/patientService.js -> server/src/services/doseLogService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
 - 5-file cycle: `server/src/services/aiService.js -> server/src/services/patientService.js -> server/src/services/doseLogService.js -> server/src/services/medicineService.js -> server/src/services/autonomousService.js -> server/src/services/aiService.js`
 
-## Communities (841 total, 88 thin omitted)
+## Communities (847 total, 88 thin omitted)
 
 ### Community 0 - "Community 0"
-Cohesion: 0.04
-Nodes (69): DawaGPT(), isLatestMessageInView(), SAMPLE_PROMPTS, VisibilityCheckParams, IntelligencePanel(), DownloadState, StoreUpdateModalProps, useToast() (+61 more)
+Cohesion: 0.05
+Nodes (52): PermissionRequestProps, MobileWatchdogResolveButton(), MobileWatchdogResolveButtonProps, Bike, Building, Car, CheckCircle, CloseSquare (+44 more)
 
 ### Community 1 - "Community 1"
-Cohesion: 0.08
-Nodes (52): COLOR_SCHEMES, DEFAULT_SCHEME, DoseLog, Reminder, DailyTimeline(), DailyTimelineProps, getCircularDiffMinutes(), shiftHHmm() (+44 more)
+Cohesion: 0.05
+Nodes (79): parseNotificationExtra(), AppContext, AppContextType, CALENDAR_RELEVANT_KEYS, DoseLog, hasOverlapConflict(), isShiftIntoPast(), PatientType (+71 more)
 
 ### Community 2 - "Community 2"
-Cohesion: 0.10
-Nodes (35): resolveCandidateStreamAction(), userRequestedReminder(), buildFakeDawaGptStream(), computeMoodAndEnergy(), detectWellnessSymptoms(), distributeTimes(), extractAddMedicineAction(), extractAddPatientOrRegimenAction() (+27 more)
+Cohesion: 0.11
+Nodes (32): resolveCandidateStreamAction(), buildFakeDawaGptStream(), computeMoodAndEnergy(), detectWellnessSymptoms(), distributeTimes(), extractAddMedicineAction(), extractAddPatientOrRegimenAction(), extractAddReminderAction() (+24 more)
 
 ### Community 3 - "Community 3"
 Cohesion: 0.14
@@ -869,39 +875,39 @@ Nodes (31): extractDrugsFromQuery(), findLocalTherapeuticClass(), isSameTaskOrDu
 
 ### Community 4 - "Community 4"
 Cohesion: 0.07
-Nodes (23): ENERGY_SCALE_RULES, MOOD_SCALE_RULES, normalizeTimeStr(), TIME_OF_DAY_KEYWORDS, TIME_PHRASE_DEFAULTS, normalizeAIAction(), mockAddMedicine, mockAddPatient (+15 more)
+Nodes (23): ENERGY_SCALE_RULES, MOOD_SCALE_RULES, normalizeTimeStr(), TIME_OF_DAY_KEYWORDS, TIME_PHRASE_DEFAULTS, distributeTimes(), mockAddMedicine, mockAddPatient (+15 more)
 
 ### Community 5 - "Community 5"
 Cohesion: 0.01
 Nodes (358): capacitor.config.ts [MEDIUM], eslint.config.js [MEDIUM], playwright.config.ts [MEDIUM], playwright-fixture.ts [HIGH], postcss.config.js [MEDIUM], scripts [HIGH], scripts [MEDIUM], scripts [MEDIUM] (+350 more)
 
 ### Community 6 - "Community 6"
-Cohesion: 0.18
-Nodes (20): CANONICAL_DRUGS, CLINICAL_INTERACTION_RULES, ClinicalInteractionRule, deduplicateMedicationList(), evaluateClinicalInteraction(), isSameDrugSubstance(), matchesRuleSide(), normalizeDrugString() (+12 more)
+Cohesion: 0.09
+Nodes (39): CANONICAL_DRUGS, CLINICAL_INTERACTION_RULES, ClinicalInteractionRule, deduplicateMedicationList(), evaluateClinicalInteraction(), isSameDrugSubstance(), matchesRuleSide(), normalizeDrugString() (+31 more)
 
 ### Community 7 - "Community 7"
 Cohesion: 0.05
 Nodes (20): Flow, Int, List, String, DoseLogDao, MedicineDao, OfflineOpDao, PatientDao (+12 more)
 
 ### Community 8 - "Community 8"
-Cohesion: 0.13
-Nodes (19): _exact_match_diagnostic(), _exact_stack_identifier(), _legacy_successor_guidance(), _normalize(), _project_row(), Apply longest-first synonym substitution at token boundaries., Resolve an explicit style identity without opening generic variant ranking., Resolve a deprecated in-domain alias, or expose a cross-domain redirect. (+11 more)
+Cohesion: 0.06
+Nodes (41): AppShell(), AppSidebar(), Navbar(), NavbarProps, NavLink, NavLinkCompatProps, useIsMobile(), Camera (+33 more)
 
 ### Community 9 - "Community 9"
 Cohesion: 0.20
 Nodes (18): advanceQuoteIndex(), cancelPreviousEngagementNotifs(), computeCurrentStreak(), createEngagementChannels(), fireDateSafe(), saveEngagementIds(), scheduleDailyQuoteNotifications(), scheduleDailyWellnessReminders() (+10 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.17
-Nodes (9): ScheduleAuditLog, NativeSqlite, NativeSqlitePlugin, SqlParam, SqlStatement, clearAllLocalPersistence(), ensureSqliteReady(), localPersistence (+1 more)
+Cohesion: 0.19
+Nodes (8): NativeSqlite, NativeSqlitePlugin, SqlParam, SqlStatement, clearAllLocalPersistence(), ensureSqliteReady(), localPersistence, setActiveUserScope()
 
 ### Community 11 - "Community 11"
 Cohesion: 0.14
 Nodes (3): remindersCol, wellnessCol, AppError
 
 ### Community 12 - "Community 12"
-Cohesion: 0.04
-Nodes (87): SuccessStateProps, EDITORIAL_EASE, EDITORIAL_QUINT, EditorialEyebrow(), EditorialEyebrowProps, EditorialMetricItem, EditorialMetricStrip(), EditorialMetricStripProps (+79 more)
+Cohesion: 0.05
+Nodes (68): EditorialEyebrow(), Check, Clock, Droplets, MoreVertical, Music2, Pill, Play (+60 more)
 
 ### Community 13 - "Community 13"
 Cohesion: 0.15
@@ -948,16 +954,16 @@ Cohesion: 0.40
 Nodes (5): TailwindConfigGenerator.add_color_palette, excluded_lines, executed_lines, missing_lines, summary
 
 ### Community 24 - "Community 24"
-Cohesion: 0.40
-Nodes (5): TailwindConfigGenerator.add_fonts, excluded_lines, executed_lines, missing_lines, summary
+Cohesion: 0.06
+Nodes (37): ConfirmationDialog(), dialogVariants, springTransition, ErrorDialogProps, COLOR_SCHEMES, DEFAULT_SCHEME, Circle, Printer (+29 more)
 
 ### Community 25 - "Community 25"
-Cohesion: 0.40
-Nodes (5): TailwindConfigGenerator.add_spacing, excluded_lines, executed_lines, missing_lines, summary
+Cohesion: 0.11
+Nodes (19): Flow, ChatResponse, CoachResponse, Complete, EmotionReflectionResponse, Error, GitHubReleaseAsset, GitHubReleaseResponse (+11 more)
 
 ### Community 26 - "Community 26"
-Cohesion: 0.40
-Nodes (5): TailwindConfigGenerator._generate_javascript, excluded_lines, executed_lines, missing_lines, summary
+Cohesion: 0.19
+Nodes (4): Int, JsonObject, String, DawaApiService
 
 ### Community 27 - "Community 27"
 Cohesion: 0.40
@@ -969,7 +975,7 @@ Nodes (4): API Security, Data Protection, Firestore Security Rules, 🔐 Securit
 
 ### Community 29 - "Community 29"
 Cohesion: 0.02
-Nodes (78): DEFAULT_THEME, getMoodLabel(), HealthWidgets(), HealthWidgetsProps, MOOD_OPTIONS, MoodOption, Beef, BellPlus (+70 more)
+Nodes (87): Beef, BellPlus, ClipboardCheck, Coffee, CopyPlus, Dot, GlassWater, GripVertical (+79 more)
 
 ### Community 30 - "Community 30"
 Cohesion: 0.50
@@ -977,7 +983,7 @@ Nodes (3): mockAppState, mockChatWithDawaGPTStream, mockSetDawaGPTInitialPrompt
 
 ### Community 31 - "Community 31"
 Cohesion: 0.13
-Nodes (27): DawaWasmExports, decoder, encoder, getWasm(), initDawaWasm(), isDawaWasmReady(), tryInitSyncInNode(), wasmComputeAuditHash() (+19 more)
+Nodes (26): DawaWasmExports, decoder, encoder, getWasm(), initDawaWasm(), isDawaWasmReady(), tryInitSyncInNode(), wasmComputeAuditHash() (+18 more)
 
 ### Community 32 - "Community 32"
 Cohesion: 0.67
@@ -993,39 +999,51 @@ Nodes (25): Boolean, Color, GitHubReleaseResponse, ImageVector, Int, Modifier, S
 
 ### Community 35 - "Community 35"
 Cohesion: 0.08
-Nodes (54): DEFAULT_LOCATION, getInitialLocation(), LocationStatus, UseGeolocationOptions, UserLocation, CustomPharmacyLocation, DEFAULT_USER_COORDS, PharmacyFinderModalProps (+46 more)
+Nodes (53): DEFAULT_LOCATION, getInitialLocation(), LocationStatus, UseGeolocationOptions, UserLocation, CustomPharmacyLocation, DEFAULT_USER_COORDS, wasmQueryOutlets() (+45 more)
 
 ### Community 36 - "Community 36"
 Cohesion: 0.09
 Nodes (14): DesignSystemGenerator, Generates design system recommendations from aggregated searches., Load reasoning rules from CSV., Execute searches across multiple domains., Find matching reasoning rule for a category., Apply reasoning rules to search results., Select best matching result based on priority keywords., Extract results list from search result dict. (+6 more)
 
 ### Community 37 - "Community 37"
-Cohesion: 0.67
-Nodes (3): stack-uwp-migration, minimumGrade, withinTop
+Cohesion: 0.22
+Nodes (17): Boolean, Int, JsonElement, String, bool(), claimsPastTenseMutation(), containsEmergencyRedFlag(), distributeTimes() (+9 more)
 
 ### Community 38 - "Community 38"
-Cohesion: 0.08
-Nodes (52): resolveToInternalRoute(), UserProfile, AIActionType, APP_NAME_KEYWORDS, buildDupAlertMessage(), ChatHistoryItem, ChatMessageSource, chatWithDawaGPT() (+44 more)
+Cohesion: 0.07
+Nodes (56): resolveToInternalRoute(), Patient, UserProfile, FamilyStatusDotsProps, AIActionType, APP_NAME_KEYWORDS, buildDupAlertMessage(), ChatHistoryItem (+48 more)
+
+### Community 41 - "Community 41"
+Cohesion: 0.24
+Nodes (7): Double, JsonObject, Medicine, Patient, Reminder, dbl(), normalizeTimeStr()
 
 ### Community 42 - "Community 42"
-Cohesion: 0.03
-Nodes (111): AppShell(), AppSidebar(), ConfirmationDialog(), dialogVariants, springTransition, ErrorDialogProps, Navbar(), NavLink (+103 more)
+Cohesion: 0.04
+Nodes (61): FALLBACK_QUOTES, ScreenHeroImage(), ScreenHeroImageProps, ScreenHeroMetric, SuccessStateProps, EDITORIAL_QUINT, EditorialEyebrowProps, EditorialMetricItem (+53 more)
 
 ### Community 43 - "Community 43"
 Cohesion: 0.14
 Nodes (21): visionApi, defaultSlotsForFreq(), formatQty(), ParsedScheduleHint, parseEastAfricanDosage(), SHORTHAND_SPECS, ShorthandSpec, EdgeHtrResult (+13 more)
 
+### Community 44 - "Community 44"
+Cohesion: 0.19
+Nodes (8): Int, T, EnterTransition, ExitTransition, SpringSpec, T, DawaMotion, TweenSpec
+
 ### Community 45 - "Community 45"
-Cohesion: 0.05
-Nodes (60): BottomNav(), useButtonNavDetection(), useSmartHideBottomNav(), useSwipeToReveal(), DashboardBanner(), FALLBACK_QUOTES, DawaGPTMiniButton(), POPUP_PHRASES (+52 more)
+Cohesion: 0.07
+Nodes (50): DashboardBanner(), DawaGPT(), isLatestMessageInView(), SAMPLE_PROMPTS, VisibilityCheckParams, DawaGPTMiniButton(), IntelligencePanel(), POPUP_PHRASES (+42 more)
 
 ### Community 46 - "Community 46"
 Cohesion: 0.05
 Nodes (29): Any, Boolean, com, DoseLog, Int, JsonElement, JsonObject, List (+21 more)
 
 ### Community 47 - "Community 47"
-Cohesion: 0.10
-Nodes (33): AIAction, Boolean, ChatMessage, com, Double, Int, JsonElement, JsonObject (+25 more)
+Cohesion: 0.16
+Nodes (9): AIAction, ChatMessage, com, List, StateFlow, WellnessLog, DawaGPTViewModel, PendingConfirmation (+1 more)
+
+### Community 48 - "Community 48"
+Cohesion: 0.26
+Nodes (12): doseLogsApi, clearQueue(), enqueueOp(), flushQueue(), generateOpId(), getPendingCount(), getPendingOps(), loadQueue() (+4 more)
 
 ### Community 49 - "Community 49"
 Cohesion: 0.07
@@ -1039,25 +1057,61 @@ Nodes (15): Aa, bi(), chown(), gb(), hb(), I(), lchown(), pi() (+7 more)
 Cohesion: 0.10
 Nodes (19): 1. For Tools Supporting Direct Image Generation, 1. Presentation & Application Layer (`src/`), 2. Clinical Evaluation & Verification Engines, 2. For Standard Markdown & Diagram Renderers (Fallback), 3. Native Android Watchdog & Background Guardian (`android/`), 4. Geographical & Uganda Healthcare Integration, 5. Deterministic Calendar Rotation Engine, Confirmed From Codebase (+11 more)
 
+### Community 52 - "Community 52"
+Cohesion: 0.40
+Nodes (5): TailwindConfigGenerator.add_colors, excluded_lines, executed_lines, missing_lines, summary
+
 ### Community 53 - "Community 53"
 Cohesion: 0.08
 Nodes (25): 1A. Custom Cursor (Desktop Only), 1B. Logo (Top Left), 1C. Caption (Below Logo, Left Side), 1D. Header Navigation (Top Right), 1E. Product Info (Bottom Right), 1F. "View" Button (Bottom Right, Initially Hidden), 1G. Video Container, 1H. Video Interaction Logic (+17 more)
+
+### Community 54 - "Community 54"
+Cohesion: 0.40
+Nodes (5): TailwindConfigGenerator.add_plugins, excluded_lines, executed_lines, missing_lines, summary
 
 ### Community 55 - "Community 55"
 Cohesion: 0.02
 Nodes (91): dependencies, canvas-confetti, @capacitor/android, @capacitor/app, @capacitor/browser, @capacitor/camera, @capacitor/core, @capacitor/device (+83 more)
 
+### Community 56 - "Community 56"
+Cohesion: 0.40
+Nodes (5): TailwindConfigGenerator._default_content_paths, excluded_lines, executed_lines, missing_lines, summary
+
 ### Community 57 - "Community 57"
-Cohesion: 0.16
-Nodes (21): _contains_phrase(), detect_domain(), _domain_keywords(), _file_signature(), _get_bm25(), _load_csv(), _load_csv_snapshot(), _load_product_keywords() (+13 more)
+Cohesion: 0.11
+Nodes (36): _contains_phrase(), detect_domain(), _domain_keywords(), _exact_match_diagnostic(), _file_signature(), _get_bm25(), _legacy_successor_guidance(), _load_csv() (+28 more)
+
+### Community 58 - "Community 58"
+Cohesion: 0.40
+Nodes (5): TailwindConfigGenerator.generate_config_string, excluded_lines, executed_lines, missing_lines, summary
+
+### Community 59 - "Community 59"
+Cohesion: 0.40
+Nodes (5): TestShadcnInstaller.test_add_components_no_config, excluded_lines, executed_lines, missing_lines, summary
 
 ### Community 60 - "Community 60"
 Cohesion: 0.06
 Nodes (35): A1. Intake, A2. Page structure, A3. Layout selection, A4. Conversion rules, A5. Copywriting, A6. Build order, A7. SEO and AEO, A8. Pitfalls (+27 more)
 
 ### Community 61 - "Community 61"
-Cohesion: 0.11
-Nodes (28): NotificationHandler(), PageTransitionProps, PRIMARY_TAB_PATHS, ThemeProvider(), AddReminderPage, AuthPage, Dashboard, DawaGPTRoot() (+20 more)
+Cohesion: 0.09
+Nodes (33): NotificationHandler(), PageTransitionProps, PRIMARY_TAB_PATHS, ThemeProvider(), useNativeExperience(), onForeground(), IdleDeadline, IdleRequestCallback (+25 more)
+
+### Community 62 - "Community 62"
+Cohesion: 0.40
+Nodes (5): TestShadcnInstaller.test_get_installed_components_empty, excluded_lines, executed_lines, missing_lines, summary
+
+### Community 63 - "Community 63"
+Cohesion: 0.40
+Nodes (5): TestShadcnInstaller.test_get_installed_components_no_config, excluded_lines, executed_lines, missing_lines, summary
+
+### Community 64 - "Community 64"
+Cohesion: 0.67
+Nodes (3): Interceptor, FirebaseAuthInterceptor, Response
+
+### Community 65 - "Community 65"
+Cohesion: 0.67
+Nodes (3): stack-threejs-orbitcontrols, minimumGrade, withinTop
 
 ### Community 66 - "Community 66"
 Cohesion: 0.05
@@ -1072,28 +1126,28 @@ Cohesion: 0.05
 Nodes (41): Agent Rules, Analyze specific workspaces, Audit a project for cleanup opportunities, Catch typos in entry file exports, Check if a PR introduces quality risk, Commands, Common Workflows, Configuration (+33 more)
 
 ### Community 69 - "Community 69"
-Cohesion: 0.20
-Nodes (24): Boolean, Color, DawaRepository, DoseLog, ImageVector, Int, List, Modifier (+16 more)
+Cohesion: 0.21
+Nodes (23): Boolean, Color, DawaRepository, DoseLog, ImageVector, Int, List, Modifier (+15 more)
 
 ### Community 73 - "Community 73"
 Cohesion: 0.10
 Nodes (19): idbStore, mockDeviceGetBatteryInfo, mockDeviceGetInfo, mockDeviceGetLanguageCode, mockDialogAlert, mockDialogConfirm, mockDialogPrompt, mockHapticsImpact (+11 more)
 
 ### Community 74 - "Community 74"
-Cohesion: 0.12
-Nodes (32): bool, int, Path, str, ansi_ljust(), _detect_page_type(), format_ascii_box(), format_markdown() (+24 more)
+Cohesion: 0.10
+Nodes (38): bool, int, Path, str, ansi_ljust(), _contrast_ratio(), _derive_dark_palette(), _detect_page_type() (+30 more)
 
 ### Community 75 - "Community 75"
 Cohesion: 0.12
-Nodes (25): ResolvedPatient, DIET_PATTERNS, extractContextEntities(), GENERIC_BOILERPLATE_PATTERNS, getContextualSuggestions(), GetContextualSuggestionsParams, isGenericBoilerplate(), SuggestionPattern (+17 more)
+Nodes (26): ResolvedPatient, DIET_PATTERNS, extractContextEntities(), GENERIC_BOILERPLATE_PATTERNS, getContextualSuggestions(), GetContextualSuggestionsParams, isGenericBoilerplate(), SuggestionPattern (+18 more)
 
 ### Community 76 - "Community 76"
 Cohesion: 0.05
 Nodes (38): Angular `@Input()` / `@Output()` are still covered by the component rules, Baseline Comparison Tracks Issue Identity, `--changed-since` Scopes Findings to Changed Files, Class Instance Members Are Tracked, Command File Arguments Are Entry Points, CSS Health Candidates Are Advisory, Decorated Members Are Skipped By Default, Don't Create Config Unless Needed (+30 more)
 
 ### Community 80 - "Community 80"
-Cohesion: 0.20
-Nodes (13): AuthViewModel, DawaGPTViewModel, Int, ScanViewModel, StateFlow, String, NavHostController, AppShellViewModel (+5 more)
+Cohesion: 0.16
+Nodes (15): NativeHapticsManager, AuthViewModel, DawaGPTViewModel, Int, ScanViewModel, StateFlow, String, WelcomeScreen() (+7 more)
 
 ### Community 81 - "Community 81"
 Cohesion: 0.11
@@ -1112,8 +1166,8 @@ Cohesion: 0.07
 Nodes (29): 1. Free Tier (User Acquisition Engine), 1. "Refill-as-a-Service" Transaction Commissions (Affiliate Revenue), 1. The Pharmacy "Trojan Horse" Strategy (Zero-CAC Organic Flywheel), 2. Dawa Plus (Individual Power User Tier), 2. Pharmacy Smart CRM & Digital Prescription Portal (B2B SaaS), 2. The Doctor-Ready Clinical PDF Referral Loop, 3. Diaspora Acquisition via Remittance Corridors, 3. Family Hub & Caregiver Tier (Multi-Profile Dependent Care) (+21 more)
 
 ### Community 88 - "Community 88"
-Cohesion: 0.20
-Nodes (4): Search stack-specific guidelines, search_stack(), _rows(), TestWebStackFreshness
+Cohesion: 0.17
+Nodes (6): _exact_stack_identifier(), Resolve a standalone API identifier even when its BM25 IDF is low., Search stack-specific guidelines, search_stack(), _rows(), TestWebStackFreshness
 
 ### Community 91 - "Community 91"
 Cohesion: 0.10
@@ -1124,8 +1178,8 @@ Cohesion: 0.08
 Nodes (36): format_context(), format_result(), main(), Format a single search result for display, Format contextual recommendations for display., BM25, calculate_pattern_break(), detect_domain() (+28 more)
 
 ### Community 93 - "Community 93"
-Cohesion: 0.05
-Nodes (40): Flow, Int, JsonObject, String, Bitmap, Boolean, Int, JsonObject (+32 more)
+Cohesion: 0.16
+Nodes (14): Bitmap, Boolean, Int, JsonObject, List, Pair, Reminder, StateFlow (+6 more)
 
 ### Community 99 - "Community 99"
 Cohesion: 0.05
@@ -1144,8 +1198,8 @@ Cohesion: 0.11
 Nodes (20): interceptCriticalAdherence(), interceptMealSafety(), interceptMedicineSafety(), interceptTimezoneChange(), createDoseLog(), doseLogsCol, medicinesCol, sendPushNotification() (+12 more)
 
 ### Community 104 - "Community 104"
-Cohesion: 0.04
-Nodes (60): AppContext, AppContextType, CALENDAR_RELEVANT_KEYS, hasOverlapConflict(), isShiftIntoPast(), Medicine, Patient, PatientType (+52 more)
+Cohesion: 0.05
+Nodes (51): StatusHero(), StatusHeroProps, Medicine, ScheduleAuditLog, WellnessLog, AIInsightCard(), AIInsightCardProps, FamilyStatusDots() (+43 more)
 
 ### Community 106 - "Community 106"
 Cohesion: 0.07
@@ -1680,8 +1734,8 @@ Cohesion: 0.18
 Nodes (10): Application-state and device-lifecycle attack classes (subagent_type: `general`), Core discipline (include in every agent prompt for this domain), Deep-link, callback, and navigation attack classes (subagent_type: `general`), Desktop, Mobile, and Local IPC Hunting, Local IPC and exported-component attack classes (subagent_type: `general`), Privileged-helper and local-file attack classes (subagent_type: `general`), Universal moves (apply across the above), Validation rules (apply before reporting ANY finding here) (+2 more)
 
 ### Community 281 - "Community 281"
-Cohesion: 0.05
-Nodes (63): FdaBoxedWarningBadgeProps, FdaSafetyOverviewCardProps, useDrugData(), InteractionsWidget(), MobileWatchdogResolveButton(), MobileWatchdogResolveButtonProps, Bot, CheckCircle2 (+55 more)
+Cohesion: 0.07
+Nodes (35): FdaBoxedWarningBadgeProps, FdaSafetyOverviewCardProps, useDrugData(), AlertTriangle, BatteryCharging, BellOff, ChevronDown, ChevronUp (+27 more)
 
 ### Community 282 - "Community 282"
 Cohesion: 0.73
@@ -1938,10 +1992,6 @@ Nodes (10): firestore, indexes, rules, hosting, headers, ignore, public, rewrite
 ### Community 388 - "Community 388"
 Cohesion: 0.19
 Nodes (18): androidx, Boolean, Color, DawaApiService, DawaRepository, Int, JsonObject, NativeSearchEngine (+10 more)
-
-### Community 389 - "Community 389"
-Cohesion: 0.36
-Nodes (3): _filter_anti_patterns_for_mode(), Drop "avoid dark mode" advice once dark mode is the resolved answer., TestAntiPatternGating
 
 ### Community 390 - "Community 390"
 Cohesion: 0.05
@@ -2285,7 +2335,7 @@ Nodes (21): sampleMinimums, sampleMinimums, sampleMinimums, cases, designSystem,
 
 ### Community 485 - "Community 485"
 Cohesion: 0.10
-Nodes (21): TestShadcnInstaller.test_add_components_already_installed, TestShadcnInstaller.test_add_components_no_config, TestShadcnInstaller.test_get_installed_components_empty, TestShadcnInstaller.test_get_installed_components_no_config, functions, excluded_lines, executed_lines, missing_lines (+13 more)
+Nodes (21): TestShadcnInstaller.test_add_components_already_installed, TestShadcnInstaller.test_check_shadcn_config_exists, TestShadcnInstaller.test_get_installed_components_with_files, TestShadcnInstaller.test_init_default_project_root, functions, excluded_lines, executed_lines, missing_lines (+13 more)
 
 ### Community 486 - "Community 486"
 Cohesion: 0.15
@@ -2692,8 +2742,8 @@ Cohesion: 0.20
 Nodes (15): apply_color(), apply_viewbox_size(), extract_svgs(), generate_batch(), generate_icon(), generate_sizes(), load_env(), main() (+7 more)
 
 ### Community 617 - "Community 617"
-Cohesion: 0.10
-Nodes (21): TailwindConfigGenerator.add_breakpoints, TailwindConfigGenerator.add_colors, TailwindConfigGenerator.add_plugins, TailwindConfigGenerator._generate_typescript, functions, excluded_lines, executed_lines, missing_lines (+13 more)
+Cohesion: 0.12
+Nodes (16): TailwindConfigGenerator.add_breakpoints, TailwindConfigGenerator.add_fonts, TailwindConfigGenerator.__init__, functions, excluded_lines, executed_lines, missing_lines, summary (+8 more)
 
 ### Community 619 - "Community 619"
 Cohesion: 0.24
@@ -2805,19 +2855,19 @@ Nodes (11): TailwindConfigGenerator, tailwind_config_gen.py, classes, excluded_l
 
 ### Community 649 - "Community 649"
 Cohesion: 0.18
-Nodes (11): ShadcnInstaller.add_all_components, TestShadcnInstaller.test_init_default_project_root, excluded_lines, executed_lines, missing_lines, summary, covered_lines, excluded_lines (+3 more)
+Nodes (11): ShadcnInstaller.add_all_components, TailwindConfigGenerator.write_config, excluded_lines, executed_lines, missing_lines, summary, covered_lines, excluded_lines (+3 more)
 
 ### Community 650 - "Community 650"
 Cohesion: 0.18
-Nodes (11): ShadcnInstaller.add_components, TailwindConfigGenerator.__init__, excluded_lines, executed_lines, missing_lines, summary, excluded_lines, excluded_lines (+3 more)
+Nodes (11): ShadcnInstaller.add_components, TailwindConfigGenerator.add_spacing, excluded_lines, executed_lines, missing_lines, summary, excluded_lines, excluded_lines (+3 more)
 
 ### Community 651 - "Community 651"
 Cohesion: 0.18
-Nodes (11): ShadcnInstaller.__init__, TailwindConfigGenerator.generate_config_string, excluded_lines, executed_lines, missing_lines, summary, percent_covered, excluded_lines (+3 more)
+Nodes (11): ShadcnInstaller.__init__, TailwindConfigGenerator._generate_typescript, excluded_lines, executed_lines, missing_lines, summary, percent_covered, excluded_lines (+3 more)
 
 ### Community 652 - "Community 652"
 Cohesion: 0.18
-Nodes (11): ShadcnInstaller.list_installed, TailwindConfigGenerator._default_content_paths, excluded_lines, executed_lines, missing_lines, summary, num_statements, excluded_lines (+3 more)
+Nodes (11): ShadcnInstaller.list_installed, TailwindConfigGenerator._generate_javascript, excluded_lines, executed_lines, missing_lines, summary, num_statements, excluded_lines (+3 more)
 
 ### Community 653 - "Community 653"
 Cohesion: 0.11
@@ -2925,15 +2975,15 @@ Nodes (5): TailwindConfigGenerator._base_config, excluded_lines, executed_lines,
 
 ### Community 685 - "Community 685"
 Cohesion: 0.21
-Nodes (11): Boolean, DoseLog, Int, List, Medicine, Reminder, String, Date (+3 more)
+Nodes (12): Boolean, DoseLog, Int, List, Medicine, Reminder, String, Date (+4 more)
 
 ### Community 686 - "Community 686"
 Cohesion: 0.40
 Nodes (5): TailwindConfigGenerator._default_output_path, excluded_lines, executed_lines, missing_lines, summary
 
 ### Community 687 - "Community 687"
-Cohesion: 0.09
-Nodes (41): AuthViewModel, String, AuthViewModel, NativeHapticsManager, DawaRepository, Boolean, Brush, Color (+33 more)
+Cohesion: 0.12
+Nodes (35): AuthViewModel, String, AuthViewModel, Boolean, Brush, Color, Dp, Int (+27 more)
 
 ### Community 689 - "Community 689"
 Cohesion: 0.15
@@ -2955,10 +3005,6 @@ Nodes (5): TestShadcnInstaller.temp_project, excluded_lines, executed_lines, mis
 Cohesion: 0.22
 Nodes (6): ErrorBoundary, Props, State, clearChunkReloadFlags(), isChunkLoadError(), lazyWithRetry()
 
-### Community 694 - "Community 694"
-Cohesion: 0.50
-Nodes (3): NativeLocation, NativeLocationPlugin, NativeLocationResult
-
 ### Community 695 - "Community 695"
 Cohesion: 0.17
 Nodes (11): Buttons (shared liquid-glass language), Entrance motion (exact), Fonts (exact), Header — 3-column grid, Hero (bottom-centered, NOT vertically centered), Image / asset URLs (exact — there are only these), JS (only this), Layer stack (back → front) (+3 more)
@@ -2968,8 +3014,8 @@ Cohesion: 0.09
 Nodes (22): AIAction, ChatMessage, ClinicalDetails, DoseLog, FuzzySearchHit, Medicine, NdaPharmacy, OfflineOp (+14 more)
 
 ### Community 697 - "Community 697"
-Cohesion: 0.06
-Nodes (46): Boolean, Dp, Modifier, String, Boolean, Long, Modifier, String (+38 more)
+Cohesion: 0.09
+Nodes (39): Boolean, Dp, Modifier, String, Boolean, Long, Modifier, String (+31 more)
 
 ### Community 698 - "Community 698"
 Cohesion: 0.18
@@ -3105,7 +3151,7 @@ Nodes (5): GLOBAL STYLES (index.css):, SECTION 1: HERO (Full viewport height), S
 
 ### Community 760 - "Community 760"
 Cohesion: 0.15
-Nodes (25): Boolean, Color, DawaRepository, DoseLog, ImageVector, Int, List, Long (+17 more)
+Nodes (26): Boolean, Color, DawaRepository, DoseLog, ImageVector, Int, List, Long (+18 more)
 
 ### Community 761 - "Community 761"
 Cohesion: 0.33
@@ -3125,7 +3171,7 @@ Nodes (4): Fix immediately (blocking), Fix loop, Look-and-fix review, Score 1–
 
 ### Community 765 - "Community 765"
 Cohesion: 0.12
-Nodes (7): Boolean, Context, StateFlow, String, AuthStage, AuthUiState, AuthViewModel
+Nodes (8): Boolean, Context, StateFlow, String, AuthStage, AuthUiState, AuthViewModel, ViewModel
 
 ### Community 766 - "Community 766"
 Cohesion: 0.29
@@ -3277,7 +3323,7 @@ Nodes (8): AppPreferences, FirebaseAuth, FirebaseFirestore, String, AppPreferenc
 
 ### Community 835 - "Community 835"
 Cohesion: 0.10
-Nodes (40): Boolean, DawaApiService, DawaRepository, DoseLog, Double, Int, JsonObject, List (+32 more)
+Nodes (45): Bitmap, Boolean, Color, DawaApiService, DawaRepository, DoseLog, Double, Int (+37 more)
 
 ### Community 836 - "Community 836"
 Cohesion: 0.20
@@ -3296,8 +3342,8 @@ Cohesion: 0.42
 Nodes (7): calculateBlockAwarePageCuts(), compilePdfFromElement(), downloadOrSharePdf(), getPreparedReport(), invalidatePreparedPdfCache(), precompileReport(), PreparedPdfResult
 
 ### Community 840 - "Community 840"
-Cohesion: 0.11
-Nodes (22): applyMoodThemeToDom(), dispatchMoodPreview(), getLatestTodayMood(), isValidMoodLevel(), MOOD_THEME_META, MoodLevel, MoodThemeInfo, useMoodTheme() (+14 more)
+Cohesion: 0.07
+Nodes (32): ThemeToggle(), applyMoodThemeToDom(), dispatchMoodPreview(), getLatestTodayMood(), isValidMoodLevel(), MOOD_THEME_META, MoodLevel, MoodThemeInfo (+24 more)
 
 ### Community 841 - "Community 841"
 Cohesion: 0.20
@@ -3445,11 +3491,11 @@ Nodes (6): xcode-project-setup, commit, computedHash, skillPath, source, sourceT
 
 ### Community 878 - "Community 878"
 Cohesion: 0.13
-Nodes (12): _contrast_ratio(), _derive_dark_palette(), _palette_is_dark(), WCAG relative luminance of a #RRGGBB string, or None if unparseable., True when a colors.csv row's Background is a dark surface., WCAG contrast ratio for two hex colors, or None if either is invalid., Keep product brand tokens while deriving accessible dark surfaces., Pick the highest-ranked palette matching the resolved mode.      Only the dark c (+4 more)
+Nodes (9): _filter_anti_patterns_for_mode(), _palette_is_dark(), True when a colors.csv row's Background is a dark surface., Pick the highest-ranked palette matching the resolved mode.      Only the dark c, Drop "avoid dark mode" advice once dark mode is the resolved answer., _select_palette_for_mode(), TestAntiPatternGating, TestLuminance (+1 more)
 
 ### Community 879 - "Community 879"
-Cohesion: 0.19
-Nodes (18): Boolean, ChatMessage, Color, DawaGPTViewModel, List, Modifier, Pair, String (+10 more)
+Cohesion: 0.18
+Nodes (19): Boolean, ChatMessage, Color, DawaGPTViewModel, List, Modifier, Pair, String (+11 more)
 
 ### Community 880 - "Community 880"
 Cohesion: 0.40
@@ -3464,8 +3510,8 @@ Cohesion: 0.40
 Nodes (4): mockPatients, { mockToast, mockCheckHolisticSafety, mockCheckInteractions, mockCheckFdaMultiSafety, testState }, { mockToast, mockCheckHolisticSafety, testState }, mockUserProfile
 
 ### Community 883 - "Community 883"
-Cohesion: 0.19
-Nodes (22): Boolean, Context, Double, Int, List, NativeLocationManager, String, MapLibreMap (+14 more)
+Cohesion: 0.16
+Nodes (27): Boolean, Color, Context, Double, Int, List, Modifier, NativeLocationManager (+19 more)
 
 ### Community 885 - "Community 885"
 Cohesion: 0.40
@@ -3504,8 +3550,8 @@ Cohesion: 0.11
 Nodes (17): 1. Cache expensive computations in composable body, 1. Main thread blocking, offloading, and caching, 1. Prohibit direct side-effects in composable bodies, 2. Avoid heavy object allocations in composition, 2. Prohibit `LaunchedEffect` for non-suspend operations, 2. Side effect execution and lifecycle rules, 3. Lifecycle-aware flow collection (`collectAsStateWithLifecycle`), 3. Offload I/O and heavy work to `Dispatchers.IO` with `produceState` (+9 more)
 
 ### Community 894 - "Community 894"
-Cohesion: 0.18
-Nodes (16): Boolean, DoseLog, Int, List, Modifier, NativeAlarmManager, NativeHapticsManager, Patient (+8 more)
+Cohesion: 0.17
+Nodes (17): Boolean, DoseLog, Int, List, Modifier, NativeAlarmManager, NativeHapticsManager, Patient (+9 more)
 
 ### Community 895 - "Community 895"
 Cohesion: 0.50
@@ -3536,8 +3582,8 @@ Cohesion: 0.37
 Nodes (13): int, Path, str, audit_text(), extract_html_prose(), extract_latex_prose(), extract_markdown_prose(), load_prose() (+5 more)
 
 ### Community 925 - "Community 925"
-Cohesion: 0.22
-Nodes (20): Boolean, Color, DawaRepository, Dp, Float, ImageVector, Medicine, Modifier (+12 more)
+Cohesion: 0.18
+Nodes (25): DawaRepository, Boolean, Color, DawaRepository, Dp, Float, ImageVector, Medicine (+17 more)
 
 ### Community 926 - "Community 926"
 Cohesion: 0.19
@@ -3596,8 +3642,8 @@ Cohesion: 0.20
 Nodes (9): 1. Authoritative Medication Alarms & Android 14/15/16 Compliance, 2. AES-256 SQLCipher & Offline-First Persistence (`DawaDatabase.kt`), 2. Render Backend (`/api/v1`) & Cross-Platform Firestore Parity, 3. MapLibre Offline-Capable Vector Maps (`PharmacyFinderScreen.kt`, `WellnessTravelReportScreens.kt`), 3. Shared Rust Engine Boundary (`rust/` -> `libdawa_search.so`), 4. AES-256 SQLCipher, Shared Rust JNI & APK Size Discipline, 4. Seamless Capacitor -> Kotlin Native OTA Upgrade (`NativeAppUpdater`), 5. Seamless Capacitor -> Kotlin Native OTA Upgrade (`NativeAppUpdater`) (+1 more)
 
 ### Community 943 - "Community 943"
-Cohesion: 0.50
-Nodes (4): _exact_row_identity(), Return non-empty public identities from ordinary and alias fields., Return one row whose stable public identity exactly matches the query., _row_identities()
+Cohesion: 0.33
+Nodes (6): _exact_row_identity(), Return non-empty public identities from ordinary and alias fields., Resolve an explicit style identity without opening generic variant ranking., Return one row whose stable public identity exactly matches the query., _row_identities(), _style_identity()
 
 ### Community 944 - "Community 944"
 Cohesion: 0.33
@@ -3661,7 +3707,7 @@ Nodes (5): Dawa Lens Edge HTR — Training & ONNX Quantization Pipeline, Directo
 
 ### Community 962 - "Community 962"
 Cohesion: 0.03
-Nodes (103): AchievementOverlayProps, ACTION_CARDS, ActionCardItem, DawaGPTOfflineModal(), DawaGPTOfflineModalProps, FeatureSlideshow(), SLIDE_THEMES, SlideItem (+95 more)
+Nodes (93): AchievementOverlayProps, BottomNav(), useButtonNavDetection(), useSmartHideBottomNav(), useSwipeToReveal(), ACTION_CARDS, ActionCardItem, DawaGPTOfflineModal() (+85 more)
 
 ### Community 963 - "Community 963"
 Cohesion: 0.67
@@ -3671,25 +3717,9 @@ Nodes (3): stack-swiftui-navigation, minimumGrade, withinTop
 Cohesion: 0.33
 Nodes (6): B(), c(), fchmod(), fchown(), fstat(), Tb()
 
-### Community 966 - "Community 966"
-Cohesion: 0.31
-Nodes (10): onForeground(), checkMissedDoses(), executeScheduleReminders(), patientChannelId(), reconcileAuthoritativeSchedules(), scheduleAdjustmentNotification(), scheduleRefillNotifications(), scheduleReminders() (+2 more)
-
-### Community 968 - "Community 968"
-Cohesion: 0.40
-Nodes (5): TailwindConfigGenerator.write_config, excluded_lines, executed_lines, missing_lines, summary
-
-### Community 969 - "Community 969"
-Cohesion: 0.40
-Nodes (5): TestShadcnInstaller.test_check_shadcn_config_exists, excluded_lines, executed_lines, missing_lines, summary
-
-### Community 972 - "Community 972"
-Cohesion: 0.40
-Nodes (5): TestShadcnInstaller.test_get_installed_components_with_files, excluded_lines, executed_lines, missing_lines, summary
-
 ### Community 973 - "Community 973"
-Cohesion: 0.13
-Nodes (17): useNativeExperience(), hasNetwork(), initLifecycle(), deferToIdle(), IdleDeadline, IdleRequestCallback, cleanVersion(), fetchLatestRelease() (+9 more)
+Cohesion: 0.19
+Nodes (14): hasNetwork(), initLifecycle(), deferToIdle(), cleanVersion(), fetchLatestRelease(), isNewerVersion(), UpdateInfo, AppUpdater (+6 more)
 
 ## Knowledge Gaps
 - **5908 isolated node(s):** `$comment`, `type`, `oneOf`, `Path`, `Any` (+5903 more)
@@ -3700,16 +3730,16 @@ Nodes (17): useNativeExperience(), hasNetwork(), initLifecycle(), deferToIdle(),
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `device` connect `Community 307` to `Community 0`, `Community 742`?**
-  _High betweenness centrality (0.023) - this node is a cross-community bridge._
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Why does `DateTime` connect `Community 614` to `Community 640`, `Community 67`, `Community 616`, `Community 938`, `Community 74`, `Community 204`, `Community 656`, `Community 626`, `Community 534`, `Community 667`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Why does `Random` connect `Community 374` to `Community 456`, `Community 826`, `Community 307`, `Community 204`?**
-  _High betweenness centrality (0.019) - this node is a cross-community bridge._
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **What connects `A regex matching `word` and its inflections.      Strip a trailing e/ed/ing/ly t`, `Fold the typographic variants back to the plain ones the rules match.      A non`, `What a visitor actually reads. Script/style stripped, tags removed.` to the rest of the system?**
   _6201 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Community 0` be split into smaller, more focused modules?**
-  _Cohesion score 0.04049416609471517 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.054414414414414414 - nodes in this community are weakly interconnected._
 - **Should `Community 1` be split into smaller, more focused modules?**
-  _Cohesion score 0.07847082494969819 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.04553492484526967 - nodes in this community are weakly interconnected._
 - **Should `Community 2` be split into smaller, more focused modules?**
-  _Cohesion score 0.10099573257467995 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.10756302521008404 - nodes in this community are weakly interconnected._
