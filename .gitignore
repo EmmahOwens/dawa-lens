@@ -97,3 +97,13 @@ report/*.lot
 report/*.out
 report/*.synctex.gz
 report/*.toc
+
+# ML datasets, checkpoints, and exported models
+ml/data/
+!ml/data/uganda_emlu_test_template.csv
+ml/checkpoints/
+ml/exports/
+ml/runs/
+*.onnx
+*.pt
+*.pth
