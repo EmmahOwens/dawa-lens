@@ -10,6 +10,7 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
 import android.graphics.PointF
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -73,7 +74,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -81,6 +84,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -126,6 +130,7 @@ import com.dawainnovation.lens.core.util.NativePdfReportGenerator
 import com.dawainnovation.lens.ui.components.BouncingPillsLoader
 import com.dawainnovation.lens.ui.components.ClinicalEcgPulseTrace
 import com.dawainnovation.lens.ui.components.ClinicalEcgTelemetryBadge
+import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
 import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialCard
@@ -135,6 +140,8 @@ import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
+import com.dawainnovation.lens.ui.components.HairlineFigureKind
+import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
 import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.components.LottieMoji
 import com.dawainnovation.lens.ui.components.PageLoader
@@ -146,6 +153,10 @@ import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
+import com.dawainnovation.lens.ui.theme.rememberReducedMotion
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -4042,6 +4053,224 @@ private data class EmotionalWellnessSummary(
     val topSymptoms: List<Pair<String, Int>>,
 )
 
+private fun dossierTierColor(score: Number): Color {
+    val v = score.toDouble()
+    return when {
+        v >= 85.0 -> Color(0xFF34D399)
+        v >= 65.0 -> Color(0xFFFBBF24)
+        else -> Color(0xFFFB7185)
+    }
+}
+
+private fun dossierRefCode(patientName: String, adherenceScore: Int, logCount: Int): String {
+    var hash = 0
+    val str = "$patientName-$adherenceScore-$logCount"
+    for (ch in str) {
+        hash = (hash shl 5) - hash + ch.code
+    }
+    val raw = kotlin.math.abs(hash.toLong()).toString(36).uppercase(Locale.US).take(6).padEnd(6, 'X')
+    return "DL-$raw"
+}
+
+@Composable
+private fun AdherenceChronoRingCanvas(
+    score: Int,
+    days: List<VitalityDataPoint>,
+    patientName: String,
+    modifier: Modifier = Modifier,
+) {
+    val typo = DawaTheme.typography
+    val reducedMotion = rememberReducedMotion()
+    val clamped = score.coerceIn(0, 100)
+    val accentColor = dossierTierColor(clamped)
+    val startColor = when {
+        clamped >= 85 -> Color(0xFF6EE7B7)
+        clamped >= 65 -> Color(0xFFFDE68A)
+        else -> Color(0xFFFDA4AF)
+    }
+    val endColor = when {
+        clamped >= 85 -> Color(0xFF0D9488)
+        clamped >= 65 -> Color(0xFFD97706)
+        else -> Color(0xFFE11D48)
+    }
+
+    val progress = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(clamped, reducedMotion) {
+        if (reducedMotion) {
+            progress.snapTo(1f)
+        } else {
+            progress.snapTo(0f)
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 1150, easing = DawaMotion.EditorialOut),
+            )
+        }
+    }
+
+    val displayedScore = (clamped * progress.value).roundToInt()
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(192.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val radius = size.minDimension * 0.39f
+                        val innerTickR = radius + 12.dp.toPx()
+                        val outerTickR = radius + 19.dp.toPx()
+                        val arcTopLeft = Offset(cx - radius, cy - radius)
+                        val arcSize = Size(radius * 2f, radius * 2f)
+                        val trackStroke = Stroke(width = 8.dp.toPx(), cap = StrokeCap.Round)
+                        val progStroke = Stroke(width = 8.5.dp.toPx(), cap = StrokeCap.Round)
+                        val glowStroke = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+                        val bezelStroke = Stroke(
+                            width = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 10f), 0f),
+                        )
+                        val sweepBrush = Brush.sweepGradient(
+                            0f to startColor,
+                            0.55f to accentColor,
+                            1f to endColor,
+                            center = Offset(cx, cy),
+                        )
+                        val tickPoints = days.take(7).mapIndexed { idx, dp ->
+                            val angleRad = ((-90.0 + idx * (360.0 / 7.0)) * PI / 180.0)
+                            val c = cos(angleRad).toFloat()
+                            val s = sin(angleRad).toFloat()
+                            Triple(
+                                Offset(cx + innerTickR * c, cy + innerTickR * s),
+                                Offset(cx + outerTickR * c, cy + outerTickR * s),
+                                dossierTierColor(dp.adherence),
+                            )
+                        }
+                        onDrawBehind {
+                            // Outer subtle compass bezel
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.09f),
+                                radius = radius + 15.5.dp.toPx(),
+                                center = Offset(cx, cy),
+                                style = bezelStroke,
+                            )
+                            // 7 radial day-status notches
+                            tickPoints.forEach { (p1, p2, col) ->
+                                drawLine(
+                                    color = col.copy(alpha = 0.92f),
+                                    start = p1,
+                                    end = p2,
+                                    strokeWidth = 3.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                )
+                            }
+                            // Inner dark glass disc & track
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.04f),
+                                radius = radius,
+                                center = Offset(cx, cy),
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.13f),
+                                radius = radius,
+                                center = Offset(cx, cy),
+                                style = trackStroke,
+                            )
+                            val sweep = (clamped / 100f) * 360f * progress.value
+                            if (sweep > 0.5f) {
+                                drawArc(
+                                    color = accentColor.copy(alpha = 0.22f),
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = arcTopLeft,
+                                    size = arcSize,
+                                    style = glowStroke,
+                                )
+                                drawArc(
+                                    brush = sweepBrush,
+                                    startAngle = -90f,
+                                    sweepAngle = sweep,
+                                    useCenter = false,
+                                    topLeft = arcTopLeft,
+                                    size = arcSize,
+                                    style = progStroke,
+                                )
+                            }
+                        }
+                    },
+            )
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "7-DAY SCORE",
+                    style = typo.monoEyebrow.copy(
+                        fontSize = 8.5.sp,
+                        letterSpacing = 1.6.sp,
+                        color = Color.White.copy(alpha = 0.58f),
+                    ),
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 46.sp,
+                                fontWeight = FontWeight.Light,
+                                color = Color.White,
+                            )
+                        ) {
+                            append("$displayedScore")
+                        }
+                        withStyle(
+                            SpanStyle(
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Light,
+                                color = Color.White.copy(alpha = 0.55f),
+                            )
+                        ) {
+                            append("%")
+                        }
+                    },
+                    style = typo.metricNumeral,
+                )
+                Spacer(Modifier.height(4.dp))
+                Surface(
+                    shape = DawaShapes.pill,
+                    color = accentColor.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+                ) {
+                    Text(
+                        text = when {
+                            clamped >= 85 -> "OPTIMAL"
+                            clamped >= 65 -> "STEADY"
+                            else -> "NEEDS FOCUS"
+                        },
+                        style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = accentColor),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = patientName.uppercase(Locale.US),
+            style = typo.monoEyebrow.copy(
+                fontSize = 9.sp,
+                letterSpacing = 1.6.sp,
+                color = Color.White.copy(alpha = 0.56f),
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReportScreen(
@@ -4056,6 +4285,7 @@ fun ReportScreen(
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     val userProfile by repository.userProfile.collectAsState()
     val patients by repository.patients.collectAsState()
@@ -4081,6 +4311,26 @@ fun ReportScreen(
     val adherenceScore = remember(vitalityPoints) {
         if (vitalityPoints.isEmpty()) 100 else vitalityPoints.map { it.adherence }.average().roundToInt()
     }
+    val isOptimal = adherenceScore >= 85
+    val refCode = remember(patientName, adherenceScore, doseLogs.size) {
+        dossierRefCode(patientName, adherenceScore, doseLogs.size)
+    }
+    val dateRangeLabel = remember {
+        val fmt = SimpleDateFormat("MMM d", Locale.US)
+        val end = Date()
+        val start = Date(end.time - 6L * 86_400_000L)
+        "${fmt.format(start)} – ${fmt.format(end)}".uppercase(Locale.US)
+    }
+    val sevenDayDoseStats = remember(doseLogs) {
+        val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
+        val recent = doseLogs.filter { l ->
+            (ScheduleLogic.parseIsoToDate(l.scheduledTime.ifBlank { l.actionTime })?.time ?: 0L) >= cutoff
+        }
+        recent.count { it.action == "taken" } to recent.size
+    }
+    var selectedDayIdx by remember { mutableIntStateOf(6) }
+    val clampedDayIdx = selectedDayIdx.coerceIn(0, (vitalityPoints.size - 1).coerceAtLeast(0))
+    val selectedDay = vitalityPoints.getOrNull(clampedDayIdx)
 
     val emotionalStats = remember(wellnessLogs) {
         val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
@@ -4113,6 +4363,12 @@ fun ReportScreen(
     var assessmentLoading by remember { mutableStateOf(false) }
     var exportingPdf by remember { mutableStateOf(false) }
     var showPreviewDialog by remember { mutableStateOf(false) }
+
+    val heroReveal = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) heroReveal.snapTo(1f)
+        else heroReveal.animateTo(1f, tween(620, easing = DawaMotion.EditorialOut))
+    }
 
     suspend fun loadClinicalAssessment(force: Boolean = false) {
         if (!force && clinicalAssessment != null) return
@@ -4151,6 +4407,7 @@ fun ReportScreen(
         exportingPdf = true
         scope.launch {
             val lines = buildList {
+                add("Reference: $refCode")
                 add("Generated: ${SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US).format(Date())}")
                 add("Patient: $patientName ($patientAge · $patientGender)")
                 add("7-Day Adherence Score: $adherenceScore%")
@@ -4187,7 +4444,7 @@ fun ReportScreen(
             }
             val safeName = patientName.replace(Regex("[^A-Za-z0-9]"), "_")
             val pdfUri = pdfGenerator.generateAndShareCareReport(
-                title = "Dawa Lens — Clinical Care Report",
+                title = "Dawa Lens — Clinical Care Dossier ($refCode)",
                 patientLabel = patientName,
                 summaryLines = lines,
                 fileNamePrefix = "DawaLens_Report_$safeName",
@@ -4209,7 +4466,7 @@ fun ReportScreen(
     fun shareTextSummary() {
         haptics.selection(view)
         val summaryText = buildString {
-            appendLine("Medical Report Summary for $patientName")
+            appendLine("Clinical Care Dossier ($refCode) — $patientName")
             appendLine("Date: ${SimpleDateFormat("MMMM d, yyyy", Locale.US).format(Date())}")
             appendLine("7-Day Adherence Score: $adherenceScore%")
             appendLine()
@@ -4228,7 +4485,7 @@ fun ReportScreen(
         context.startActivity(Intent.createChooser(intent, "Share Care Report").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    // Preview Modal (`ReportPage.tsx` lines 1082-1140)
+    // Clinical Dossier Preview Modal
     if (showPreviewDialog) {
         Dialog(
             onDismissRequest = { showPreviewDialog = false },
@@ -4237,8 +4494,8 @@ fun ReportScreen(
             Surface(
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
-                    .heightIn(max = 640.dp),
-                shape = RoundedCornerShape(22.dp),
+                    .heightIn(max = 660.dp),
+                shape = RoundedCornerShape(24.dp),
                 color = palette.card,
                 border = BorderStroke(1.dp, palette.border),
             ) {
@@ -4250,13 +4507,18 @@ fun ReportScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = "REPORT PREVIEW",
-                            style = typo.monoEyebrow.copy(fontSize = 10.5.sp, color = palette.mutedForeground),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                        )
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "DOSSIER PREVIEW",
+                                style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground),
+                            )
+                            Text(
+                                text = "$refCode · $dateRangeLabel",
+                                style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.primary),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 modifier = Modifier
@@ -4264,7 +4526,7 @@ fun ReportScreen(
                                     .clip(DawaShapes.pill)
                                     .clickable { exportAndSharePdf() },
                                 shape = DawaShapes.pill,
-                                color = palette.primary.copy(alpha = 0.10f),
+                                color = palette.primary.copy(alpha = 0.12f),
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp),
@@ -4291,9 +4553,29 @@ fun ReportScreen(
                             .padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Text("Dawa Lens Clinical Care Dossier", style = typo.headlineSmall.copy(fontWeight = FontWeight.Bold))
-                        Text("Patient: $patientName · $patientAge · $patientGender", style = typo.caption.copy(color = palette.mutedForeground))
-                        Text("7-Day Adherence Score: $adherenceScore%", style = typo.titleMedium.copy(color = palette.primary, fontWeight = FontWeight.Bold))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Dawa Lens Clinical Care Dossier", style = typo.headlineSmall.copy(fontWeight = FontWeight.Bold))
+                                Text("$patientName · $patientAge · $patientGender", style = typo.caption.copy(color = palette.mutedForeground))
+                            }
+                            Surface(
+                                shape = DawaShapes.pill,
+                                color = dossierTierColor(adherenceScore).copy(alpha = 0.14f),
+                            ) {
+                                Text(
+                                    text = "$adherenceScore%",
+                                    style = typo.labelLarge.copy(
+                                        color = dossierTierColor(adherenceScore),
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
+                        }
                         HorizontalDivider(color = palette.border)
                         clinicalAssessment?.let { ca ->
                             Text("EXECUTIVE SUMMARY", style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 9.5.sp))
@@ -4303,8 +4585,11 @@ fun ReportScreen(
                         if (medicines.isEmpty()) {
                             Text("No active medications listed.", style = typo.caption.copy(color = palette.mutedForeground))
                         } else {
-                            medicines.forEach { m ->
-                                Text("• ${m.name} — ${m.dosage}", style = typo.bodySmall)
+                            medicines.forEachIndexed { idx, m ->
+                                Text(
+                                    text = "${String.format(Locale.US, "%02d", idx + 1)}  ${m.name} — ${m.dosage}",
+                                    style = typo.bodySmall,
+                                )
                             }
                         }
                     }
@@ -4313,171 +4598,619 @@ fun ReportScreen(
         }
     }
 
+    val heroBaseColor = if (isOptimal) Color(0xFF061C17) else Color(0xFF071426)
+    val heroBorderColor = if (isOptimal) Color(0xFF6EE7B7).copy(alpha = 0.25f) else Color(0xFF93C5FD).copy(alpha = 0.24f)
+    val heroTierDot = dossierTierColor(adherenceScore)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        // 01 / Editorial Split Hero with Primary Export Actions
-        ScreenHeroImage(
-            indexLabel = "01",
-            assetPath = "images/screens/care-report.webp",
-            alt = "Doctor and patient reviewing a printed health summary report together",
-            eyebrow = "Clinical Dossier · Physician Ready",
-            title = "Care Report",
-            accentWord = "Report",
-            subtitle = "Shareable 7-day adherence, active regimen, and wellness summary for $patientName.",
-            actions = {
+        // ─── 01 / Cinematic Inset Clinical Dossier Hero Stage ───
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(heroBaseColor)
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.34f),
+                        0.28f to heroBorderColor,
+                        0.72f to heroBorderColor.copy(alpha = 0.14f),
+                        1f to Color.White.copy(alpha = 0.22f),
+                    ),
+                    shape = RoundedCornerShape(28.dp),
+                ),
+        ) {
+            // Atmospheric photograph + directional scrim + cached micro-grain
+            DawaAssetImage(
+                assetPath = "images/screens/care-report.webp",
+                contentDescription = "Clinical care report background",
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = 0.30f },
+            )
+            Spacer(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithCache {
+                        val hScrim = Brush.horizontalGradient(
+                            0f to heroBaseColor.copy(alpha = 0.96f),
+                            0.55f to heroBaseColor.copy(alpha = 0.78f),
+                            1f to heroBaseColor.copy(alpha = 0.90f),
+                        )
+                        val vScrim = Brush.verticalGradient(
+                            0f to heroBaseColor.copy(alpha = 0.50f),
+                            0.45f to Color.Transparent,
+                            1f to heroBaseColor.copy(alpha = 0.97f),
+                        )
+                        val grainPoints = List(160) { i ->
+                            Offset(
+                                x = ((i * 73) % 997) / 997f * size.width,
+                                y = ((i * 151) % 991) / 991f * size.height,
+                            )
+                        }
+                        onDrawBehind {
+                            drawRect(brush = hScrim)
+                            drawRect(brush = vScrim)
+                            grainPoints.forEach { pt ->
+                                drawCircle(Color.White.copy(alpha = 0.036f), radius = 1f, center = pt)
+                            }
+                        }
+                    },
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+                    .graphicsLayer {
+                        alpha = heroReveal.value
+                        translationY = (1f - heroReveal.value) * 18f
+                    },
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                // Top architectural folio bar
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(heroTierDot),
+                        )
+                        Text(
+                            text = "01 / CLINICAL DOSSIER",
+                            style = typo.monoEyebrow.copy(
+                                fontSize = 9.5.sp,
+                                color = Color.White.copy(alpha = 0.80f),
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Surface(
-                        modifier = Modifier
-                            .height(42.dp)
-                            .clip(DawaShapes.pill)
-                            .clickable(enabled = !exportingPdf) { exportAndSharePdf() },
                         shape = DawaShapes.pill,
-                        color = palette.primary,
+                        color = Color.White.copy(alpha = 0.07f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 16.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Icon(DawaIcons.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Icon(
+                                DawaIcons.ShieldCheck,
+                                contentDescription = null,
+                                tint = heroTierDot,
+                                modifier = Modifier.size(12.dp),
+                            )
                             Text(
-                                text = if (exportingPdf) "PDF…" else "PDF",
-                                style = typo.labelMedium.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
+                                text = refCode,
+                                style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.90f)),
                             )
                         }
                     }
-
-                    EditorialIconActionButton(
-                        icon = DawaIcons.Eye,
-                        contentDescription = "Preview Report",
-                        onClick = { showPreviewDialog = true },
-                        size = 42.dp,
-                        iconSize = 18.dp,
-                    )
-
-                    EditorialIconActionButton(
-                        icon = DawaIcons.Share2,
-                        contentDescription = "Share Summary",
-                        onClick = { shareTextSummary() },
-                        size = 42.dp,
-                        iconSize = 18.dp,
-                    )
                 }
-            },
-        )
 
-        // 02 / Luminous Clinical Sapphire / Emerald 7-Day Adherence Rating Panel (`ReportPage.tsx` lines 640-685)
-        EditorialPanelCard(
-            tone = if (adherenceScore >= 85) JewelTone.EMERALD else JewelTone.SAPPHIRE,
-            cornerRadius = 26.dp,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                EditorialEyebrow(
-                    index = "02",
-                    label = "7-Day Adherence Rating",
-                    dotColor = when {
-                        adherenceScore >= 85 -> Color(0xFF34D399)
-                        adherenceScore >= 65 -> Color(0xFFFBBF24)
-                        else -> Color(0xFFFB7185)
-                    },
-                    onDark = true,
-                )
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
 
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                // Headline + Subtitle
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = buildAnnotatedString {
-                            withStyle(SpanStyle(fontSize = 52.sp, fontWeight = FontWeight.Light, color = Color.White)) {
-                                append("$adherenceScore")
+                            withStyle(SpanStyle(color = Color.White)) {
+                                append("Clinical Care\n")
                             }
-                            withStyle(SpanStyle(fontSize = 24.sp, color = Color.White.copy(alpha = 0.52f))) {
-                                append("%")
+                            withStyle(
+                                typo.serifAccent.toSpanStyle().copy(
+                                    color = Color.White.copy(alpha = 0.70f),
+                                    fontSize = 40.sp,
+                                )
+                            ) {
+                                append("Dossier.")
                             }
                         },
-                        style = typo.metricNumeral,
+                        style = typo.displayLarge.copy(fontSize = 36.sp, lineHeight = 36.sp),
                     )
                     Text(
-                        text = "OVERALL SCORE",
-                        style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.58f)),
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        text = when {
+                            adherenceScore >= 90 -> "Seven-day summary for $patientName ($patientAge · $patientGender) — exceptional consistency, physician ready."
+                            adherenceScore >= 70 -> "Seven-day summary for $patientName ($patientAge · $patientGender) — steady adherence with key intervals below."
+                            else -> "Seven-day summary for $patientName ($patientAge · $patientGender) — review missed windows and action items below."
+                        },
+                        style = typo.bodySmall.copy(
+                            color = Color.White.copy(alpha = 0.75f),
+                            lineHeight = 19.sp,
+                        ),
                     )
                 }
 
-                Text(
-                    text = when {
-                        adherenceScore >= 90 -> "Excellent tracking consistency across the past 7 days."
-                        adherenceScore >= 70 -> "Steady adherence with a few missed intervals to review."
-                        else -> "Adherence is below target. Consider adding backup reminder windows."
-                    },
-                    style = typo.bodySmall.copy(color = Color.White.copy(alpha = 0.76f), lineHeight = 19.sp),
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = Color.White.copy(alpha = 0.09f),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                // Centered Orbital Clinical Adherence Chrono-Ring
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text("PATIENT PROFILE", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.52f)))
-                        Spacer(Modifier.height(2.dp))
-                        Text(patientName, style = typo.labelLarge.copy(color = Color.White, fontWeight = FontWeight.Medium))
-                        Text("$patientAge · $patientGender", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.60f)))
+                    AdherenceChronoRingCanvas(
+                        score = adherenceScore,
+                        days = vitalityPoints,
+                        patientName = patientName,
+                    )
+                }
+
+                // Action Row: Primary Specular Pill + Liquid-Glass Secondary Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    EditorialPillButton(
+                        text = if (exportingPdf) "Preparing PDF…" else "Export PDF",
+                        enabled = !exportingPdf,
+                        onClick = { exportAndSharePdf() },
+                        containerColor = Color.White,
+                        contentColor = heroBaseColor,
+                        modifier = Modifier.weight(1f),
+                        trailingChip = {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(heroBaseColor),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    DawaIcons.Download,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        },
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable { showPreviewDialog = true },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                DawaIcons.Eye,
+                                contentDescription = "Preview Report",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .clickable { shareTextSummary() },
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                DawaIcons.Share2,
+                                contentDescription = "Share Summary",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = Color.White.copy(alpha = 0.12f))
+
+                // 2x2 Clinical Telemetry Strip
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("7-DAY SCORE", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
+                            Text("$adherenceScore%", style = typo.metricNumeral.copy(fontSize = 22.sp, color = Color.White))
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("ACTIVE REGIMEN", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
+                            Text(
+                                "${medicines.size} ${if (medicines.size == 1) "med" else "meds"}",
+                                style = typo.metricNumeral.copy(fontSize = 22.sp, color = Color.White),
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("DOSES LOGGED", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
+                            Text(
+                                "${sevenDayDoseStats.first}/${sevenDayDoseStats.second}",
+                                style = typo.metricNumeral.copy(fontSize = 22.sp, color = Color.White),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("WELLNESS DAYS", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
+                            Text(
+                                "${emotionalStats?.daysWithData ?: 0}/7",
+                                style = typo.metricNumeral.copy(fontSize = 22.sp, color = Color.White),
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Vitality Trends Section
+        // ─── 02 / Vitality & Adherence Telemetry Chapter ───
+        EditorialCard {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        EditorialEyebrow(
+                            index = "02",
+                            label = "Vitality & Adherence",
+                            dotColor = palette.primary,
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Seven-Day ")
+                                withStyle(typo.serifAccent.toSpanStyle().copy(fontSize = 27.sp, color = palette.mutedForeground)) {
+                                    append("Rhythm.")
+                                }
+                            },
+                            style = typo.displayMedium,
+                            color = palette.foreground,
+                        )
+                    }
+                    ClinicalEcgTelemetryBadge(
+                        label = "LIVE",
+                        accentColor = palette.success,
+                    )
+                }
+
+                if (vitalityPoints.isNotEmpty()) {
+                    // Interactive 7-Day Adherence Pulse Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        vitalityPoints.forEachIndexed { idx, dp ->
+                            val isSelected = idx == clampedDayIdx
+                            val pct = dp.adherence.roundToInt().coerceIn(0, 100)
+                            val barColor = dossierTierColor(pct)
+                            val dayParts = dp.name.split(" ")
+                            val shortDay = dayParts.firstOrNull()?.take(3) ?: dp.name.take(3)
+                            val numDay = dayParts.getOrNull(1).orEmpty()
+
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        haptics.selection(view)
+                                        selectedDayIdx = idx
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) palette.primary.copy(alpha = 0.09f) else palette.secondary.copy(alpha = 0.40f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) palette.primary.copy(alpha = 0.55f) else palette.border,
+                                ),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 2.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = "$pct%",
+                                        style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = palette.foreground),
+                                        maxLines = 1,
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(7.dp)
+                                            .height(48.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.border.copy(alpha = 0.65f)),
+                                        contentAlignment = Alignment.BottomCenter,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .fillMaxHeight((pct / 100f).coerceAtLeast(0.08f))
+                                                .clip(CircleShape)
+                                                .background(barColor),
+                                        )
+                                    }
+                                    Text(
+                                        text = shortDay.uppercase(Locale.US),
+                                        style = typo.monoEyebrow.copy(fontSize = 8.sp, color = palette.mutedForeground),
+                                        maxLines = 1,
+                                    )
+                                    if (numDay.isNotBlank()) {
+                                        Text(
+                                            text = numDay,
+                                            style = typo.caption.copy(fontSize = 9.sp, color = palette.mutedForeground.copy(alpha = 0.72f)),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    selectedDay?.let { sd ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = palette.secondary.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, palette.border),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(dossierTierColor(sd.adherence)),
+                                    )
+                                    Text(
+                                        text = sd.name.uppercase(Locale.US),
+                                        style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.foreground),
+                                    )
+                                }
+                                Text(
+                                    text = buildString {
+                                        append("${sd.adherence.roundToInt()}%")
+                                        append(" · Mood ${sd.mood?.let { String.format(Locale.US, "%.1f", it / 20.0) } ?: "—"}")
+                                        append(" · Energy ${sd.energy?.let { "$it%" } ?: "—"}")
+                                    },
+                                    style = typo.caption.copy(color = palette.mutedForeground, fontWeight = FontWeight.Medium),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (vitalityPoints.isNotEmpty()) {
             VitalityTrendsCanvasCard(points = vitalityPoints)
         }
 
-        // 03 / Emotional Wellness Summary (`ReportPage.tsx` lines 693-810)
-        emotionalStats?.let { es ->
-            val moodTone = when (es.moodLabel) {
-                "Positive" -> palette.success
-                "Neutral" -> palette.warning
-                else -> palette.destructive
-            }
-            EditorialCard {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+        // ─── 03A / Active Regimen & Stock Ledger ───
+        EditorialCard {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         EditorialEyebrow(
-                            index = "03",
-                            label = "Emotional Wellness",
-                            dotColor = Color(0xFFF43F5E),
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            index = "03A",
+                            label = "Active Regimen",
+                            dotColor = palette.primary,
                         )
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Medication ")
+                                withStyle(typo.serifAccent.toSpanStyle().copy(fontSize = 25.sp, color = palette.mutedForeground)) {
+                                    append("Ledger.")
+                                }
+                            },
+                            style = typo.displayMedium.copy(fontSize = 24.sp),
+                            color = palette.foreground,
+                        )
+                    }
+                    Surface(
+                        shape = DawaShapes.pill,
+                        color = palette.secondary,
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        Text(
+                            text = "${medicines.size} ACTIVE",
+                            style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                if (medicines.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = palette.secondary.copy(alpha = 0.30f),
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 22.dp, horizontal = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InteractiveHairlineFigure(
+                                kind = HairlineFigureKind.CAPSULE,
+                                size = 76.dp,
+                                accentColor = palette.primary,
+                            )
+                            Text(
+                                text = "No active prescriptions recorded",
+                                style = typo.titleSmall.copy(color = palette.foreground),
+                            )
+                            Text(
+                                text = "Add medications in Med Vault to include dosage and stock telemetry in your dossier.",
+                                style = typo.caption.copy(color = palette.mutedForeground),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                } else {
+                    HorizontalDivider(color = palette.border)
+                    medicines.forEachIndexed { idx, med ->
+                        val qty = med.currentQuantity
+                        val isLow = qty != null && qty <= 5.0
+                        val badgeColor = when {
+                            isLow -> palette.destructive
+                            qty != null -> palette.success
+                            else -> palette.mutedForeground
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%02d", idx + 1),
+                                style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground.copy(alpha = 0.72f)),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = med.name,
+                                    style = typo.titleSmall.copy(color = palette.foreground, fontWeight = FontWeight.Medium),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = buildString {
+                                        append(med.dosage.ifBlank { "Standard dose" })
+                                        med.frequencyPerDay?.let { f ->
+                                            append(" · ${if (f % 1.0 == 0.0) f.toInt() else f}× daily")
+                                        }
+                                    },
+                                    style = typo.caption.copy(color = palette.mutedForeground),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Surface(
+                                shape = DawaShapes.pill,
+                                color = badgeColor.copy(alpha = 0.11f),
+                                border = BorderStroke(1.dp, badgeColor.copy(alpha = 0.28f)),
+                            ) {
+                                Text(
+                                    text = if (qty != null) "${qty.toInt()} ${med.unit ?: "units"}" else "LOGGED",
+                                    style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = badgeColor),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (idx < medicines.lastIndex) {
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.70f))
+                        }
+                    }
+                    HorizontalDivider(color = palette.border)
+                }
+            }
+        }
+
+        // ─── 03B / Emotional Wellness & Symptom Signature ───
+        EditorialCard {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        EditorialEyebrow(
+                            index = "03B",
+                            label = "Emotional Vitality",
+                            dotColor = Color(0xFFF43F5E),
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Wellness ")
+                                withStyle(typo.serifAccent.toSpanStyle().copy(fontSize = 25.sp, color = palette.mutedForeground)) {
+                                    append("Signal.")
+                                }
+                            },
+                            style = typo.displayMedium.copy(fontSize = 24.sp),
+                            color = palette.foreground,
+                        )
+                    }
+                    emotionalStats?.let { es ->
+                        val moodTone = when (es.moodLabel) {
+                            "Positive" -> palette.success
+                            "Neutral" -> palette.warning
+                            else -> palette.destructive
+                        }
                         Surface(
                             shape = DawaShapes.pill,
                             color = moodTone.copy(alpha = 0.12f),
                         ) {
                             Text(
-                                text = es.moodLabel.uppercase(),
-                                style = typo.monoEyebrow.copy(color = moodTone, fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                text = es.moodLabel.uppercase(Locale.US),
+                                style = typo.monoEyebrow.copy(color = moodTone, fontSize = 9.sp, fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 softWrap = false,
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                             )
                         }
                     }
+                }
 
+                if (emotionalStats != null) {
+                    val es = emotionalStats
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Avg Mood Tile
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp),
@@ -4514,7 +5247,6 @@ fun ReportScreen(
                             }
                         }
 
-                        // Avg Energy Tile
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp),
@@ -4552,28 +5284,47 @@ fun ReportScreen(
                         }
                     }
 
+                    // Hairline consistency meter
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = palette.secondary.copy(alpha = 0.4f),
                         border = BorderStroke(1.dp, palette.border),
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(DawaIcons.Brain, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(15.dp))
-                            Text(
-                                text = "Wellness logged on ${es.daysWithData} of 7 days this week." +
-                                    when {
-                                        es.daysWithData >= 5 -> " Excellent consistency!"
-                                        es.daysWithData >= 3 -> " Keep building the habit."
-                                        else -> " Try to log daily for richer insights."
-                                    },
-                                style = typo.caption.copy(color = palette.mutedForeground, fontWeight = FontWeight.Medium),
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(DawaIcons.Brain, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(14.dp))
+                                    Text("Logging Consistency", style = typo.caption.copy(color = palette.mutedForeground, fontWeight = FontWeight.Medium))
+                                }
+                                Text(
+                                    "${es.daysWithData} / 7 DAYS",
+                                    style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.foreground),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.border.copy(alpha = 0.7f)),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((es.daysWithData / 7f).coerceIn(0f, 1f))
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(palette.primary),
+                                )
+                            }
                         }
                     }
 
@@ -4603,24 +5354,65 @@ fun ReportScreen(
                             }
                         }
                     }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.secondary.copy(alpha = 0.30f),
+                        border = BorderStroke(1.dp, palette.border),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 22.dp, horizontal = 16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(DawaIcons.Heart, contentDescription = null, tint = Color(0xFFF43F5E), modifier = Modifier.size(22.dp))
+                            Text("No wellness check-ins yet", style = typo.titleSmall.copy(color = palette.foreground))
+                            Text(
+                                "Log daily mood, energy, or symptoms in Wellness Hub to correlate treatment feel.",
+                                style = typo.caption.copy(color = palette.mutedForeground),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // 04 / AI Clinical Assessment (`ReportPage.tsx` lines 813-1077 1:1)
+        // ─── 04 / Physician Intelligence — Clinical Briefing ───
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    EditorialEyebrow(
-                        index = "04",
-                        label = "AI Clinical Assessment",
-                        dotColor = palette.primary,
+                    Column(
                         modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            EditorialEyebrow(
+                                index = "04",
+                                label = "Clinical Intelligence",
+                                dotColor = palette.primary,
+                            )
+                        }
+                        Text(
+                            text = buildAnnotatedString {
+                                append("Physician ")
+                                withStyle(typo.serifAccent.toSpanStyle().copy(fontSize = 27.sp, color = palette.mutedForeground)) {
+                                    append("Briefing.")
+                                }
+                            },
+                            style = typo.displayMedium,
+                            color = palette.foreground,
+                        )
+                    }
                     EditorialIconActionButton(
                         icon = DawaIcons.RefreshCw,
                         contentDescription = "Refresh clinical assessment",
@@ -4629,50 +5421,89 @@ fun ReportScreen(
                             haptics.selection(view)
                             scope.launch { loadClinicalAssessment(force = true) }
                         },
-                        size = 40.dp,
+                        size = 42.dp,
                         iconSize = 17.dp,
                     )
                 }
 
                 when {
                     assessmentLoading -> {
-                        PageLoader(inline = true, label = "Generating Clinical Insights...")
+                        PageLoader(inline = true, label = "Synthesizing Clinical Dossier...")
                     }
                     clinicalAssessment != null -> {
                         val ca = clinicalAssessment!!
+                        // Left-accented Executive Summary callout
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = palette.secondary.copy(alpha = 0.45f),
+                            color = palette.secondary.copy(alpha = 0.42f),
                             border = BorderStroke(1.dp, palette.border),
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                DawaMarkdownText(
-                                    markdown = ca.summary,
-                                    textColor = palette.foreground,
-                                    fontSize = 13.5.sp,
-                                    lineHeight = 20.sp,
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(3.dp)
+                                        .fillMaxHeight()
+                                        .background(palette.primary),
                                 )
-
-                                if (!ca.dosagePatterns.isNullOrBlank()) {
-                                    HorizontalDivider(color = palette.border)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "EXECUTIVE SUMMARY",
+                                        style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.primary),
+                                    )
                                     DawaMarkdownText(
-                                        markdown = "**Dosage Patterns:** ${ca.dosagePatterns}",
-                                        textColor = palette.mutedForeground,
+                                        markdown = ca.summary,
+                                        textColor = palette.foreground,
+                                        fontSize = 13.5.sp,
+                                        lineHeight = 20.sp,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (!ca.dosagePatterns.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.card,
+                                border = BorderStroke(1.dp, palette.border),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("DOSAGE PATTERNS", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    DawaMarkdownText(
+                                        markdown = ca.dosagePatterns,
+                                        textColor = palette.foreground.copy(alpha = 0.90f),
                                         fontSize = 12.5.sp,
                                         lineHeight = 18.5.sp,
                                     )
                                 }
+                            }
+                        }
 
-                                if (!ca.lifestyleAnalysis.isNullOrBlank()) {
-                                    HorizontalDivider(color = palette.border)
+                        if (!ca.lifestyleAnalysis.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = palette.card,
+                                border = BorderStroke(1.dp, palette.border),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text("LIFESTYLE & SYMPTOMS", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
                                     DawaMarkdownText(
-                                        markdown = "**Lifestyle & Symptoms:** ${ca.lifestyleAnalysis}",
-                                        textColor = palette.mutedForeground,
+                                        markdown = ca.lifestyleAnalysis,
+                                        textColor = palette.foreground.copy(alpha = 0.90f),
                                         fontSize = 12.5.sp,
                                         lineHeight = 18.5.sp,
                                     )
@@ -4681,30 +5512,31 @@ fun ReportScreen(
                         }
 
                         if (ca.insights.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("OBSERVED PATTERNS", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
-                                ca.insights.forEach { pattern ->
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = palette.secondary.copy(alpha = 0.35f),
-                                        border = BorderStroke(1.dp, palette.border),
+                                HorizontalDivider(color = palette.border)
+                                ca.insights.forEachIndexed { idx, pattern ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.Top,
                                     ) {
-                                        Row(
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(13.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            verticalAlignment = Alignment.Top,
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.primary.copy(alpha = 0.11f))
+                                                .border(1.dp, palette.primary.copy(alpha = 0.25f), CircleShape),
+                                            contentAlignment = Alignment.Center,
                                         ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(CircleShape)
-                                                    .background(palette.primary.copy(alpha = 0.12f)),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.primary, modifier = Modifier.size(12.dp))
-                                            }
+                                            Text(
+                                                text = String.format(Locale.US, "%02d", idx + 1),
+                                                style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.primary),
+                                            )
+                                        }
+                                        Box(modifier = Modifier.weight(1f)) {
                                             DawaMarkdownText(
                                                 markdown = pattern,
                                                 textColor = palette.foreground,
@@ -4713,7 +5545,11 @@ fun ReportScreen(
                                             )
                                         }
                                     }
+                                    if (idx < ca.insights.lastIndex) {
+                                        HorizontalDivider(color = palette.border.copy(alpha = 0.7f))
+                                    }
                                 }
+                                HorizontalDivider(color = palette.border)
                             }
                         }
 
@@ -4727,12 +5563,12 @@ fun ReportScreen(
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
                                         color = palette.warning.copy(alpha = 0.07f),
-                                        border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.22f)),
+                                        border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.24f)),
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(13.dp),
+                                                .padding(14.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
@@ -4767,7 +5603,7 @@ fun ReportScreen(
                                 Icon(DawaIcons.Info, contentDescription = null, tint = palette.mutedForeground, modifier = Modifier.size(28.dp))
                                 Text(
                                     text = if (doseLogs.isNotEmpty() || medicines.isNotEmpty()) {
-                                        "TAP GENERATE TO COMPUTE CLINICAL ASSESSMENT"
+                                        "TAP GENERATE TO SYNTHESIZE CLINICAL BRIEFING"
                                     } else {
                                         "NO MEDICATION OR DOSE DATA AVAILABLE YET"
                                     },
@@ -4783,7 +5619,7 @@ fun ReportScreen(
                                         Icon(DawaIcons.Sparkles, contentDescription = null, tint = palette.primary, modifier = Modifier.size(13.dp))
                                         Spacer(Modifier.width(6.dp))
                                         Text(
-                                            text = "Generate Assessment",
+                                            text = "Generate Clinical Briefing",
                                             style = typo.caption.copy(fontWeight = FontWeight.SemiBold),
                                             maxLines = 1,
                                             softWrap = false,

@@ -29,6 +29,7 @@ import okhttp3.sse.EventSources
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
@@ -199,6 +200,45 @@ interface DawaApiService {
 
     @DELETE("doselogs/{id}")
     suspend fun deleteDoseLog(@Path("id") id: String): JsonObject
+
+    @GET("sync/snapshot")
+    suspend fun getSyncSnapshot(): JsonObject
+
+    @POST("medicines")
+    suspend fun createMedicine(@Body body: JsonObject): JsonObject
+
+    @PATCH("medicines/{id}")
+    suspend fun updateMedicine(@Path("id") id: String, @Body body: JsonObject): JsonObject
+
+    @DELETE("medicines/{id}")
+    suspend fun deleteMedicine(@Path("id") id: String): JsonObject
+
+    @POST("reminders")
+    suspend fun createReminder(@Body body: JsonObject): JsonObject
+
+    @PATCH("reminders/{id}")
+    suspend fun updateReminder(@Path("id") id: String, @Body body: JsonObject): JsonObject
+
+    @DELETE("reminders/{id}")
+    suspend fun deleteReminder(@Path("id") id: String): JsonObject
+
+    @POST("patients")
+    suspend fun createPatient(@Body body: JsonObject): JsonObject
+
+    @PATCH("patients/{id}")
+    suspend fun updatePatient(@Path("id") id: String, @Body body: JsonObject): JsonObject
+
+    @DELETE("patients/{id}")
+    suspend fun deletePatient(@Path("id") id: String): JsonObject
+
+    @POST("wellness")
+    suspend fun createWellnessLog(@Body body: JsonObject): JsonObject
+
+    @DELETE("wellness/{id}")
+    suspend fun deleteWellnessLog(@Path("id") id: String): JsonObject
+
+    @POST("users")
+    suspend fun upsertUser(@Body body: JsonObject): JsonObject
 }
 
 sealed interface SseChatEvent {

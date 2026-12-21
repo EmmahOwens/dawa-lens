@@ -29,6 +29,8 @@ object NativeRecurrenceStore {
         val lastScheduledTrigger: Long = 0L,
         val patientId: String? = null,
         val patientName: String? = null,
+        val medicineName: String = "",
+        val dose: String = "",
     ) {
         fun toEngineSchedule() = NativeRecurrenceEngine.ReminderSchedule(
             id = id,
@@ -65,6 +67,8 @@ object NativeRecurrenceStore {
                 put("lastScheduledTrigger", r.lastScheduledTrigger)
                 if (r.patientId != null) put("patientId", r.patientId)
                 if (r.patientName != null) put("patientName", r.patientName)
+                if (r.medicineName.isNotEmpty()) put("medicineName", r.medicineName)
+                if (r.dose.isNotEmpty()) put("dose", r.dose)
             }
             array.put(obj)
         }
@@ -101,6 +105,8 @@ object NativeRecurrenceStore {
                         lastScheduledTrigger = obj.optLong("lastScheduledTrigger", 0L),
                         patientId = obj.optString("patientId").takeIf { it.isNotEmpty() && !obj.isNull("patientId") },
                         patientName = obj.optString("patientName").takeIf { it.isNotEmpty() && !obj.isNull("patientName") },
+                        medicineName = obj.optString("medicineName", ""),
+                        dose = obj.optString("dose", ""),
                     )
                 )
             }

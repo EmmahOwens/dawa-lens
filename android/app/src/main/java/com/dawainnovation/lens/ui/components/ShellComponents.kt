@@ -70,23 +70,25 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -125,7 +127,7 @@ fun FloatingBottomDock(
     modifier: Modifier = Modifier,
     backdropLayer: GraphicsLayer? = null,
     backdropRootOffset: Offset = Offset.Zero,
-    backdropDrawTick: Int = 0,
+    backdropTickProvider: () -> Int = { 0 },
 ) {
     val imeVisible = WindowInsets.isImeVisible
     val hiddenRoutes = setOf("scan", "welcome", "auth", "onboarding", "add_reminder")
@@ -156,24 +158,25 @@ fun FloatingBottomDock(
     ) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.widthIn(max = 336.dp).fillMaxWidth()) {
-                // 1:1 `.frosted-bottom-dock` Liquid-Glass Rim + Live GPU Backdrop Blur (`saturate(175%) blur(10dp sigma)`)
+                // 1:1 `.frosted-bottom-dock` Liquid-Glass Rim + Live GPU Backdrop Blur (`saturate(185%) blur(20dp)`)
                 val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && backdropLayer != null
-                val overscanPx = remember(density) { with(density) { 12.dp.roundToPx() } }
+                val overscanPx = remember(density) { with(density) { 32.dp.roundToPx() } }
+                val blurLayer = rememberGraphicsLayer()
                 val frostVeilBrush = remember(palette.isDark, hasHardwareBlur) {
                     if (palette.isDark) {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.00f to Color(0xFF1A1A22).copy(alpha = if (hasHardwareBlur) 0.68f else 0.84f),
-                                0.50f to Color(0xFF14141B).copy(alpha = if (hasHardwareBlur) 0.54f else 0.78f),
-                                1.00f to Color(0xFF181820).copy(alpha = if (hasHardwareBlur) 0.62f else 0.82f),
+                                0.00f to Color(0xFF1A1A22).copy(alpha = if (hasHardwareBlur) 0.64f else 0.84f),
+                                0.50f to Color(0xFF121218).copy(alpha = if (hasHardwareBlur) 0.48f else 0.78f),
+                                1.00f to Color(0xFF16161E).copy(alpha = if (hasHardwareBlur) 0.58f else 0.82f),
                             )
                         )
                     } else {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.00f to Color.White.copy(alpha = if (hasHardwareBlur) 0.66f else 0.80f),
-                                0.50f to Color.White.copy(alpha = if (hasHardwareBlur) 0.48f else 0.72f),
-                                1.00f to Color.White.copy(alpha = if (hasHardwareBlur) 0.58f else 0.78f),
+                                0.00f to Color.White.copy(alpha = if (hasHardwareBlur) 0.62f else 0.80f),
+                                0.50f to Color.White.copy(alpha = if (hasHardwareBlur) 0.46f else 0.72f),
+                                1.00f to Color.White.copy(alpha = if (hasHardwareBlur) 0.56f else 0.78f),
                             )
                         )
                     }
@@ -184,17 +187,16 @@ fun FloatingBottomDock(
                     Color.White.copy(alpha = 0.72f)
                 }
                 val topInsetSpecular = if (palette.isDark) {
-                    Color.White.copy(alpha = 0.16f)
+                    Color.White.copy(alpha = 0.18f)
                 } else {
                     Color.White.copy(alpha = 0.88f)
                 }
 
                 val dockBlurRenderEffect = remember(density, hasHardwareBlur) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasHardwareBlur) {
-                        // Android RenderEffect uses Gaussian sigma (~CSS blur radius / 2)
-                        val blurPx = with(density) { 10.dp.toPx() }
-                        val blur = AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.MIRROR)
-                        val satMatrix = ColorMatrix().apply { setSaturation(1.75f) }
+                        val blurPx = with(density) { 20.dp.toPx() }
+                        val blur = AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.CLAMP)
+                        val satMatrix = ColorMatrix().apply { setSaturation(1.85f) }
                         val saturate = AndroidRenderEffect.createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
                         AndroidRenderEffect.createChainEffect(saturate, blur).asComposeRenderEffect()
                     } else {
@@ -209,7 +211,7 @@ fun FloatingBottomDock(
                         .height(56.dp)
                         .align(Alignment.BottomCenter)
                         .onGloballyPositioned { coords ->
-                            dockRootOffset = coords.positionInRoot()
+                            dockRootOffset = coords.positionInWindow()
                         }
                         .drawWithCache {
                             val radiusPx = size.height / 2f
@@ -250,31 +252,32 @@ fun FloatingBottomDock(
                         .clip(DawaShapes.pill)
                         .border(1.dp, outerBorderColor, DawaShapes.pill),
                 ) {
-                    // Layer 1: Live 120Hz GPU Backdrop Blur with 12dp overscan (eliminates edge fade/clamping)
+                    // Layer 1: Live 120Hz GPU Backdrop Blur via bounded overscanned GraphicsLayer
                     if (backdropLayer != null && dockBlurRenderEffect != null) {
-                        Canvas(
+                        Box(
                             modifier = Modifier
-                                .layout { measurable, constraints ->
-                                    val w = (constraints.maxWidth + overscanPx * 2).coerceAtLeast(1)
-                                    val h = (constraints.maxHeight + overscanPx * 2).coerceAtLeast(1)
-                                    val placeable = measurable.measure(Constraints.fixed(w, h))
-                                    layout(constraints.maxWidth, constraints.maxHeight) {
-                                        placeable.place(-overscanPx, -overscanPx)
+                                .fillMaxSize()
+                                .drawBehind {
+                                    val tick = backdropTickProvider()
+                                    if (tick < 0 || size.width <= 0f || size.height <= 0f) return@drawBehind
+                                    val overscanW = (size.width.roundToInt() + overscanPx * 2).coerceAtLeast(1)
+                                    val overscanH = (size.height.roundToInt() + overscanPx * 2).coerceAtLeast(1)
+                                    val dx = -(dockRootOffset.x - backdropRootOffset.x) + overscanPx.toFloat()
+                                    val dy = -(dockRootOffset.y - backdropRootOffset.y) + overscanPx.toFloat()
+                                    blurLayer.record(size = IntSize(overscanW, overscanH)) {
+                                        clipRect(0f, 0f, overscanW.toFloat(), overscanH.toFloat()) {
+                                            translate(left = dx, top = dy) {
+                                                drawLayer(backdropLayer)
+                                            }
+                                        }
                                     }
-                                }
-                                .graphicsLayer {
-                                    renderEffect = dockBlurRenderEffect
-                                    clip = false
+                                    blurLayer.renderEffect = dockBlurRenderEffect
+                                    blurLayer.clip = true
+                                    translate(left = -overscanPx.toFloat(), top = -overscanPx.toFloat()) {
+                                        drawLayer(blurLayer)
+                                    }
                                 },
-                        ) {
-                            val tick = backdropDrawTick
-                            if (tick < 0) return@Canvas
-                            val dx = -(dockRootOffset.x - backdropRootOffset.x) + overscanPx.toFloat()
-                            val dy = -(dockRootOffset.y - backdropRootOffset.y) + overscanPx.toFloat()
-                            translate(left = dx, top = dy) {
-                                drawLayer(backdropLayer)
-                            }
-                        }
+                        )
                     }
 
                     // Layer 2: Multi-stop Frosted Glass Veil + Micro-Grain + curved `inset 0 1px 0` specular rim
@@ -296,9 +299,9 @@ fun FloatingBottomDock(
                                     grainPts.add(Offset(gx * size.width, gy * size.height))
                                 }
                                 val grainColor = if (palette.isDark) {
-                                    Color.White.copy(alpha = 0.045f)
+                                    Color.White.copy(alpha = 0.035f)
                                 } else {
-                                    Color.White.copy(alpha = 0.14f)
+                                    Color.White.copy(alpha = 0.06f)
                                 }
                                 val specBrush = Brush.verticalGradient(
                                     colorStops = arrayOf(
@@ -477,7 +480,7 @@ private fun DockIconCell(
             .clip(CircleShape)
             .background(
                 if (active) {
-                    if (palette.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.72f)
+                    if (palette.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.65f)
                 } else {
                     Color.Transparent
                 }
@@ -486,7 +489,7 @@ private fun DockIconCell(
                 if (active) {
                     Modifier.border(
                         width = 0.9.dp,
-                        color = if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.88f),
+                        color = if (palette.isDark) Color.White.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.80f),
                         shape = CircleShape,
                     )
                 } else {

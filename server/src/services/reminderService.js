@@ -18,11 +18,17 @@ export const getAllReminders = async (userId, patientId) => {
   // When no patientId provided, return all (owner + family) so AppContext
   // can load all data in a single fetch and filter client-side.
 
-  const snapshot = await query.orderBy('createdAt', 'desc').get();
+  const snapshot = await query.get();
 
   const reminders = [];
   snapshot.forEach(doc => {
     reminders.push({ id: doc.id, _id: doc.id, ...doc.data() });
+  });
+
+  reminders.sort((a, b) => {
+    const msA = a.createdAt ? new Date(a.createdAt).getTime() || 0 : 0;
+    const msB = b.createdAt ? new Date(b.createdAt).getTime() || 0 : 0;
+    return msB - msA;
   });
 
   return reminders;
@@ -32,7 +38,7 @@ export const getAllReminders = async (userId, patientId) => {
  * Create a new reminder.
  */
 export const createReminder = async (data) => {
-  const { _id, ...rest } = data;
+  const { id, _id, ...rest } = data;
   rest.createdAt = rest.createdAt || new Date().toISOString();
   rest.updatedAt = rest.updatedAt || rest.createdAt;
   // Ensure reminders are enabled by default
@@ -40,14 +46,16 @@ export const createReminder = async (data) => {
     rest.enabled = true;
   }
 
-  if (_id) {
+  const docId = [id, _id].find((v) => typeof v === 'string' && v.trim() && !v.includes('/'));
+  if (docId) {
     // If ID is provided, verify it does not belong to another user before upsert
-    const existingSnap = await remindersCol.doc(_id).get();
-    if (existingSnap.exists && existingSnap.data()?.userId !== rest.userId) {
+    const existingSnap = await remindersCol.doc(docId).get();
+    if (existingSnap.exists && existingSnap.data()?.userId && existingSnap.data().userId !== rest.userId) {
       throw new AppError('Permission denied: Target reminder document is owned by another user', 403);
     }
-    await remindersCol.doc(_id).set(rest, { merge: true });
-    return { id: _id, _id, ...rest };
+    const payload = { ...rest, id: docId };
+    await remindersCol.doc(docId).set(payload, { merge: true });
+    return { id: docId, _id: docId, ...payload };
   } else {
     const docRef = await remindersCol.add(rest);
     return { id: docRef.id, _id: docRef.id, ...rest };

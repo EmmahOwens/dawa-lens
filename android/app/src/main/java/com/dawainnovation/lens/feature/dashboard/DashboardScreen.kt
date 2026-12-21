@@ -521,10 +521,11 @@ fun DashboardScreen(
                     repository.addWellnessLog(
                         WellnessLog(
                             id = "",
-                            type = "mood",
+                            type = "symptom",
                             timestamp = ScheduleLogic.nowIso(),
                             mood = moodLevel,
                             energy = moodLevel,
+                            symptoms = emptyList(),
                         )
                     )
                 }

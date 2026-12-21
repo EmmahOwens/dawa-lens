@@ -724,10 +724,12 @@ class DawaGPTViewModel @Inject constructor(
                     ?.filter { it.isNotEmpty() }
                     ?: emptyList()
 
+                val rawType = payload.str("type")?.lowercase(Locale.ROOT)
+                val normalizedType = if (rawType == "food") "food" else "symptom"
                 repository.addWellnessLog(
                     WellnessLog(
                         id = "",
-                        type = payload.str("type") ?: "mood",
+                        type = normalizedType,
                         timestamp = ScheduleLogic.nowIso(),
                         mood = mood,
                         energy = energy,

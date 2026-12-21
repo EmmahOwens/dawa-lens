@@ -15,6 +15,7 @@ import aiRouter from './routes/ai.js';
 import patientsRouter from './routes/patients.js';
 import wellnessRouter from './routes/wellness.js';
 import fdaRouter from './routes/fda.js';
+import syncRouter from './routes/sync.js';
 
 import errorMiddleware from './middleware/errorMiddleware.js';
 import { globalLimiter, aiLimiter, authLimiter, visionLimiter } from './middleware/rateLimiter.js';
@@ -92,6 +93,7 @@ v1Router.use('/ai', aiLimiter, aiRouter);
 v1Router.use('/patients', patientsRouter);
 v1Router.use('/wellness', wellnessRouter);
 v1Router.use('/fda', aiLimiter, fdaRouter);
+v1Router.use('/sync', syncRouter);
 
 app.use('/api/v1', v1Router);
 

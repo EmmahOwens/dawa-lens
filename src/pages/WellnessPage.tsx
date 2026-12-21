@@ -46,13 +46,13 @@ function useEmotionSparkline(wellnessLogs: ReturnType<typeof usePatientScope>["s
   const sparkline = Array.from({ length: 7 }).map((_, i) => {
     const date = subDays(new Date(), 6 - i);
     const dayLogs = wellnessLogs.filter(
-      (l) => l.type === "symptom" && isSameDay(toDate(l.timestamp), date)
+      (l) => (l.type === "symptom" || l.type === "mood") && isSameDay(toDate(l.timestamp), date)
     );
     if (dayLogs.length === 0) return { date, mood: null, energy: null };
     const avgMood =
-      dayLogs.reduce((acc, l) => acc + (Number(l.data?.mood) || 0), 0) / dayLogs.length;
+      dayLogs.reduce((acc, l) => acc + (Number(l.data?.mood ?? l.mood) || 0), 0) / dayLogs.length;
     const avgEnergy =
-      dayLogs.reduce((acc, l) => acc + (Number(l.data?.energy) || 0), 0) / dayLogs.length;
+      dayLogs.reduce((acc, l) => acc + (Number(l.data?.energy ?? l.energy) || 0), 0) / dayLogs.length;
     return { date, mood: avgMood, energy: avgEnergy };
   });
 
@@ -119,7 +119,7 @@ export default function WellnessPage() {
   const latestDayLog = useMemo(() => {
     return (
       scopedWellnessLogs
-        .filter((l) => l.type === "symptom" && isSameDay(toDate(l.timestamp), selectedDate))
+        .filter((l) => (l.type === "symptom" || l.type === "mood") && isSameDay(toDate(l.timestamp), selectedDate))
         .sort((a, b) => toDate(b.timestamp).getTime() - toDate(a.timestamp).getTime())[0] || null
     );
   }, [scopedWellnessLogs, selectedDate]);
@@ -316,9 +316,9 @@ export default function WellnessPage() {
   // Sync Daily Vibe inputs whenever selectedDayLog or selectedDate changes
   useEffect(() => {
     if (latestDayLog) {
-      const recordedMood = Number(latestDayLog.data?.mood);
-      const recordedEnergy = Number(latestDayLog.data?.energy);
-      const recordedSymptoms = latestDayLog.data?.symptoms;
+      const recordedMood = Number(latestDayLog.data?.mood ?? latestDayLog.mood);
+      const recordedEnergy = Number(latestDayLog.data?.energy ?? latestDayLog.energy);
+      const recordedSymptoms = latestDayLog.data?.symptoms ?? latestDayLog.symptoms;
       setMood(Number.isFinite(recordedMood) && recordedMood >= 1 && recordedMood <= 5 ? recordedMood : 3);
       setEnergy(Number.isFinite(recordedEnergy) && recordedEnergy >= 1 && recordedEnergy <= 5 ? recordedEnergy : 3);
       setSymptoms(Array.isArray(recordedSymptoms) ? recordedSymptoms : []);
@@ -1138,13 +1138,16 @@ export default function WellnessPage() {
             </div>
           ) : (
             recentReflections.map((log) => {
-              const logMood = log.type === "symptom" ? (log.data?.mood != null ? Number(log.data.mood) : null) : null;
-              const logEnergy = log.type === "symptom" ? (log.data?.energy != null ? Number(log.data.energy) : null) : null;
-              const logSymptoms = log.type === "symptom" ? (log.data?.symptoms as string[] | undefined) : null;
+              const isMoodOrSymptom = log.type === "symptom" || log.type === "mood";
+              const rawLogMood = log.data?.mood ?? log.mood;
+              const rawLogEnergy = log.data?.energy ?? log.energy;
+              const logMood = isMoodOrSymptom ? (rawLogMood != null ? Number(rawLogMood) : null) : null;
+              const logEnergy = isMoodOrSymptom ? (rawLogEnergy != null ? Number(rawLogEnergy) : null) : null;
+              const logSymptoms = isMoodOrSymptom ? ((log.data?.symptoms ?? log.symptoms) as string[] | undefined) : null;
               const moodEmoji =
                 logMood === 5 ? "🤩" : logMood === 4 ? "🙂" : logMood === 3 ? "😐" : logMood === 2 ? "😕" : logMood === 1 ? "😔" : null;
 
-              const logAiReflection = log.type === "symptom"
+              const logAiReflection = isMoodOrSymptom
                 ? (log.data?.aiReflection as { reflection: string; affirmation: string; tip: string } | undefined)
                 : undefined;
 

@@ -28,6 +28,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -42,9 +43,12 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -217,8 +221,10 @@ class AppShellViewModel @Inject constructor(
         viewModelScope.launch {
             repository.refreshOnForeground()
             val hasActive = repository.rescheduleAllPersistedAlarms()
-            if (repository.prefsFlow.value.guardianEnabled && hasActive) {
+            if (hasActive) {
                 alarmManager.startGuardianService()
+            } else {
+                alarmManager.stopGuardianService()
             }
         }
     }
@@ -238,7 +244,17 @@ fun DawaAppShell(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    val prefs by shellViewModel.repository.prefsFlow.collectAsState()
+    val prefsLoaded by produceState<com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot?>(
+        initialValue = null,
+        key1 = shellViewModel.repository,
+    ) {
+        shellViewModel.repository.rawPrefsFlow.collect { value = it }
+    }
+    if (prefsLoaded == null) {
+        Box(modifier = Modifier.fillMaxSize().background(palette.background))
+        return
+    }
+    val prefs = prefsLoaded!!
     val currentUserId by shellViewModel.repository.currentUserId.collectAsState()
     val userProfile by shellViewModel.repository.userProfile.collectAsState()
     val patients by shellViewModel.repository.patients.collectAsState()
@@ -328,6 +344,7 @@ fun DawaAppShell(
     val backdropLayer = rememberGraphicsLayer()
     var backdropRootOffset by remember { mutableStateOf(Offset.Zero) }
     var backdropDrawTick by remember { mutableIntStateOf(0) }
+    var backdropPulseKey by remember { mutableIntStateOf(0) }
     val backdropNestedScroll = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(
@@ -350,6 +367,25 @@ fun DawaAppShell(
                 }
                 return Offset.Zero
             }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                backdropPulseKey++
+                return Velocity.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                backdropPulseKey++
+                return Velocity.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(backdropPulseKey) {
+        if (backdropPulseKey > 0) {
+            val startNanos = System.nanoTime()
+            while (System.nanoTime() - startNanos < 450_000_000L) {
+                withFrameNanos { backdropDrawTick++ }
+            }
         }
     }
 
@@ -360,9 +396,10 @@ fun DawaAppShell(
         allDoseLogs.size,
         patients.size,
         prefs.selectedPatientId,
+        statusToast,
     ) {
         val startNanos = System.nanoTime()
-        while (System.nanoTime() - startNanos < 450_000_000L) {
+        while (System.nanoTime() - startNanos < 900_000_000L) {
             withFrameNanos { backdropDrawTick++ }
         }
     }
@@ -371,18 +408,26 @@ fun DawaAppShell(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
-            .nestedScroll(backdropNestedScroll),
+            .nestedScroll(backdropNestedScroll)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        backdropPulseKey++
+                    }
+                }
+            },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coords ->
-                    backdropRootOffset = coords.positionInRoot()
+                    backdropRootOffset = coords.positionInWindow()
                 }
                 .drawWithContent {
                     // Reading backdropDrawTick ensures Compose re-records the backdrop layer during scroll
                     val recordTick = backdropDrawTick
-                    if (recordTick >= 0) {
+                    if (recordTick >= 0 && size.width > 0f && size.height > 0f) {
                         backdropLayer.record {
                             drawRect(color = palette.background)
                             this@drawWithContent.drawContent()
@@ -697,7 +742,7 @@ fun DawaAppShell(
             modifier = Modifier.align(Alignment.BottomCenter),
             backdropLayer = backdropLayer,
             backdropRootOffset = backdropRootOffset,
-            backdropDrawTick = backdropDrawTick,
+            backdropTickProvider = { backdropDrawTick },
         )
 
         // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")

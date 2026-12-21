@@ -63,6 +63,7 @@ class NativeActionReceiver : BroadcastReceiver() {
         val dose = intent.getStringExtra("dose") ?: ""
         val scheduledTimeRaw = intent.getStringExtra("scheduledTime") ?: ""
         val patientId = intent.getStringExtra("patientId")
+            ?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" && it != "host" }
         val extraStr = intent.getStringExtra("extra") ?: ""
 
         if (notificationId != 0) {

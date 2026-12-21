@@ -65,7 +65,7 @@ export const MedicalReportContent = ({
   }, []);
 
   const symptomLogs = useMemo(() => {
-    return wellnessLogs.filter((l: any) => l.type === "symptom");
+    return wellnessLogs.filter((l: any) => l.type === "symptom" || l.type === "mood");
   }, [wellnessLogs]);
 
   const logsLast7 = useMemo(() => {
@@ -77,15 +77,15 @@ export const MedicalReportContent = ({
 
   const hasPRO = logsLast7.length > 0;
   const avgMood = hasPRO
-    ? logsLast7.reduce((acc: number, l: any) => acc + (Number(l.data?.mood) || 0), 0) / logsLast7.length
+    ? logsLast7.reduce((acc: number, l: any) => acc + (Number(l.data?.mood ?? l.mood) || 0), 0) / logsLast7.length
     : 0;
   const avgEnergy = hasPRO
-    ? logsLast7.reduce((acc: number, l: any) => acc + (Number(l.data?.energy) || 0), 0) / logsLast7.length
+    ? logsLast7.reduce((acc: number, l: any) => acc + (Number(l.data?.energy ?? l.energy) || 0), 0) / logsLast7.length
     : 0;
 
   const symptomCount: Record<string, number> = {};
   logsLast7.forEach((l: any) => {
-    const syms = l.data?.symptoms as string[] | undefined;
+    const syms = (l.data?.symptoms ?? l.symptoms) as string[] | undefined;
     if (syms) {
       syms.forEach((s: string) => {
         symptomCount[s] = (symptomCount[s] || 0) + 1;

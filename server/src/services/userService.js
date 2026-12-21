@@ -14,16 +14,31 @@ export const upsertUserProfile = async (uid, data) => {
   const existingData = existingDoc.exists ? existingDoc.data() : {};
 
   const payload = {
-    name: data.name || '',
-    dateOfBirth: data.dateOfBirth || null,
-    gender: data.gender || null,
+    id: uid,
     // Preserve existing status; cannot be self-promoted via public profile endpoint
     isProfessional: existingData.isProfessional ?? false,
-    language: data.language || 'en',
-    timezone: data.timezone || null,
-    currentCity: data.currentCity || null,
     updatedAt: new Date().toISOString()
   };
+
+  const allowedFields = [
+    'name',
+    'email',
+    'dateOfBirth',
+    'gender',
+    'language',
+    'timezone',
+    'currentCity',
+    'allergies',
+    'conditions',
+    'photoURL',
+    'fcmToken',
+    'fcmUpdatedAt',
+  ];
+  for (const field of allowedFields) {
+    if (data[field] !== undefined) {
+      payload[field] = data[field];
+    }
+  }
 
   await usersCol.doc(uid).set(payload, { merge: true });
   

@@ -12,12 +12,23 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.dawainnovation.lens.MainActivity
+import com.dawainnovation.lens.R
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 
 class AdherenceGuardianService : Service() {
+
+    private data class ActiveCountdown(
+        val reminder: NativeRecurrenceStore.StoredReminder,
+        val triggerMs: Long,
+        val activeCount: Int,
+    )
 
     companion object {
         const val CHANNEL_ID = "dawa_guardian_v1"
@@ -53,41 +64,49 @@ class AdherenceGuardianService : Service() {
     private val ticker = object : Runnable {
         override fun run() {
             checkOverdueWatchdogAndRefresh()
-            handler.postDelayed(this, 60_000L)
+            if (isRunning) {
+                handler.postDelayed(this, 60_000L)
+            }
         }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        ensureChannel()
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
         if (intent?.action == ACTION_STOP) {
-            handler.removeCallbacks(ticker)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
-            else @Suppress("DEPRECATION") stopForeground(true)
-            stopSelf()
-            isRunning = false
+            stopForegroundAndSelf(nm)
             return START_NOT_STICKY
         }
 
         if (intent?.action == ACTION_DISMISS) {
             val triggerMs = intent.getLongExtra("dismiss_trigger_ms", -1L)
-            setDismissedTrigger(this, triggerMs)
-            val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(NOTIFICATION_ID)
-            if (Build.VERSION.SDK_INT < 34) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_DETACH)
-                else @Suppress("DEPRECATION") stopForeground(false)
-            }
-            return START_STICKY
+            if (triggerMs > 0L) setDismissedTrigger(this, triggerMs)
+            stopForegroundAndSelf(nm)
+            return START_NOT_STICKY
         }
 
-        ensureChannel()
-        val notification = buildNotification()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        val now = System.currentTimeMillis()
+        val next = findNextActiveReminder(now)
+        if (next == null || isDismissedForTrigger(this, next.triggerMs)) {
+            // Android 8+ requires startForeground if launched via startForegroundService;
+            // satisfy the contract briefly and immediately remove the notification & stop.
+            if (!isRunning && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val transient = NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_dawa_guardian_stat)
+                    .setSilent(true)
+                    .setPriority(NotificationCompat.PRIORITY_MIN)
+                    .build()
+                startForegroundCompat(transient)
+            }
+            stopForegroundAndSelf(nm)
+            return START_NOT_STICKY
         }
+
+        val notification = buildCountdownNotification(next, now)
+        startForegroundCompat(notification)
         isRunning = true
         handler.removeCallbacks(ticker)
         handler.postDelayed(ticker, 60_000L)
@@ -100,18 +119,61 @@ class AdherenceGuardianService : Service() {
         super.onDestroy()
     }
 
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun stopForegroundAndSelf(nm: NotificationManager) {
+        handler.removeCallbacks(ticker)
+        nm.cancel(NOTIFICATION_ID)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        isRunning = false
+        stopSelf()
+    }
+
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Adherence Guardian",
+            "Upcoming Dose Countdown",
             NotificationManager.IMPORTANCE_LOW,
         ).apply {
-            description = "Persistent countdown & OEM background delivery safeguard"
+            description = "Shows a live countdown only while you have an active medication reminder"
             setShowBadge(false)
         }
         nm.createNotificationChannel(channel)
+    }
+
+    private fun findNextActiveReminder(now: Long): ActiveCountdown? {
+        val stored = NativeRecurrenceStore.getReminders(this).filter { it.enabled }
+        if (stored.isEmpty()) return null
+
+        var soonest: NativeRecurrenceStore.StoredReminder? = null
+        var soonestMs: Long? = null
+        var upcomingCount = 0
+
+        for (r in stored) {
+            val next = NativeRecurrenceEngine.computeNextOccurrence(r.toEngineSchedule(), now) ?: continue
+            upcomingCount++
+            if (soonestMs == null || next < soonestMs) {
+                soonestMs = next
+                soonest = r
+            }
+        }
+
+        val target = soonest ?: return null
+        val trigger = soonestMs ?: return null
+        return ActiveCountdown(reminder = target, triggerMs = trigger, activeCount = upcomingCount)
     }
 
     private fun checkOverdueWatchdogAndRefresh() {
@@ -142,31 +204,50 @@ class AdherenceGuardianService : Service() {
         }
 
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify(NOTIFICATION_ID, buildNotification())
+        val next = findNextActiveReminder(now)
+        if (next == null || isDismissedForTrigger(this, next.triggerMs)) {
+            stopForegroundAndSelf(nm)
+            return
+        }
+        nm.notify(NOTIFICATION_ID, buildCountdownNotification(next, now))
     }
 
-    private fun buildNotification(): Notification {
-        val now = System.currentTimeMillis()
-        val stored = NativeRecurrenceStore.getReminders(this).filter { it.enabled }
-        var soonestMs: Long? = null
-        var soonestTitle = "No active schedules"
+    private fun formatCountdown(diffMs: Long): String {
+        val mins = (diffMs / 60_000L).coerceAtLeast(1L)
+        val days = mins / 1_440L
+        val hours = (mins % 1_440L) / 60L
+        val remMins = mins % 60L
+        return when {
+            days > 0 -> "${days}d ${hours}h"
+            hours > 0 -> "${hours}h ${remMins}m"
+            else -> "${remMins}m"
+        }
+    }
 
-        for (r in stored) {
-            val next = NativeRecurrenceEngine.computeNextOccurrence(r.toEngineSchedule(), now) ?: continue
-            if (soonestMs == null || next < soonestMs) {
-                soonestMs = next
-                soonestTitle = r.genericTitle
-            }
+    private fun buildCountdownNotification(active: ActiveCountdown, now: Long): Notification {
+        val rem = active.reminder
+        val countdown = formatCountdown(active.triggerMs - now)
+        val dueTimeLabel = SimpleDateFormat("hh:mm a", Locale.getDefault())
+            .format(Date(active.triggerMs))
+            .uppercase(Locale.getDefault())
+
+        val medTitle = when {
+            rem.medicineName.isNotBlank() && !rem.patientName.isNullOrBlank() ->
+                "${rem.patientName} · ${rem.medicineName}"
+            rem.medicineName.isNotBlank() -> rem.medicineName
+            else -> rem.genericTitle
+                .removePrefix("Time for your ")
+                .removePrefix("Time for ")
+                .ifBlank { "Medication Dose" }
         }
 
-        val subtitle = if (soonestMs != null && !isDismissedForTrigger(this, soonestMs)) {
-            val mins = ((soonestMs - now) / 60_000L).coerceAtLeast(1L)
-            val h = mins / 60L
-            val m = mins % 60L
-            val countdown = if (h > 0) "${h}h ${m}m" else "${m}m"
-            "$soonestTitle in $countdown"
-        } else {
-            "Monitoring ${stored.size} medication schedules"
+        val expandedSubtitle = buildString {
+            if (rem.dose.isNotBlank()) {
+                append(rem.dose)
+                append(" · ")
+            }
+            append("Due ")
+            append(dueTimeLabel)
         }
 
         val tapPi = PendingIntent.getActivity(
@@ -178,28 +259,50 @@ class AdherenceGuardianService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Dawa Lens Guardian Active")
-            .setContentText(subtitle)
-            .setOngoing(true)
-            .setSilent(true)
-            .setContentIntent(tapPi)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+        val dismissPi = PendingIntent.getService(
+            this,
+            NOTIFICATION_ID + 1,
+            Intent(this, AdherenceGuardianService::class.java).apply {
+                action = ACTION_DISMISS
+                putExtra("dismiss_trigger_ms", active.triggerMs)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
-        if (soonestMs != null && !isDismissedForTrigger(this, soonestMs)) {
-            val dismissPi = PendingIntent.getService(
-                this,
-                NOTIFICATION_ID + 1,
-                Intent(this, AdherenceGuardianService::class.java).apply {
-                    action = ACTION_DISMISS
-                    putExtra("dismiss_trigger_ms", soonestMs)
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            builder.addAction(0, "Hide Countdown", dismissPi)
+        val compactViews = RemoteViews(packageName, R.layout.notification_countdown_compact).apply {
+            setTextViewText(R.id.tv_compact_eyebrow, "NEXT DOSE · $dueTimeLabel")
+            setTextViewText(R.id.tv_compact_title, medTitle)
+            setTextViewText(R.id.tv_compact_countdown, countdown)
         }
 
-        return builder.build()
+        val expandedViews = RemoteViews(packageName, R.layout.notification_countdown_expanded).apply {
+            setTextViewText(
+                R.id.tv_expanded_active_count,
+                "${active.activeCount} ACTIVE",
+            )
+            setTextViewText(R.id.tv_expanded_title, medTitle)
+            setTextViewText(R.id.tv_expanded_subtitle, expandedSubtitle)
+            setTextViewText(R.id.tv_expanded_countdown, countdown)
+            setOnClickPendingIntent(R.id.btn_expanded_open, tapPi)
+            setOnClickPendingIntent(R.id.btn_expanded_hide, dismissPi)
+        }
+
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_dawa_guardian_stat)
+            .setColor(0xFF059669.toInt())
+            .setContentTitle("Next Dose · $medTitle")
+            .setContentText("Due in $countdown · $dueTimeLabel")
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(compactViews)
+            .setCustomBigContentView(expandedViews)
+            .setOngoing(true)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(tapPi)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .build()
     }
 }

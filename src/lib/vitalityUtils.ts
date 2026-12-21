@@ -49,14 +49,16 @@ export function calculateVitalitySummary(
     energy: number | null;
   }> = [];
   for (const l of wellnessLogs || []) {
-    if (l.type !== "symptom") continue;
+    if (l.type !== "symptom" && l.type !== "mood") continue;
     const dt = toDate(l.timestamp);
     const ts = dt.getTime();
     if (!isNaN(ts)) {
       const k = toDayKey(dt);
       if (k >= minDayKey) {
-        const rawEnergy = l.data?.energy != null ? Number(l.data.energy) : NaN;
-        const rawMood = l.data?.mood != null ? Number(l.data.mood) : NaN;
+        const rawEnergyVal = l.data?.energy ?? l.energy;
+        const rawMoodVal = l.data?.mood ?? l.mood;
+        const rawEnergy = rawEnergyVal != null ? Number(rawEnergyVal) : NaN;
+        const rawMood = rawMoodVal != null ? Number(rawMoodVal) : NaN;
         compactWellness.push({
           dayKey: k,
           ts,
@@ -89,7 +91,7 @@ export function calculateVitalitySummary(
     const adherence = total > 0 ? (taken / total) * 100 : 100;
 
     const dayWellnessLogs = (wellnessLogs || []).filter(
-      (l) => l.type === "symptom" && isSameDay(toDate(l.timestamp), date)
+      (l) => (l.type === "symptom" || l.type === "mood") && isSameDay(toDate(l.timestamp), date)
     );
 
     let energy: number | null = null;
@@ -100,21 +102,23 @@ export function calculateVitalitySummary(
         (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
       );
 
-      const validEnergyLogs = sortedLogs.filter(
-        (l) => l.data?.energy != null && !isNaN(Number(l.data.energy)) && Number(l.data.energy) > 0
-      );
-      const validMoodLogs = sortedLogs.filter(
-        (l) => l.data?.mood != null && !isNaN(Number(l.data.mood)) && Number(l.data.mood) > 0
-      );
+      const validEnergyLogs = sortedLogs.filter((l) => {
+        const e = l.data?.energy ?? l.energy;
+        return e != null && !isNaN(Number(e)) && Number(e) > 0;
+      });
+      const validMoodLogs = sortedLogs.filter((l) => {
+        const m = l.data?.mood ?? l.mood;
+        return m != null && !isNaN(Number(m)) && Number(m) > 0;
+      });
 
       if (validEnergyLogs.length > 0) {
-        const latestEnergy = Number(validEnergyLogs[validEnergyLogs.length - 1].data?.energy);
+        const latestEnergy = Number(validEnergyLogs[validEnergyLogs.length - 1].data?.energy ?? validEnergyLogs[validEnergyLogs.length - 1].energy);
         const integerEnergy = Math.max(1, Math.min(5, Math.round(latestEnergy)));
         energy = integerEnergy * 20;
       }
 
       if (validMoodLogs.length > 0) {
-        const latestMood = Number(validMoodLogs[validMoodLogs.length - 1].data?.mood);
+        const latestMood = Number(validMoodLogs[validMoodLogs.length - 1].data?.mood ?? validMoodLogs[validMoodLogs.length - 1].mood);
         const integerMood = Math.max(1, Math.min(5, Math.round(latestMood)));
         mood = integerMood * 20;
       }

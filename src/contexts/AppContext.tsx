@@ -23,6 +23,7 @@ import {
 import {
   doc,
   getDoc,
+  getDocFromServer,
   setDoc,
   collection,
   addDoc,
@@ -32,9 +33,10 @@ import {
   where,
   onSnapshot,
   getDocs,
+  getDocsFromServer,
 } from "firebase/firestore";
 import { localPersistence, setActiveUserScope, clearAllLocalPersistence, initLocalPersistence } from "../services/localPersistence";
-import { doseLogsApi } from "../services/api";
+import { doseLogsApi, syncApi } from "../services/api";
 import { scheduleReminders, computeShiftOffset, scheduleAdjustmentNotification, cancelSingleReminder } from "../services/reminderService";
 import {
   schedulePostDoseEncouragementNotification,
@@ -294,11 +296,17 @@ export type DoseLog = {
 
 export type WellnessLog = {
   id: string;
-  type: "food" | "symptom";
+  type: "food" | "symptom" | "mood";
   timestamp: string;
-  data: Record<string, unknown>; // e.g., { meal: "...", risk: "..." } or { mood: 4, symptoms: [] }
+  date?: string;
+  mood?: number;
+  energy?: number;
+  symptoms?: string[];
+  notes?: string;
+  data?: Record<string, unknown>; // e.g., { meal: "...", risk: "..." } or { mood: 4, symptoms: [] }
   userId: string;
   patientId?: string | null;
+  createdAt?: string;
 };
 
 export type ScheduleAuditLog = {
@@ -411,6 +419,7 @@ type AppContextType = {
   logoutUser: () => void;
   clearAllData: () => Promise<void>;
   syncLocalToCloud: () => Promise<void>;
+  syncNow: () => Promise<void>;
   reconcileOfflineDoseLogs: () => Promise<void>;
   isInitializing: boolean;
   isDawaGPTOpen: boolean;
@@ -487,6 +496,15 @@ function sanitizeFirestoreData(data: Record<string, unknown>) {
     }
   });
   return sanitized;
+}
+
+/** Normalize sentinel patientId values to null (owner scope) for Web + Kotlin parity. */
+export function normalizePatientId(raw?: string | null): string | null {
+  if (!raw || raw === "null" || raw === "undefined" || raw === "host") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
 }
 
 
@@ -631,22 +649,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  // Auto-start AdherenceGuardianService on Android devices so reminder countdown
-  // notifications remain active even when offline or in guest/local storage mode.
+  // Sync AdherenceGuardianService on Android so the countdown notification only
+  // appears when at least one active medication reminder is enabled.
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
+    const hasActiveReminders = reminders.some((r) => r.enabled);
     (async () => {
       try {
         const { NativeService: NS } = await import("../services/nativeService");
         const isRunning = await NS.isGuardianServiceRunning();
-        if (!isRunning) {
-          await NS.startGuardianService();
+        if (hasActiveReminders) {
+          if (!isRunning) {
+            await NS.startGuardianService();
+          }
+        } else if (isRunning) {
+          await NS.stopGuardianService();
         }
       } catch (guardianErr) {
-        console.warn("[AppContext] Guardian auto-start check failed:", guardianErr);
+        console.warn("[AppContext] Guardian sync check failed:", guardianErr);
       }
     })();
-  }, []);
+  }, [reminders]);
 
   const setIsProfessionalMode = useCallback(
     async (v: boolean) => {
@@ -688,7 +711,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (storageMode === "cloud") {
         try {
           const docRef = doc(db, "users", currentUserId);
-          await setDoc(docRef, updates, { merge: true });
+          await setDoc(docRef, sanitizeFirestoreData({ ...updates, id: currentUserId, updatedAt: new Date().toISOString() }), { merge: true });
         } catch (err) {
           console.error("Failed to update user profile:", err);
         }
@@ -729,6 +752,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (user && user.emailVerified) {
         setCurrentUserId(user.uid);
         setIsLoggedIn(true);
+        // Authenticated accounts always sync via the shared cloud backend
+        setStorageMode("cloud");
+        storage.setItem("med_storage_mode", "cloud");
+        try {
+          localStorage.setItem("med_storage_mode", JSON.stringify("cloud"));
+        } catch {}
       } else if (!hasNetwork() && rememberMe && loadLocal("med_userId", null)) {
         // Device is offline: retain cached authenticated user ID so offline reminders remain accessible
         const cachedUid = loadLocal("med_userId", null);
@@ -746,37 +775,100 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => unsubscribe();
   }, [rememberMe]);
 
-  // ─── Post-flush state refresh ─────────────────────────────────────────────
-  // After flushQueue(), the onSnapshot listener *should* re-emit with the
-  // freshly-written Firestore data, but the timing is non-deterministic and
-  // applyPendingOps() inside each snapshot callback may re-apply ops that were
-  // already flushed (race condition). To guarantee correctness and zero UI lag,
-  // we do a one-shot getDocs re-read immediately after a successful flush and
-  // set state directly — bypassing the snapshot/applyPendingOps path entirely.
+  // ─── Post-flush / foreground state refresh ────────────────────────────────
+  // Re-reads ALL 7 synced targets from Firestore server first, falling back to
+  // the shared Express backend `/api/v1/sync/snapshot` endpoint (and finally
+  // default Firestore cache) so Kotlin <-> Web edits stay strictly consistent.
   const refreshFromFirestore = useCallback(async () => {
     if (!currentUserId || storageMode !== "cloud") return;
     try {
       const remainingOps = getPendingOps();
 
-      const [remsSnap, logsSnap, medsSnap, wellSnap] = await Promise.all([
-        getDocs(query(collection(db, "reminders"), where("userId", "==", currentUserId))),
-        getDocs(query(collection(db, "doseLogs"), where("userId", "==", currentUserId))),
-        getDocs(query(collection(db, "medicines"), where("userId", "==", currentUserId))),
-        getDocs(query(collection(db, "wellnessLogs"), where("userId", "==", currentUserId))),
-      ]);
+      let freshProfile: UserProfile | null = null;
+      let freshPats: Patient[] = [];
+      let freshMeds: Medicine[] = [];
+      let freshRems: Reminder[] = [];
+      let freshLogs: DoseLog[] = [];
+      let freshWell: WellnessLog[] = [];
+      let freshAudit: ScheduleAuditLog[] = [];
+      let loadedFromServer = false;
 
-      const freshRems = remsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Reminder));
-      const freshLogs = logsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as DoseLog));
-      const freshMeds = medsSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Medicine));
-      const freshWell = wellSnap.docs.map((d) => ({ id: d.id, ...d.data() } as WellnessLog));
+      // Primary: Firestore server read (bypasses stale in-memory cache)
+      try {
+        const readDoc = typeof getDocFromServer === "function" ? getDocFromServer : getDoc;
+        const readDocs = typeof getDocsFromServer === "function" ? getDocsFromServer : getDocs;
+        const [userSnap, patsSnap, medsSnap, remsSnap, logsSnap, wellSnap, auditSnap] = await Promise.all([
+          readDoc(doc(db, "users", currentUserId)),
+          readDocs(query(collection(db, "patients"), where("managedBy", "==", currentUserId))),
+          readDocs(query(collection(db, "medicines"), where("userId", "==", currentUserId))),
+          readDocs(query(collection(db, "reminders"), where("userId", "==", currentUserId))),
+          readDocs(query(collection(db, "doseLogs"), where("userId", "==", currentUserId))),
+          readDocs(query(collection(db, "wellnessLogs"), where("userId", "==", currentUserId))),
+          readDocs(query(collection(db, "scheduleAuditLogs"), where("userId", "==", currentUserId))),
+        ]);
+
+        if (userSnap.exists()) {
+          const prof = userSnap.data() as Record<string, unknown>;
+          freshProfile = {
+            ...prof,
+            id: currentUserId,
+            isProfessional: Boolean(prof.isProfessional),
+          } as unknown as UserProfile;
+        }
+        freshPats = patsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Patient));
+        freshMeds = medsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Medicine));
+        freshRems = remsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Reminder));
+        freshLogs = logsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as DoseLog));
+        freshWell = wellSnap.docs.map((d) => ({ ...d.data(), id: d.id } as WellnessLog));
+        freshAudit = auditSnap.docs.map((d) => ({ ...d.data(), id: d.id } as ScheduleAuditLog));
+        loadedFromServer = true;
+      } catch (fsErr) {
+        console.warn("[AppContext] Firestore server refresh failed, trying backend /sync/snapshot:", fsErr);
+      }
+
+      // Secondary: Shared Express backend `/api/v1/sync/snapshot`
+      if (!loadedFromServer && typeof syncApi?.getSnapshot === "function") {
+        try {
+          const snap = await syncApi.getSnapshot();
+          freshProfile = snap.userProfile || null;
+          freshPats = Array.isArray(snap.patients) ? snap.patients : [];
+          freshMeds = Array.isArray(snap.medicines) ? snap.medicines : [];
+          freshRems = Array.isArray(snap.reminders) ? snap.reminders : [];
+          freshLogs = Array.isArray(snap.doseLogs) ? snap.doseLogs : [];
+          freshWell = Array.isArray(snap.wellnessLogs) ? snap.wellnessLogs : [];
+          freshAudit = Array.isArray(snap.scheduleAuditLogs) ? snap.scheduleAuditLogs : [];
+          loadedFromServer = true;
+        } catch (apiErr) {
+          console.warn("[AppContext] Backend /sync/snapshot fallback failed:", apiErr);
+        }
+      }
+
+      if (!loadedFromServer) {
+        const [remsSnap, logsSnap, medsSnap, wellSnap, patsSnap, auditSnap] = await Promise.all([
+          getDocs(query(collection(db, "reminders"), where("userId", "==", currentUserId))),
+          getDocs(query(collection(db, "doseLogs"), where("userId", "==", currentUserId))),
+          getDocs(query(collection(db, "medicines"), where("userId", "==", currentUserId))),
+          getDocs(query(collection(db, "wellnessLogs"), where("userId", "==", currentUserId))),
+          getDocs(query(collection(db, "patients"), where("managedBy", "==", currentUserId))),
+          getDocs(query(collection(db, "scheduleAuditLogs"), where("userId", "==", currentUserId))),
+        ]);
+        freshRems = remsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Reminder));
+        freshLogs = logsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as DoseLog));
+        freshMeds = medsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Medicine));
+        freshWell = wellSnap.docs.map((d) => ({ ...d.data(), id: d.id } as WellnessLog));
+        freshPats = patsSnap.docs.map((d) => ({ ...d.data(), id: d.id } as Patient));
+        freshAudit = auditSnap.docs.map((d) => ({ ...d.data(), id: d.id } as ScheduleAuditLog));
+      }
 
       // Only apply ops that are still pending (failed to flush)
+      const mergedPats = applyPendingOps(freshPats, "patients", remainingOps);
       const mergedRems = applyPendingOps(freshRems, "reminders", remainingOps);
       const mergedLogs = applyPendingOps(freshLogs, "doseLogs", remainingOps);
       const mergedMeds = applyPendingOps(freshMeds, "medicines", remainingOps);
       const mergedWell = applyPendingOps(freshWell, "wellnessLogs", remainingOps).sort(
         (a, b) => toDate(b.timestamp).getTime() - toDate(a.timestamp).getTime()
       );
+      const mergedAudit = applyPendingOps(freshAudit, "scheduleAuditLogs", remainingOps);
 
       // Clean up any phantom missed logs whose reminders no longer exist
       const validRems = new Set(mergedRems.map((r) => r.id));
@@ -788,23 +880,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return true;
       });
 
+      if (freshProfile) {
+        setUserProfile(freshProfile);
+        setNeedsOnboarding(!freshProfile.dateOfBirth || !freshProfile.gender);
+        storage.setItem(CLOUD_CACHE_PROFILE_KEY, freshProfile);
+      }
+      setPatients(mergedPats);
       setReminders(mergedRems);
       setDoseLogs(cleanedLogs);
       setMedicines(mergedMeds);
       setWellnessLogs(mergedWell);
+      setScheduleAuditLogs(mergedAudit);
 
+      storage.setItem(CLOUD_CACHE_PATIENTS_KEY, mergedPats);
       storage.setItem(CLOUD_CACHE_REMS_KEY, mergedRems);
       storage.setItem(CLOUD_CACHE_LOGS_KEY, cleanedLogs);
       storage.setItem(CLOUD_CACHE_MEDS_KEY, mergedMeds);
       storage.setItem(CLOUD_CACHE_WELLNESS_KEY, mergedWell);
+      storage.setItem(CLOUD_CACHE_AUDIT_KEY, mergedAudit);
 
+      localPersistence.patients.replaceAll(mergedPats).catch(console.warn);
       localPersistence.reminders.replaceAll(mergedRems).catch(console.warn);
       localPersistence.doseLogs.replaceAll(cleanedLogs).catch(console.warn);
       localPersistence.medicines.replaceAll(mergedMeds).catch(console.warn);
       localPersistence.wellnessLogs.replaceAll(mergedWell).catch(console.warn);
 
+      const syncTs = new Date().toISOString();
+      setLastSyncTimestamp(syncTs);
+      storage.setItem("med_last_sync", syncTs);
       setPendingOfflineOps(getPendingCount());
-      console.log("[AppContext] refreshFromFirestore: state updated with fresh Firestore data.");
+      console.log("[AppContext] refreshFromFirestore: state updated with fresh cloud data.");
     } catch (err) {
       // Non-fatal — onSnapshot will catch up on its own eventually
       console.warn("[AppContext] refreshFromFirestore failed (non-fatal):", err);
@@ -955,17 +1060,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [currentUserId, storageMode, refreshFromFirestore]);
 
-  // ─── Foreground-resume flush ──────────────────────────────────────────────
-  // If the user made offline edits, backgrounded the app, then came back online,
-  // the network-change event may have fired in the background without triggering
-  // a UI update. Re-check for pending ops whenever the app returns to foreground.
+  // ─── Foreground-resume flush & refresh ────────────────────────────────────
+  // Whenever the app/tab comes back to foreground, flush pending offline ops and
+  // refresh cloud data (throttled to avoid unnecessary bursts when rapidly switching tabs).
+  const lastForegroundRefreshRef = useRef(0);
   useEffect(() => {
-    if (!currentUserId || storageMode !== "cloud") return;
+    if (!currentUserId || storageMode !== "cloud" || typeof onForeground !== "function") return;
     const unsub = onForeground(async () => {
-      if (hasNetwork() && getPendingCount() > 0) {
+      if (!hasNetwork()) return;
+      const pending = getPendingCount();
+      const now = Date.now();
+      if (pending > 0) {
         console.log("[AppContext] App foregrounded with pending ops — flushing…");
         try {
           const flushed = await flushQueue(db);
+          lastForegroundRefreshRef.current = Date.now();
           await refreshFromFirestore();
           if (flushed > 0) {
             toast({
@@ -977,15 +1086,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
           console.warn("[AppContext] Foreground flush failed:", err);
           setPendingOfflineOps(getPendingCount());
         }
+      } else if (now - lastForegroundRefreshRef.current > 15000) {
+        lastForegroundRefreshRef.current = now;
+        await refreshFromFirestore();
       }
     });
     return unsub;
+  }, [currentUserId, storageMode, refreshFromFirestore]);
+
+  const syncNow = useCallback(async () => {
+    if (!currentUserId || storageMode !== "cloud") return;
+    try {
+      const flushed = await flushQueue(db);
+      await refreshFromFirestore();
+      toast({
+        title: "Synced!",
+        description:
+          flushed > 0
+            ? `${flushed} pending change${flushed !== 1 ? "s" : ""} uploaded and cloud data refreshed.`
+            : "Latest data pulled from cloud.",
+      });
+    } catch (err) {
+      console.warn("[AppContext] syncNow failed:", err);
+      toast({
+        title: "Sync Issue",
+        description: "Could not refresh cloud data right now. Please try again.",
+        variant: "destructive",
+      });
+    }
   }, [currentUserId, storageMode, refreshFromFirestore]);
 
   const loginUser = useCallback((userId: string, email: string) => {
     setCurrentUserId(userId);
     setActiveUserScope(userId);
     setIsLoggedIn(true);
+    setStorageMode("cloud");
+    storage.setItem("med_storage_mode", "cloud");
+    try {
+      localStorage.setItem("med_storage_mode", JSON.stringify("cloud"));
+    } catch {}
     // Flush any ops that were queued while logged out / offline
     if (hasNetwork()) {
       flushQueue(db)
@@ -1083,7 +1222,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       setIsProfessionalModeState(profMode);
       setHasSeenWelcome(welcome);
-      setStorageMode(sMode);
+      // Never downgrade an authenticated verified user back to local-only mode
+      if (auth.currentUser?.emailVerified) {
+        setStorageMode("cloud");
+      } else {
+        setStorageMode(sMode);
+      }
       setIntelligenceCollapsedState(intelCol);
       setLastSyncTimestamp(sync);
       setRememberMeState(remember);
@@ -1258,23 +1402,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      // Safety net to ensure AdherenceGuardianService is running on Android
+      // Sync AdherenceGuardianService only when active reminders exist
       if (Capacitor.getPlatform() === "android") {
+        const hasActiveReminders = reminders.some((r) => r.enabled);
         (async () => {
           try {
             const { NativeService: NS } = await import("../services/nativeService");
             const isRunning = await NS.isGuardianServiceRunning();
-            if (!isRunning) {
-              await NS.startGuardianService();
+            if (hasActiveReminders) {
+              if (!isRunning) {
+                await NS.startGuardianService();
+              }
+            } else if (isRunning) {
+              await NS.stopGuardianService();
             }
           } catch (guardianErr) {
-            console.warn("[AppContext] Guardian auto-start check failed:", guardianErr);
+            console.warn("[AppContext] Guardian sync check failed:", guardianErr);
           }
         })();
       }
     }
 
-    // 3. Set up real-time Firestore listeners — these auto-sync across web + Capacitor
+    // 3. Set up real-time Firestore listeners — these auto-sync across web + Kotlin Android
+    const userDocRef = doc(db, "users", currentUserId);
     const medsQuery = query(
       collection(db, "medicines"),
       where("userId", "==", currentUserId)
@@ -1300,13 +1450,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
       where("userId", "==", currentUserId)
     );
 
+    const unsubUser = onSnapshot(
+      userDocRef,
+      (snap) => {
+        try {
+          if (!snap.exists()) return;
+          const prof = snap.data() as Record<string, unknown>;
+          const resolvedProf: UserProfile = {
+            ...prof,
+            id: currentUserId,
+            isProfessional: Boolean(prof.isProfessional),
+          } as unknown as UserProfile;
+          setUserProfile(resolvedProf);
+          setNeedsOnboarding(!prof.dateOfBirth || !prof.gender);
+          storage.setItem(CLOUD_CACHE_PROFILE_KEY, resolvedProf);
+        } catch (err) {
+          console.warn("[AppContext] Error processing user profile snapshot:", err);
+        }
+      },
+      (err) => console.error("User profile listener error:", err)
+    );
+
     const unsubMeds = onSnapshot(
       medsQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as Medicine)
+            (d) => ({ ...d.data(), id: d.id } as Medicine)
           );
           const merged = applyPendingOps(data, "medicines", getPendingOps());
           setMedicines(merged);
@@ -1323,9 +1494,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       remsQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as Reminder)
+            (d) => ({ ...d.data(), id: d.id } as Reminder)
           );
           const merged = applyPendingOps(data, "reminders", getPendingOps());
           setReminders(merged);
@@ -1342,9 +1513,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logsQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as DoseLog)
+            (d) => ({ ...d.data(), id: d.id } as DoseLog)
           );
           const merged = applyPendingOps(data, "doseLogs", getPendingOps());
           setDoseLogs(merged);
@@ -1361,9 +1532,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patsQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as Patient)
+            (d) => ({ ...d.data(), id: d.id } as Patient)
           );
           const merged = applyPendingOps(data, "patients", getPendingOps());
           setPatients(merged);
@@ -1380,9 +1551,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       wellQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as WellnessLog)
+            (d) => ({ ...d.data(), id: d.id } as WellnessLog)
           );
           const merged = applyPendingOps(data, "wellnessLogs", getPendingOps());
           merged.sort(
@@ -1402,9 +1573,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       auditQuery,
       (snap) => {
         try {
-          if (snap.empty && (snap.metadata.fromCache || !hasNetwork())) return;
+          if (snap.empty && snap.metadata.fromCache) return;
           const data = snap.docs.map(
-            (d) => ({ id: d.id, ...d.data() } as ScheduleAuditLog)
+            (d) => ({ ...d.data(), id: d.id } as ScheduleAuditLog)
           );
           setScheduleAuditLogs(data);
           storage.setItem(CLOUD_CACHE_AUDIT_KEY, data);
@@ -1417,6 +1588,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     // Cleanup listeners on unmount or dependency change
     return () => {
+      unsubUser();
       unsubMeds();
       unsubRems();
       unsubLogs();
@@ -1455,13 +1627,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     explicitPatientId?: string | null
   ): Promise<Medicine> => {
     let newMed: Medicine;
-    const effectivePatientId =
-      explicitPatientId !== undefined ? explicitPatientId : selectedPatientId;
+    const effectivePatientId = normalizePatientId(
+      explicitPatientId !== undefined ? explicitPatientId : selectedPatientId
+    );
 
     if (storageMode === "local") {
       newMed = await localPersistence.medicines.create({
         ...med,
-        patientId: effectivePatientId || null,
+        patientId: effectivePatientId,
         userId: "local",
       });
       setMedicines((p) => [...p, newMed]);
@@ -1472,11 +1645,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // transitions. addDoc would only work when online; setDoc with a local ID works
       // both online and as an offline-queue replay target.
       const localMedId = `local-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      const nowIso = new Date().toISOString();
       const medData = sanitizeFirestoreData({
         ...med,
+        id: localMedId,
         userId: currentUserId,
-        patientId: effectivePatientId || null,
-        addedAt: new Date().toISOString(),
+        patientId: effectivePatientId,
+        addedAt: nowIso,
+        updatedAt: nowIso,
       });
       newMed = { ...medData, id: localMedId } as Medicine;
 
@@ -1546,33 +1722,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const updateMedicine = async (id: string, updates: Partial<Medicine>) => {
+    const finalUpdates: Partial<Medicine> = {
+      ...updates,
+      updatedAt: updates.updatedAt || new Date().toISOString(),
+      ...("patientId" in updates ? { patientId: normalizePatientId(updates.patientId) } : {}),
+    };
     if (storageMode === "local") {
-      await localPersistence.medicines.update(id, updates);
+      await localPersistence.medicines.update(id, finalUpdates);
       setMedicines((p) =>
-        p.map((m) => (m.id === id ? { ...m, ...updates } : m))
+        p.map((m) => (m.id === id ? { ...m, ...finalUpdates } : m))
       );
       return;
     }
 
     // 1. Save locally instantly
     try {
-      await localPersistence.medicines.update(id, updates);
+      await localPersistence.medicines.update(id, finalUpdates);
     } catch (e) {
       console.warn("[AppContext] Failed to update medicine locally:", e);
     }
 
     // 2. Optimistic UI update & cache sync
     setMedicines((p) => {
-      const next = p.map((m) => (m.id === id ? { ...m, ...updates } : m));
+      const next = p.map((m) => (m.id === id ? { ...m, ...finalUpdates } : m));
       storage.setItem(CLOUD_CACHE_MEDS_KEY, next);
       return next;
     });
 
     // 3. Sync update to Firestore in background
+    const sanitized = sanitizeFirestoreData(finalUpdates);
     if (isOnline) {
       try {
         const docRef = doc(db, "medicines", id);
-        await updateDoc(docRef, sanitizeFirestoreData(updates));
+        await updateDoc(docRef, sanitized);
       } catch (err) {
         console.warn("[AppContext] Failed to sync medicine update, enqueuing:", err);
         if (currentUserId) {
@@ -1580,7 +1762,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             type: "update-medicine",
             collection: "medicines",
             docId: id,
-            data: sanitizeFirestoreData(updates),
+            data: sanitized,
             userId: currentUserId,
           });
           setPendingOfflineOps(getPendingCount());
@@ -1592,7 +1774,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           type: "update-medicine",
           collection: "medicines",
           docId: id,
-          data: sanitizeFirestoreData(updates),
+          data: sanitized,
           userId: currentUserId,
         });
         setPendingOfflineOps(getPendingCount());
@@ -1660,12 +1842,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const addReminder = async (rem: Omit<Reminder, "id" | "createdAt">) => {
-    const rawPatientId =
-      rem.patientId !== undefined ? rem.patientId : selectedPatientId;
-    const effectivePatientId =
-      !rawPatientId || rawPatientId === "null" || rawPatientId === "undefined"
-        ? null
-        : rawPatientId;
+    const effectivePatientId = normalizePatientId(
+      rem.patientId !== undefined ? rem.patientId : selectedPatientId
+    );
     const effectivePatientName =
       rem.patientName !== undefined
         ? rem.patientName
@@ -1682,6 +1861,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       patientId: effectivePatientId,
       patientName: effectivePatientName,
       createdAt,
+      updatedAt: createdAt,
     } as Reminder;
 
     // 1. Save locally instantly
@@ -1738,11 +1918,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const current = reminders.find((r) => r.id === id);
     if (!current) return;
 
-    const finalUpdates = { ...updates };
+    const finalUpdates = {
+      ...updates,
+      updatedAt: (updates as any).updatedAt || new Date().toISOString(),
+    };
     if ("patientId" in finalUpdates) {
-      const p = finalUpdates.patientId;
-      finalUpdates.patientId =
-        !p || p === "null" || p === "undefined" ? null : p;
+      finalUpdates.patientId = normalizePatientId(finalUpdates.patientId);
       if (finalUpdates.patientName === undefined) {
         finalUpdates.patientName = finalUpdates.patientId
           ? patients.find((pt) => pt.id === finalUpdates.patientId)?.name ?? null
@@ -1895,12 +2076,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     let newLog: DoseLog;
     const reminder = reminders.find((r) => r.id === log.reminderId);
-    const effectivePatientId =
+    const effectivePatientId = normalizePatientId(
       log.patientId !== undefined
         ? log.patientId
         : reminder?.patientId !== undefined
         ? reminder.patientId
-        : selectedPatientId ?? null;
+        : selectedPatientId ?? null
+    );
+    let syncedViaServer = false;
+    let serverAdjustedSchedule: {
+      reminderId: string;
+      originalTime: string;
+      adjustedTime: string;
+      timeOffsetMinutes: number;
+    } | null = null;
+    let serverNewQuantity: number | undefined;
+    let resolvedMedicineId: string | undefined;
 
     if (storageMode === "local") {
       newLog = await localPersistence.doseLogs.create({
@@ -1912,10 +2103,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } else {
       if (!currentUserId) throw new Error("Not logged in");
       const actionTime = new Date().toISOString();
-      const localId = `llog-${Date.now()}`;
+      const localId = `llog-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
 
       const logData = sanitizeFirestoreData({
         ...log,
+        id: localId,
         userId: currentUserId,
         patientId: effectivePatientId,
         actionTime,
@@ -1939,9 +2131,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       });
 
       // 3. Sync log via authoritative server command with idempotency
+      resolvedMedicineId =
+        reminder?.medicineId ||
+        medicines.find((m) => m.name.toLowerCase() === log.medicineName.toLowerCase())?.id;
       const serverPayload = {
         ...logData,
-        medicineId: reminder?.medicineId || medicines.find((m) => m.name.toLowerCase() === log.medicineName.toLowerCase())?.id,
+        id: localId,
+        medicineId: resolvedMedicineId,
         reminderId: reminder?.id,
         idempotencyKey: localId,
       };
@@ -1949,38 +2145,66 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (isOnline) {
         try {
           const res = await doseLogsApi.create(serverPayload as any);
-          if (res?.id) {
+          syncedViaServer = true;
+          if (res?.id && res.id !== localId) {
             const serverId = res.id;
             try {
               await localPersistence.doseLogs.remove(localId);
               await localPersistence.doseLogs.create({
                 ...newLog,
                 id: serverId,
+                ...(res.scheduledTime ? { scheduledTime: res.scheduledTime } : {}),
               });
             } catch (e) {
               console.warn("[AppContext] Failed to swap localId to serverId in persistence:", e);
             }
             newLog.id = serverId;
+            if (res.scheduledTime) newLog.scheduledTime = res.scheduledTime;
             setDoseLogs((prev) => {
-              const next = prev.map((l) => (l.id === localId ? { ...l, id: serverId } : l));
+              const next = prev.map((l) =>
+                l.id === localId
+                  ? { ...l, id: serverId, ...(res.scheduledTime ? { scheduledTime: res.scheduledTime } : {}) }
+                  : l
+              );
+              storage.setItem(CLOUD_CACHE_LOGS_KEY, next);
+              return next;
+            });
+          } else if (res?.scheduledTime) {
+            newLog.scheduledTime = res.scheduledTime;
+            await localPersistence.doseLogs.update(newLog.id, { scheduledTime: res.scheduledTime }).catch(() => {});
+            setDoseLogs((prev) => {
+              const next = prev.map((l) =>
+                l.id === newLog.id ? { ...l, scheduledTime: res.scheduledTime! } : l
+              );
               storage.setItem(CLOUD_CACHE_LOGS_KEY, next);
               return next;
             });
           }
           if (res?.newQuantity !== undefined) {
-            setMedicines((prev) =>
-              prev.map((m) =>
-                m.id === serverPayload.medicineId ? { ...m, currentQuantity: res.newQuantity } : m
-              )
-            );
+            serverNewQuantity = res.newQuantity;
+            setMedicines((prev) => {
+              const next = prev.map((m) =>
+                m.id === resolvedMedicineId ? { ...m, currentQuantity: res.newQuantity } : m
+              );
+              storage.setItem(CLOUD_CACHE_MEDS_KEY, next);
+              return next;
+            });
+            if (resolvedMedicineId) {
+              localPersistence.medicines.update(resolvedMedicineId, { currentQuantity: res.newQuantity }).catch(() => {});
+            }
           }
           if (res?.adjustedSchedule && reminder) {
+            serverAdjustedSchedule = res.adjustedSchedule;
             const adjustedTime = res.adjustedSchedule.adjustedTime;
-            setReminders((prev) =>
-              prev.map((r) =>
+            reminder.time = adjustedTime;
+            setReminders((prev) => {
+              const next = prev.map((r) =>
                 r.id === reminder.id ? { ...r, time: adjustedTime } : r
-              )
-            );
+              );
+              storage.setItem(CLOUD_CACHE_REMS_KEY, next);
+              return next;
+            });
+            localPersistence.reminders.update(reminder.id, { time: adjustedTime }).catch(() => {});
           }
         } catch (err) {
           console.warn("[AppContext] Server doseLogsApi.create failed, queueing offline:", err);
@@ -2025,10 +2249,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       if (medicine && medicine.currentQuantity !== undefined) {
-        // Default to 1 unit per dose when dosagePerDose is unset
         const doseAmount = medicine.dosagePerDose || 1;
-        const newQuantity = Math.max(0, medicine.currentQuantity - doseAmount);
-        await updateMedicine(medicine.id, { currentQuantity: newQuantity });
+        const newQuantity =
+          syncedViaServer && serverNewQuantity !== undefined
+            ? serverNewQuantity
+            : Math.max(0, medicine.currentQuantity - doseAmount);
+
+        if (!(syncedViaServer && serverNewQuantity !== undefined)) {
+          await updateMedicine(medicine.id, { currentQuantity: newQuantity });
+        }
 
         freshMeds = medicines.map((m) =>
           m.id === medicine!.id ? { ...m, currentQuantity: newQuantity } : m
@@ -2071,10 +2300,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     // 1.5. Dynamic Schedule Adjustment
-    // If a dose is taken early/late, automatically update the base reminder times
-    // to maintain equal intervals starting from the new actual take time.
-    // Applies seamlessly whether online or offline.
+    // When the Express backend already performed the atomic shift + audit log write,
+    // only emit local notification/toast — skip duplicate Firestore writes!
     if (
+      syncedViaServer &&
+      serverAdjustedSchedule &&
+      reminder
+    ) {
+      const diffMinutes = serverAdjustedSchedule.timeOffsetMinutes;
+      const direction = diffMinutes < 0 ? "earlier" : "later";
+      const absDiff = Math.abs(diffMinutes);
+      const newTimes = parseReminderTimes(serverAdjustedSchedule.adjustedTime);
+      const scheduledDate = toDate(log.scheduledTime);
+      const slotIndex = Math.max(0, findSlotIndexForTime(parseReminderTimes(serverAdjustedSchedule.originalTime), scheduledDate));
+      const nextDoseTime = newTimes[(slotIndex + 1) % newTimes.length] || newTimes[0];
+
+      await scheduleAdjustmentNotification({
+        reminderId: reminder.id,
+        medicineName: reminder.medicineName,
+        patientId: reminder.patientId,
+        patientName: reminder.patientName,
+        adjustedTimesLabel: nextDoseTime,
+        absDiff,
+        direction,
+        hasSubsequentSlots: newTimes.length > 1,
+      });
+
+      const toastBody = newTimes.length > 1
+        ? reminder.patientName
+          ? `${reminder.patientName} took ${reminder.medicineName} ${absDiff}m ${direction}. ` +
+            `Next dose adjusted to: ${nextDoseTime}.`
+          : `Taken ${absDiff}m ${direction}. ` +
+            `Next dose adjusted to: ${nextDoseTime}.`
+        : `${reminder.medicineName} schedule updated (${absDiff}m ${direction}).`;
+      notify.info("⏰ Schedule Adjusted", toastBody);
+    } else if (
+      !syncedViaServer &&
       log.action === "taken" &&
       reminder &&
       reminder.repeatSchedule !== "once"
@@ -2129,7 +2390,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
             }
 
             if (storageMode === "cloud") {
-              if (isOnline && !newLog.id.startsWith("llog-")) {
+              if (isOnline) {
                 try {
                   const logDocRef = doc(db, "doseLogs", newLog.id);
                   await updateDoc(logDocRef, { scheduledTime: newScheduledTime });
@@ -2319,7 +2580,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
 
     if (storageMode === "cloud") {
-      if (isOnline && !id.startsWith("llog-")) {
+      if (isOnline) {
         try {
           const docRef = doc(db, "doseLogs", id);
           await deleteDoc(docRef);
@@ -2354,8 +2615,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const timestamp = (log as any).timestamp
       ? toDate((log as any).timestamp).toISOString()
       : new Date().toISOString();
-    const effectivePatientId =
-      log.patientId !== undefined ? log.patientId : selectedPatientId ?? null;
+    const effectivePatientId = normalizePatientId(
+      log.patientId !== undefined ? log.patientId : selectedPatientId ?? null
+    );
     const effectiveUserId = storageMode === "local" ? "local" : currentUserId || "local";
 
     const newLog: WellnessLog = {
@@ -2501,15 +2763,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (currentUserId) {
       const logData = sanitizeFirestoreData({
         ...log,
+        id: localId,
+        patientId: normalizePatientId(log.patientId),
         userId: currentUserId,
+        createdAt: log.actionTime || new Date().toISOString(),
       });
       if (isOnline) {
         try {
           const docRef = doc(db, "scheduleAuditLogs", localId);
           await setDoc(docRef, logData);
         } catch (err) {
-          console.warn("[AppContext] Failed to sync schedule audit log (non-fatal):", err);
+          console.warn("[AppContext] Failed to sync schedule audit log, enqueuing:", err);
+          enqueueOp({
+            type: "add-schedule-audit",
+            collection: "scheduleAuditLogs",
+            docId: localId,
+            data: logData,
+            userId: currentUserId,
+          });
+          setPendingOfflineOps(getPendingCount());
         }
+      } else {
+        enqueueOp({
+          type: "add-schedule-audit",
+          collection: "scheduleAuditLogs",
+          docId: localId,
+          data: logData,
+          userId: currentUserId,
+        });
+        setPendingOfflineOps(getPendingCount());
       }
     }
   };
@@ -2720,10 +3002,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const updatePatient = async (id: string, updates: Partial<Patient>) => {
+    const finalUpdates: Partial<Patient> = {
+      ...updates,
+      updatedAt: (updates as any).updatedAt || new Date().toISOString(),
+    } as Partial<Patient>;
     if (storageMode === "local") {
-      await localPersistence.patients.update(id, updates);
+      await localPersistence.patients.update(id, finalUpdates);
       setPatients((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
+        prev.map((p) => (p.id === id ? { ...p, ...finalUpdates } : p))
       );
       return;
     }
@@ -2732,30 +3018,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     // 1. Save locally instantly
     try {
-      await localPersistence.patients.update(id, updates);
+      await localPersistence.patients.update(id, finalUpdates);
     } catch (e) {
       console.warn("[AppContext] Failed to update patient locally:", e);
     }
 
     // 2. Optimistic UI update & cache sync
     setPatients((prev) => {
-      const next = prev.map((p) => (p.id === id ? { ...p, ...updates } : p));
+      const next = prev.map((p) => (p.id === id ? { ...p, ...finalUpdates } : p));
       storage.setItem(CLOUD_CACHE_PATIENTS_KEY, next);
       return next;
     });
 
     // 3. Sync to Firestore in background or queue if offline
+    const sanitized = sanitizeFirestoreData(finalUpdates as Record<string, unknown>);
     if (isOnline) {
       try {
         const docRef = doc(db, "patients", id);
-        await updateDoc(docRef, sanitizeFirestoreData(updates));
+        await updateDoc(docRef, sanitized);
       } catch (err) {
         console.warn("[AppContext] Failed to sync patient update, enqueuing:", err);
         enqueueOp({
           type: "update-patient",
           collection: "patients",
           docId: id,
-          data: sanitizeFirestoreData(updates),
+          data: sanitized,
           userId: currentUserId,
         });
         setPendingOfflineOps(getPendingCount());
@@ -2765,7 +3052,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         type: "update-patient",
         collection: "patients",
         docId: id,
-        data: sanitizeFirestoreData(updates),
+        data: sanitized,
         userId: currentUserId,
       });
       setPendingOfflineOps(getPendingCount());
@@ -2944,6 +3231,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logoutUser,
       clearAllData,
       syncLocalToCloud,
+      syncNow,
       reconcileOfflineDoseLogs,
       isInitializing,
       isDawaGPTOpen,
@@ -2998,6 +3286,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       logoutUser,
       clearAllData,
       syncLocalToCloud,
+      syncNow,
       reconcileOfflineDoseLogs,
       isInitializing,
       isDawaGPTOpen,

@@ -51,6 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -1581,22 +1583,23 @@ fun MedVaultScreen(
                             },
                             contentPadding = PaddingValues(0.dp),
                         ) {
-                            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(vertical = 16.dp)
-                                        .width(4.dp)
-                                        .fillMaxHeight()
-                                        .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-                                        .background(statusColor),
-                                )
-
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .drawBehind {
+                                        val barW = 4.dp.toPx()
+                                        val insetY = 16.dp.toPx()
+                                        val barH = (size.height - insetY * 2f).coerceAtLeast(0f)
+                                        drawRoundRect(
+                                            color = statusColor,
+                                            topLeft = Offset(0f, insetY),
+                                            size = Size(barW, barH),
+                                            cornerRadius = CornerRadius(barW, barW),
+                                        )
+                                    }
+                                    .padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1810,7 +1813,7 @@ fun MedVaultScreen(
 
                                     HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
 
-                                    // Card Actions: Large 48dp Primary Refill Stock + Overflow Actions Dropdown
+                                    // Card Actions: Full-size 52dp Primary Refill Stock + Overflow Actions Dropdown
                                     var cardMenuExpanded by remember(med.id) { mutableStateOf(false) }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -1820,14 +1823,14 @@ fun MedVaultScreen(
                                         Surface(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .height(52.dp)
                                                 .clip(RoundedCornerShape(16.dp))
                                                 .clickable { refillTarget = med },
                                             shape = RoundedCornerShape(16.dp),
                                             color = if (isCritical) rose else palette.primary,
                                         ) {
                                             Row(
-                                                modifier = Modifier.padding(horizontal = 18.dp),
+                                                modifier = Modifier.padding(horizontal = 20.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.Center,
                                             ) {
@@ -1841,10 +1844,12 @@ fun MedVaultScreen(
                                                 Text(
                                                     text = "Refill Stock",
                                                     style = typo.caption.copy(
-                                                        fontSize = 14.sp,
+                                                        fontSize = 14.5.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color.White,
                                                     ),
+                                                    maxLines = 1,
+                                                    softWrap = false,
                                                 )
                                             }
                                         }
@@ -1854,8 +1859,8 @@ fun MedVaultScreen(
                                                 icon = DawaIcons.MoreVertical,
                                                 contentDescription = "More actions for ${med.name}",
                                                 onClick = { cardMenuExpanded = true },
-                                                size = 48.dp,
-                                                iconSize = 20.dp,
+                                                size = 52.dp,
+                                                iconSize = 22.dp,
                                                 containerColor = palette.secondary,
                                                 contentColor = palette.foreground,
                                                 borderColor = palette.border,
@@ -1909,7 +1914,6 @@ fun MedVaultScreen(
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }

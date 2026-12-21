@@ -106,6 +106,11 @@ export function applyMoodThemeToDom(
   }
 }
 
+const getMoodVal = (l: { data?: Record<string, unknown>; mood?: unknown }): number | null => {
+  const raw = l.data?.mood ?? l.mood;
+  return isValidMoodLevel(raw) ? Number(raw) : null;
+};
+
 export function getLatestTodayMood(
   wellnessLogs: WellnessLog[],
   referenceDate: Date = new Date()
@@ -113,17 +118,16 @@ export function getLatestTodayMood(
   const todaySymptomLogs = wellnessLogs
     .filter(
       (l) =>
-        l.type === "symptom" &&
+        (l.type === "symptom" || l.type === "mood") &&
         isSameDay(toDate(l.timestamp), referenceDate) &&
-        isValidMoodLevel(l.data?.mood)
+        getMoodVal(l) !== null
     )
     .sort(
       (a, b) => toDate(b.timestamp).getTime() - toDate(a.timestamp).getTime()
     );
 
   if (todaySymptomLogs.length === 0) return null;
-  const moodVal = Number(todaySymptomLogs[0].data?.mood);
-  return isValidMoodLevel(moodVal) ? moodVal : null;
+  return getMoodVal(todaySymptomLogs[0]);
 }
 
 /**

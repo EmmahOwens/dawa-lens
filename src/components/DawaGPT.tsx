@@ -975,7 +975,7 @@ export default function DawaGPT() {
                 <div className="max-w-2xl mx-auto w-full space-y-3">
                   {/* Prompt Suggestions */}
                   {(messages.length === 0 || lastMsg?.role === "assistant") && activeSuggestions.length > 0 && !isTyping && (
-                    <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                    <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1">
                       {activeSuggestions.map((suggestion, i) => (
                         <button
                           key={i}

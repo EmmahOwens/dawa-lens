@@ -108,6 +108,8 @@ class MissedDoseWorker @AssistedInject constructor(
                         val actIso = isoFmt.format(Date(now))
                         val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
                         val effectiveUid = uid ?: rem.userId
+                        val normalizedPatientId = rem.patientId
+                            ?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" && it != "host" }
                         doseLogDao.upsert(
                             DoseLogEntity(
                                 id = missedId,
@@ -118,7 +120,7 @@ class MissedDoseWorker @AssistedInject constructor(
                                 scheduledTime = schedIso,
                                 actionTime = actIso,
                                 action = "missed",
-                                patientId = rem.patientId,
+                                patientId = normalizedPatientId,
                                 userId = effectiveUid,
                                 idempotencyKey = missedId,
                             )
@@ -135,7 +137,7 @@ class MissedDoseWorker @AssistedInject constructor(
                                 put("action", "missed")
                                 put("userId", uid)
                                 put("idempotencyKey", missedId)
-                                rem.patientId?.let { put("patientId", it) }
+                                normalizedPatientId?.let { put("patientId", it) }
                             }.toString()
                             offlineOpDao.upsert(
                                 OfflineOpEntity(

@@ -4,36 +4,53 @@ import AppError from '../utils/AppError.js';
 
 const medicinesCol = db.collection('medicines');
 
+const getSortMs = (doc, ...fields) => {
+  for (const field of fields) {
+    const val = doc?.[field];
+    if (!val) continue;
+    const ms = new Date(val).getTime();
+    if (!Number.isNaN(ms)) return ms;
+  }
+  return 0;
+};
+
 export const getAllMedicines = async (userId, patientId) => {
   let query = medicinesCol.where('userId', '==', userId);
   if (patientId) {
     query = query.where('patientId', '==', patientId);
   }
 
-  const snapshot = await query.orderBy('createdAt', 'desc').get();
-  
+  const snapshot = await query.get();
+
   const medicines = [];
   snapshot.forEach(doc => {
     medicines.push({ id: doc.id, _id: doc.id, ...doc.data() });
   });
-  
+
+  medicines.sort(
+    (a, b) => getSortMs(b, 'addedAt', 'createdAt') - getSortMs(a, 'addedAt', 'createdAt')
+  );
+
   return medicines;
 };
 
 export const createMedicine = async (data) => {
-  const { _id, ...rest } = data;
-  rest.createdAt = rest.createdAt || rest.addedAt || new Date().toISOString();
-  rest.updatedAt = rest.updatedAt || rest.createdAt;
-  
+  const { id, _id, ...rest } = data;
+  const now = new Date().toISOString();
+  rest.addedAt = rest.addedAt || rest.createdAt || now;
+  rest.updatedAt = rest.updatedAt || rest.addedAt;
+  const docId = [id, _id].find((v) => typeof v === 'string' && v.trim() && !v.includes('/'));
+
   let result;
-  if (_id) {
+  if (docId) {
     // If ID is provided, verify it does not belong to another user before upsert
-    const existingSnap = await medicinesCol.doc(_id).get();
-    if (existingSnap.exists && existingSnap.data()?.userId !== rest.userId) {
+    const existingSnap = await medicinesCol.doc(docId).get();
+    if (existingSnap.exists && existingSnap.data()?.userId && existingSnap.data().userId !== rest.userId) {
       throw new AppError('Permission denied: Target medicine document is owned by another user', 403);
     }
-    await medicinesCol.doc(_id).set(rest, { merge: true });
-    result = { id: _id, _id, ...rest };
+    const payload = { ...rest, id: docId };
+    await medicinesCol.doc(docId).set(payload, { merge: true });
+    result = { id: docId, _id: docId, ...payload };
   } else {
     const docRef = await medicinesCol.add(rest);
     result = { id: docRef.id, _id: docRef.id, ...rest };

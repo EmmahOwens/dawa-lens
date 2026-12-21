@@ -30,32 +30,46 @@ export const getDoseLogs = async (userId, patientId, limit = 300) => {
     // This allows AppContext to load all data once.
   }
 
-  const snapshot = await query
-    .orderBy('actionTime', 'desc')
-    .limit(limit)
-    .get();
+  const snapshot = await query.get();
 
   const logs = [];
   snapshot.forEach(doc => {
     logs.push({ id: doc.id, _id: doc.id, ...doc.data() });
   });
 
-  return logs;
+  logs.sort((a, b) => {
+    const msA = (a.actionTime || a.createdAt) ? new Date(a.actionTime || a.createdAt).getTime() || 0 : 0;
+    const msB = (b.actionTime || b.createdAt) ? new Date(b.actionTime || b.createdAt).getTime() || 0 : 0;
+    return msB - msA;
+  });
+
+  return logs.slice(0, limit);
 };
 
 /**
  * Create a new dose log entry with ACID transaction for atomic inventory decrements and dynamic schedules.
  */
 export const createDoseLog = async (data) => {
-  if (!data.actionTime) {
-    data.actionTime = new Date().toISOString();
+  const cleanData = { ...data };
+  if (!cleanData.actionTime) {
+    cleanData.actionTime = new Date().toISOString();
+  }
+
+  // Normalize patientId
+  if (
+    cleanData.patientId === '' ||
+    cleanData.patientId === 'null' ||
+    cleanData.patientId === 'undefined' ||
+    cleanData.patientId === 'host'
+  ) {
+    cleanData.patientId = null;
   }
 
   // Check idempotency to prevent double logging or duplicate stock decrements
-  if (data.idempotencyKey) {
+  if (cleanData.idempotencyKey) {
     const existingSnap = await doseLogsCol
-      .where('userId', '==', data.userId)
-      .where('idempotencyKey', '==', data.idempotencyKey)
+      .where('userId', '==', cleanData.userId)
+      .where('idempotencyKey', '==', cleanData.idempotencyKey)
       .limit(1)
       .get();
     if (!existingSnap.empty) {
@@ -64,119 +78,153 @@ export const createDoseLog = async (data) => {
     }
   }
 
+  const clientId = [cleanData.id, cleanData.idempotencyKey].find(
+    (v) => typeof v === 'string' && v.trim() && !v.includes('/')
+  );
+  const logRef = clientId ? doseLogsCol.doc(clientId) : doseLogsCol.doc();
+  const logId = logRef.id;
+
+  if (clientId) {
+    const existingById = await logRef.get();
+    if (existingById.exists) {
+      const existingData = existingById.data();
+      if (existingData?.userId && existingData.userId !== cleanData.userId) {
+        throw new AppError('Permission denied: Target dose log is owned by another user', 403);
+      }
+      return { id: existingById.id, _id: existingById.id, ...existingData, isDuplicate: true };
+    }
+  }
+
   let lowStockNotification = null;
   let adjustedScheduleData = null;
   let updatedMedicineQuantity = null;
+  let shiftedScheduledTime = cleanData.scheduledTime;
 
-  const logRef = doseLogsCol.doc();
-  const logId = logRef.id;
-  const log = { id: logId, _id: logId, ...data };
+  const log = { id: logId, _id: logId, ...cleanData };
 
   // Execute critical state mutations inside an atomic transaction
   await db.runTransaction(async (t) => {
-    // 1. Write the dose log
-    t.set(logRef, { ...data, id: logId, _id: logId });
+    // Firestore requires all reads before writes inside a transaction.
+    let medRef = null;
+    let medDoc = null;
+    if (cleanData.action === 'taken' && cleanData.medicineId) {
+      medRef = db.collection('medicines').doc(cleanData.medicineId);
+      medDoc = await t.get(medRef);
+    }
 
-    // 2. Atomic Inventory Decrement
-    if (data.action === 'taken' && data.medicineId) {
-      const medRef = db.collection('medicines').doc(data.medicineId);
-      const medDoc = await t.get(medRef);
+    let remRef = null;
+    let remDoc = null;
+    if (cleanData.action === 'taken' && cleanData.reminderId) {
+      remRef = db.collection('reminders').doc(cleanData.reminderId);
+      remDoc = await t.get(remRef);
+    }
 
-      if (medDoc.exists) {
-        const medData = medDoc.data();
-        if (medData?.userId && medData.userId !== data.userId) {
-          throw new AppError('Permission denied: Referenced medicine is owned by another user', 403);
-        }
-        const currentStock = medData?.currentQuantity !== undefined 
-          ? medData.currentQuantity 
-          : (medData?.totalQuantity !== undefined ? medData.totalQuantity : null);
+    // 1. Atomic Inventory Decrement (do NOT overwrite totalQuantity!)
+    if (medRef && medDoc?.exists) {
+      const medData = medDoc.data();
+      if (medData?.userId && medData.userId !== cleanData.userId) {
+        throw new AppError('Permission denied: Referenced medicine is owned by another user', 403);
+      }
+      const currentStock = medData?.currentQuantity !== undefined
+        ? medData.currentQuantity
+        : (medData?.totalQuantity !== undefined ? medData.totalQuantity : null);
 
-        if (currentStock !== null) {
-          const dosagePerDose = medData.dosagePerDose || 1;
-          const newQuantity = Math.max(0, currentStock - dosagePerDose);
-          const updatedAt = new Date().toISOString();
+      if (currentStock !== null) {
+        const dosagePerDose = medData.dosagePerDose || 1;
+        const newQuantity = Math.max(0, currentStock - dosagePerDose);
+        const updatedAt = new Date().toISOString();
 
-          t.update(medRef, { 
-            currentQuantity: newQuantity,
-            totalQuantity: newQuantity,
-            updatedAt
-          });
+        t.update(medRef, {
+          currentQuantity: newQuantity,
+          updatedAt,
+        });
 
-          updatedMedicineQuantity = newQuantity;
+        updatedMedicineQuantity = newQuantity;
 
-          // Check for low stock notification trigger
-          const threshold = (medData.frequencyPerDay || 1) * 7 || 5;
-          if (newQuantity <= threshold) {
-            lowStockNotification = {
-              userId: data.userId,
-              medicineName: medData.name,
-              medicineId: data.medicineId,
-              newQuantity
-            };
-          }
+        const threshold = (medData.frequencyPerDay || 1) * 7 || 5;
+        if (newQuantity <= threshold) {
+          lowStockNotification = {
+            userId: cleanData.userId,
+            medicineName: medData.name,
+            medicineId: cleanData.medicineId,
+            newQuantity,
+          };
         }
       }
     }
 
-    // 3. Atomic Dynamic Schedule Adjustment
-    if (data.action === 'taken' && data.reminderId) {
-      const remRef = db.collection('reminders').doc(data.reminderId);
-      const remDoc = await t.get(remRef);
+    // 2. Atomic Dynamic Schedule Adjustment
+    if (remRef && remDoc?.exists) {
+      const reminder = remDoc.data();
+      if (reminder?.userId && reminder.userId !== cleanData.userId) {
+        throw new AppError('Permission denied: Referenced reminder is owned by another user', 403);
+      }
+      if (reminder && reminder.repeatSchedule !== 'once' && reminder.time) {
+        const scheduledDate = cleanData.scheduledTime ? new Date(cleanData.scheduledTime) : new Date(cleanData.actionTime);
+        const actualDate = new Date(cleanData.actionTime);
+        const diffMinutes = Math.round((actualDate.getTime() - scheduledDate.getTime()) / (1000 * 60));
 
-      if (remDoc.exists) {
-        const reminder = remDoc.data();
-        if (reminder?.userId && reminder.userId !== data.userId) {
-          throw new AppError('Permission denied: Referenced reminder is owned by another user', 403);
-        }
-        if (reminder && reminder.repeatSchedule !== 'once' && reminder.time) {
-          const scheduledDate = data.scheduledTime ? new Date(data.scheduledTime) : new Date(data.actionTime);
-          const actualDate = new Date(data.actionTime);
-          const diffMinutes = Math.round((actualDate.getTime() - scheduledDate.getTime()) / (1000 * 60));
+        if (Math.abs(diffMinutes) >= 1) {
+          const times = parseReminderTimes(reminder.time);
+          const slotIndex = findSlotIndexForTime(times, scheduledDate);
 
-          if (Math.abs(diffMinutes) >= 1) {
-            const times = parseReminderTimes(reminder.time);
-            const slotIndex = findSlotIndexForTime(times, scheduledDate);
+          if (slotIndex !== -1 && times.length > 0) {
+            const { newTimeStr, hasChanges } = calculateDynamicSchedule(times, slotIndex, actualDate);
 
-            if (slotIndex !== -1 && times.length > 0) {
-              const { newTimeStr, hasChanges } = calculateDynamicSchedule(times, slotIndex, actualDate);
+            if (hasChanges) {
+              const originalTime = reminder.time;
+              const updatedAt = new Date().toISOString();
 
-              if (hasChanges) {
-                const originalTime = reminder.time;
-                const updatedAt = new Date().toISOString();
+              t.update(remRef, {
+                time: newTimeStr,
+                updatedAt,
+              });
 
-                t.update(remRef, {
-                  time: newTimeStr,
-                  updatedAt,
-                });
+              const shiftedDate = new Date(actualDate);
+              shiftedDate.setSeconds(0, 0);
+              shiftedScheduledTime = shiftedDate.toISOString();
 
-                // Write schedule audit log inside the same transaction
-                const auditRef = db.collection('scheduleAuditLogs').doc();
-                t.set(auditRef, {
-                  reminderId: data.reminderId,
-                  medicineName: reminder.medicineName || data.medicineName || 'Unknown',
-                  originalTime,
-                  adjustedTime: newTimeStr,
-                  actionTime: data.actionTime,
-                  triggerEvent: diffMinutes < 0 ? 'early-dose' : 'late-dose',
-                  timeOffsetMinutes: diffMinutes,
-                  userId: data.userId,
-                  patientId: data.patientId || reminder.patientId || null,
-                  createdAt: updatedAt,
-                });
+              // Write schedule audit log inside the same transaction
+              const auditRef = db.collection('scheduleAuditLogs').doc();
+              t.set(auditRef, {
+                id: auditRef.id,
+                reminderId: cleanData.reminderId,
+                medicineName: reminder.medicineName || cleanData.medicineName || 'Unknown',
+                originalTime,
+                adjustedTime: newTimeStr,
+                actionTime: cleanData.actionTime,
+                triggerEvent: diffMinutes < 0 ? 'early-dose' : 'late-dose',
+                timeOffsetMinutes: diffMinutes,
+                userId: cleanData.userId,
+                patientId: cleanData.patientId || reminder.patientId || null,
+                createdAt: updatedAt,
+              });
 
-                adjustedScheduleData = {
-                  reminderId: data.reminderId,
-                  originalTime,
-                  adjustedTime: newTimeStr,
-                  timeOffsetMinutes: diffMinutes,
-                };
-              }
+              adjustedScheduleData = {
+                reminderId: cleanData.reminderId,
+                originalTime,
+                adjustedTime: newTimeStr,
+                timeOffsetMinutes: diffMinutes,
+              };
             }
           }
         }
       }
     }
+
+    // 3. Write the dose log (with shifted scheduledTime if adjusted)
+    const logPayload = {
+      ...cleanData,
+      id: logId,
+      _id: logId,
+      ...(shiftedScheduledTime ? { scheduledTime: shiftedScheduledTime } : {}),
+    };
+    t.set(logRef, logPayload);
   });
+
+  if (shiftedScheduledTime) {
+    log.scheduledTime = shiftedScheduledTime;
+  }
 
   if (adjustedScheduleData) {
     log.adjustedSchedule = adjustedScheduleData;
@@ -195,8 +243,8 @@ export const createDoseLog = async (data) => {
     }).catch(err => console.warn('Low stock notification error:', err.message));
   }
 
-  if (data.action === 'skipped' || data.action === 'missed') {
-    autonomousService.interceptCriticalAdherence(data.userId, data.patientId, data.medicineId, data.action);
+  if (cleanData.action === 'skipped' || cleanData.action === 'missed') {
+    autonomousService.interceptCriticalAdherence(cleanData.userId, cleanData.patientId, cleanData.medicineId, cleanData.action);
   }
 
   return log;

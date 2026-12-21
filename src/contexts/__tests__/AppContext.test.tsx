@@ -199,8 +199,11 @@ describe("AppContext - logDose dynamic reminder time shifting", () => {
 
     dateSpy.mockRestore();
 
-    // Verify the reminder time was updated to 20:50
-    expect(mockLocalRemUpdate).toHaveBeenCalledWith("rem-123", { time: "20:50" });
+    // Verify the reminder time was updated to 20:50 along with updatedAt
+    expect(mockLocalRemUpdate).toHaveBeenCalledWith(
+      "rem-123",
+      expect.objectContaining({ time: "20:50", updatedAt: expect.any(String) })
+    );
   });
 
   it("should shift all reminder times to preserve equal spacing when a subsequent dose is taken early", async () => {
@@ -253,7 +256,10 @@ describe("AppContext - logDose dynamic reminder time shifting", () => {
     dateSpy.mockRestore();
 
     // Verify both reminder slots were shifted: 08:00->06:00, 20:00->18:00 (preserving equal 12h spacing)
-    expect(mockLocalRemUpdate).toHaveBeenCalledWith("rem-multi", { time: "06:00,18:00" });
+    expect(mockLocalRemUpdate).toHaveBeenCalledWith(
+      "rem-multi",
+      expect.objectContaining({ time: "06:00,18:00", updatedAt: expect.any(String) })
+    );
   });
 
   it("should remove reminder locally and update state when deleteReminder is called", async () => {

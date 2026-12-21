@@ -24,11 +24,24 @@ export const getAllPatients = async (managedBy) => {
  * Create a new patient profile.
  */
 export const createPatient = async (data) => {
-  data.createdAt = new Date().toISOString();
-  data.updatedAt = data.createdAt;
+  const { id, _id, ...rest } = data;
+  const now = new Date().toISOString();
+  rest.createdAt = rest.createdAt || now;
+  rest.updatedAt = rest.updatedAt || rest.createdAt;
 
-  const docRef = await patientsCol.add(data);
-  return { id: docRef.id, _id: docRef.id, ...data };
+  const docId = [id, _id].find((v) => typeof v === 'string' && v.trim() && !v.includes('/'));
+  if (docId) {
+    const existingSnap = await patientsCol.doc(docId).get();
+    if (existingSnap.exists && existingSnap.data()?.managedBy && existingSnap.data().managedBy !== rest.managedBy) {
+      throw new AppError('Permission denied: Target patient profile is owned by another user', 403);
+    }
+    const payload = { ...rest, id: docId };
+    await patientsCol.doc(docId).set(payload, { merge: true });
+    return { id: docId, _id: docId, ...payload };
+  }
+
+  const docRef = await patientsCol.add(rest);
+  return { id: docRef.id, _id: docRef.id, ...rest };
 };
 
 /**

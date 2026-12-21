@@ -50,11 +50,14 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.messaging.FirebaseMessaging
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -75,7 +78,13 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import retrofit2.HttpException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -107,15 +116,25 @@ class DawaRepository @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+    private val migrationReady = CompletableDeferred<Unit>()
+    private var activeListenerUid: String? = null
 
     private val _isOnline = MutableStateFlow(checkCurrentConnectivity())
     val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
 
-    private val _currentUserId = MutableStateFlow(auth.currentUser?.uid)
+    private val _isSyncing = MutableStateFlow(false)
+    val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
+
+    private val _lastSyncError = MutableStateFlow<String?>(null)
+    val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
+
+    private val _currentUserId = MutableStateFlow(auth.currentUser?.takeIf { it.isEmailVerified }?.uid)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
     private val _isEmailVerified = MutableStateFlow(auth.currentUser?.isEmailVerified ?: false)
     val isEmailVerified: StateFlow<Boolean> = _isEmailVerified.asStateFlow()
+
+    val rawPrefsFlow: Flow<UserPrefsSnapshot> = prefs.prefsFlow
 
     val prefsFlow: StateFlow<UserPrefsSnapshot> = prefs.prefsFlow
         .stateIn(scope, SharingStarted.Eagerly, UserPrefsSnapshot())
@@ -175,59 +194,69 @@ class DawaRepository @Inject constructor(
         _streakCelebration.value = null
     }
 
-    fun activeCloudUid(): String? = _currentUserId.value ?: auth.currentUser?.uid
+    fun activeCloudUid(): String? =
+        _currentUserId.value ?: auth.currentUser?.takeIf { it.isEmailVerified }?.uid
 
     suspend fun hasPendingOfflineOps(): Boolean = offlineOpDao.getAll().isNotEmpty()
 
     private fun normalizePatientId(raw: String?): String? =
-        raw?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" }
+        raw?.trim()?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" && it != "host" }
+
+    private fun matchesPatientScope(recordPatientId: String?, activePatientId: String?): Boolean {
+        val active = normalizePatientId(activePatientId)
+        val record = normalizePatientId(recordPatientId)
+        return if (active == null) {
+            record == null || record == activeCloudUid()
+        } else {
+            record == active
+        }
+    }
 
     // Scoped selectors matching active patient scope (null = Self)
     val scopedMedicines: StateFlow<List<Medicine>> =
         combine(medicines, prefsFlow) { meds, p ->
-            meds.filter { (it.patientId ?: "") == (p.selectedPatientId ?: "") }
+            meds.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedReminders: StateFlow<List<Reminder>> =
         combine(reminders, prefsFlow) { rems, p ->
-            rems.filter { (it.patientId ?: "") == (p.selectedPatientId ?: "") }
+            rems.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedDoseLogs: StateFlow<List<DoseLog>> =
         combine(doseLogs, prefsFlow) { logs, p ->
-            logs.filter { (it.patientId ?: "") == (p.selectedPatientId ?: "") }
+            logs.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedWellnessLogs: StateFlow<List<WellnessLog>> =
         combine(wellnessLogs, prefsFlow) { logs, p ->
-            logs.filter { (it.patientId ?: "") == (p.selectedPatientId ?: "") }
+            logs.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val snapshotListeners = mutableListOf<ListenerRegistration>()
 
     init {
         scope.launch {
-            capacitorMigrator.migrateIfNeeded()
+            try {
+                capacitorMigrator.migrateIfNeeded()
+            } finally {
+                migrationReady.complete(Unit)
+            }
         }
         observeNetwork()
         auth.addAuthStateListener { firebaseAuth ->
             val user = firebaseAuth.currentUser
-            _currentUserId.value = user?.uid
-            _isEmailVerified.value = user?.isEmailVerified == true
+            val verified = user?.isEmailVerified == true
+            _currentUserId.value = if (verified) user?.uid else null
+            _isEmailVerified.value = verified
             scope.launch {
-                if (user != null) {
-                    prefs.setStorageMode(StorageMode.CLOUD)
-                    DawaTelemetry.updateUserSession(user.uid, "cloud")
-                    loadUserProfile(user.uid)
-                    registerFcmToken(user.uid)
-                    syncLocalToCloud()
-                    flushOfflineQueue()
-                    attachFirestoreListeners(user.uid)
-                    pullFreshCloudSnapshot()
+                migrationReady.await()
+                if (user != null && verified) {
+                    startCloudSyncSession(user.uid)
                 } else {
                     DawaTelemetry.updateUserSession(null, "local")
                     detachFirestoreListeners()
-                    _userProfile.value = null
+                    if (user == null) _userProfile.value = null
                 }
             }
         }
@@ -247,17 +276,24 @@ class DawaRepository @Inject constructor(
         }
     }
 
+    private suspend fun startCloudSyncSession(uid: String) {
+        prefs.setStorageMode(StorageMode.CLOUD)
+        DawaTelemetry.updateUserSession(uid, "cloud")
+        loadUserProfile(uid)
+        registerFcmToken(uid)
+        syncLocalToCloud()
+        flushOfflineQueue()
+        attachFirestoreListeners(uid)
+        pullFreshCloudSnapshot()
+    }
+
     private fun checkCurrentConnectivity(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val net = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(net) ?: return false
-        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        val isValidated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        } else {
-            true
-        }
-        return hasInternet && isValidated
+        // Do not require NET_CAPABILITY_VALIDATED: emulators, VPNs, and captive networks
+        // can have working Firestore/HTTPS traffic while remaining unvalidated.
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun observeNetwork() {
@@ -279,13 +315,7 @@ class DawaRepository @Inject constructor(
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                val isValidated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                } else {
-                    true
-                }
-                val becameOnline = hasInternet && isValidated
+                val becameOnline = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 val wasOnline = _isOnline.value
                 _isOnline.value = becameOnline
                 if (becameOnline && !wasOnline) {
@@ -307,8 +337,13 @@ class DawaRepository @Inject constructor(
         scope.launch {
             runCatching { auth.currentUser?.reload()?.await() }
             val u = auth.currentUser
-            _currentUserId.value = u?.uid
-            _isEmailVerified.value = u?.isEmailVerified == true
+            val verified = u?.isEmailVerified == true
+            _currentUserId.value = if (verified) u?.uid else null
+            _isEmailVerified.value = verified
+            if (u != null && verified) {
+                migrationReady.await()
+                startCloudSyncSession(u.uid)
+            }
         }
     }
 
@@ -316,13 +351,45 @@ class DawaRepository @Inject constructor(
         val online = checkCurrentConnectivity()
         _isOnline.value = online
         val uid = activeCloudUid() ?: return
-        if (snapshotListeners.isEmpty()) {
+        if (snapshotListeners.isEmpty() || activeListenerUid != uid) {
             attachFirestoreListeners(uid)
         }
         if (online) {
             syncLocalToCloud()
             flushOfflineQueue()
             pullFreshCloudSnapshot()
+        }
+    }
+
+    suspend fun manualSyncNow(): Boolean {
+        val online = checkCurrentConnectivity()
+        _isOnline.value = online
+        if (!online) {
+            _lastSyncError.value = "No internet connection detected."
+            return false
+        }
+        val uid = activeCloudUid() ?: run {
+            _lastSyncError.value = "Sign in to sync with the cloud."
+            return false
+        }
+        _isSyncing.value = true
+        return try {
+            if (snapshotListeners.isEmpty() || activeListenerUid != uid) {
+                attachFirestoreListeners(uid)
+            }
+            syncLocalToCloud()
+            flushOfflineQueue()
+            val ok = pullFreshCloudSnapshot()
+            if (ok) {
+                _statusToast.value = DawaToastNotice(
+                    title = "Cloud Sync Complete",
+                    subtitle = "Your records match the web app and backend.",
+                    kind = DawaToastKind.OFFLINE_SYNCED,
+                )
+            }
+            ok
+        } finally {
+            _isSyncing.value = false
         }
     }
 
@@ -357,15 +424,19 @@ class DawaRepository @Inject constructor(
     private fun detachFirestoreListeners() {
         snapshotListeners.forEach { runCatching { it.remove() } }
         snapshotListeners.clear()
+        activeListenerUid = null
     }
 
     private fun attachFirestoreListeners(uid: String) {
+        if (activeListenerUid == uid && snapshotListeners.isNotEmpty()) return
         detachFirestoreListeners()
+        activeListenerUid = uid
 
         snapshotListeners += firestore.collection("users").document(uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "users listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null || !snap.exists()) return@addSnapshotListener
@@ -381,10 +452,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "medicines listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toMedicine(uid) }
                     reconcileMedicines(uid, items)
@@ -396,10 +468,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "reminders listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toReminder(uid) }
                     reconcileReminders(uid, items)
@@ -411,10 +484,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "doseLogs listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toDoseLog(uid) }
                     reconcileDoseLogs(uid, items)
@@ -426,10 +500,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "patients listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toPatient(uid) }
                     reconcilePatients(uid, items)
@@ -441,10 +516,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "wellnessLogs listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toWellnessLog(uid) }
                     reconcileWellnessLogs(uid, items)
@@ -456,10 +532,11 @@ class DawaRepository @Inject constructor(
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "scheduleAuditLogs listener error: ${err.message}")
+                    _lastSyncError.value = "Sync warning: ${err.message}"
                     return@addSnapshotListener
                 }
                 if (snap == null) return@addSnapshotListener
-                if (snap.isEmpty && (snap.metadata.isFromCache || !_isOnline.value)) return@addSnapshotListener
+                if (snap.isEmpty && snap.metadata.isFromCache) return@addSnapshotListener
                 scope.launch {
                     val items = snap.documents.mapNotNull { it.toScheduleAuditLog(uid) }
                     reconcileScheduleAuditLogs(uid, items)
@@ -476,7 +553,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         medicineDao.getAll()
-            .filter { it.userId == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.userId != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .forEach { medicineDao.deleteById(it.id) }
 
         val toUpsert = cloudItems.filter { it.id !in pendingDeleteIds && it.id !in pendingWriteIds }
@@ -492,7 +569,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         val deletedIds = reminderDao.getAll()
-            .filter { it.userId == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.userId != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .map { it.id }
         for (delId in deletedIds) {
             reminderDao.deleteById(delId)
@@ -515,7 +592,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         doseLogDao.getAll()
-            .filter { it.userId == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.userId != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .forEach { doseLogDao.deleteById(it.id) }
 
         val toUpsert = cloudItems.filter { it.id !in pendingDeleteIds && it.id !in pendingWriteIds }
@@ -531,7 +608,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         patientDao.getAll()
-            .filter { it.managedBy == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.managedBy != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .forEach {
                 patientDao.deleteById(it.id)
                 if (prefsFlow.value.selectedPatientId == it.id) {
@@ -552,7 +629,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         wellnessLogDao.getAll()
-            .filter { it.userId == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.userId != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .forEach { wellnessLogDao.deleteById(it.id) }
 
         val toUpsert = cloudItems.filter { it.id !in pendingDeleteIds && it.id !in pendingWriteIds }
@@ -568,7 +645,7 @@ class DawaRepository @Inject constructor(
         val cloudIds = cloudItems.map { it.id }.toSet()
 
         auditLogDao.getAll()
-            .filter { it.userId == uid && it.id !in cloudIds && it.id !in pendingWriteIds }
+            .filter { it.userId != "local" && it.id !in cloudIds && it.id !in pendingWriteIds }
             .forEach { auditLogDao.deleteById(it.id) }
 
         val toUpsert = cloudItems.filter { it.id !in pendingDeleteIds && it.id !in pendingWriteIds }
@@ -577,29 +654,30 @@ class DawaRepository @Inject constructor(
         }
     }
 
-    suspend fun pullFreshCloudSnapshot() {
-        val uid = activeCloudUid() ?: return
+    suspend fun pullFreshCloudSnapshot(): Boolean {
+        val uid = activeCloudUid() ?: return false
         if (!checkCurrentConnectivity()) {
             _isOnline.value = false
-            return
+            return false
         }
         _isOnline.value = true
 
-        runCatching {
+        // Primary: Firestore Source.SERVER (bypasses stale local cache)
+        val firestoreOk = runCatching {
             withTimeout(15_000L) {
-                val userSnap = firestore.collection("users").document(uid).get().await()
+                val userSnap = firestore.collection("users").document(uid).get(Source.SERVER).await()
                 if (userSnap.exists()) {
                     val prof = userSnap.toUserProfile(uid)
                     _userProfile.value = prof
                     userProfileDao.upsert(UserProfileEntity.fromModel(prof, json))
                 }
 
-                val medsSnap = firestore.collection("medicines").whereEqualTo("userId", uid).get().await()
-                val remsSnap = firestore.collection("reminders").whereEqualTo("userId", uid).get().await()
-                val logsSnap = firestore.collection("doseLogs").whereEqualTo("userId", uid).get().await()
-                val patsSnap = firestore.collection("patients").whereEqualTo("managedBy", uid).get().await()
-                val wellSnap = firestore.collection("wellnessLogs").whereEqualTo("userId", uid).get().await()
-                val auditSnap = firestore.collection("scheduleAuditLogs").whereEqualTo("userId", uid).get().await()
+                val medsSnap = firestore.collection("medicines").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val remsSnap = firestore.collection("reminders").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val logsSnap = firestore.collection("doseLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val patsSnap = firestore.collection("patients").whereEqualTo("managedBy", uid).get(Source.SERVER).await()
+                val wellSnap = firestore.collection("wellnessLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val auditSnap = firestore.collection("scheduleAuditLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
 
                 reconcilePatients(uid, patsSnap.documents.mapNotNull { it.toPatient(uid) })
                 reconcileMedicines(uid, medsSnap.documents.mapNotNull { it.toMedicine(uid) })
@@ -608,10 +686,47 @@ class DawaRepository @Inject constructor(
                 reconcileWellnessLogs(uid, wellSnap.documents.mapNotNull { it.toWellnessLog(uid) })
                 reconcileScheduleAuditLogs(uid, auditSnap.documents.mapNotNull { it.toScheduleAuditLog(uid) })
                 prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                _lastSyncError.value = null
             }
+            true
         }.onFailure {
-            Log.w(TAG, "pullFreshCloudSnapshot failed: ${it.message}")
-        }
+            Log.w(TAG, "pullFreshCloudSnapshot Firestore SERVER failed, trying backend /sync/snapshot: ${it.message}")
+        }.getOrDefault(false)
+
+        if (firestoreOk) return true
+
+        // Secondary: Shared Express backend `/api/v1/sync/snapshot`
+        val backendOk = runCatching {
+            withTimeout(25_000L) {
+                val snap = apiService.getSyncSnapshot()
+                (snap["userProfile"] as? JsonObject)?.let { obj ->
+                    val prof = obj.toUserProfileFromJson(uid)
+                    _userProfile.value = prof
+                    userProfileDao.upsert(UserProfileEntity.fromModel(prof, json))
+                }
+                val pats = (snap["patients"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toPatientFromJson(uid) }.orEmpty()
+                val meds = (snap["medicines"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toMedicineFromJson(uid) }.orEmpty()
+                val rems = (snap["reminders"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toReminderFromJson(uid) }.orEmpty()
+                val logs = (snap["doseLogs"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toDoseLogFromJson(uid) }.orEmpty()
+                val wells = (snap["wellnessLogs"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toWellnessLogFromJson(uid) }.orEmpty()
+                val audits = (snap["scheduleAuditLogs"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.toScheduleAuditLogFromJson(uid) }.orEmpty()
+
+                reconcilePatients(uid, pats)
+                reconcileMedicines(uid, meds)
+                reconcileReminders(uid, rems)
+                reconcileDoseLogs(uid, logs)
+                reconcileWellnessLogs(uid, wells)
+                reconcileScheduleAuditLogs(uid, audits)
+                prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                _lastSyncError.value = null
+            }
+            true
+        }.onFailure {
+            Log.w(TAG, "pullFreshCloudSnapshot backend fallback failed: ${it.message}")
+            _lastSyncError.value = "Sync failed: ${it.message ?: "Unable to reach server"}"
+        }.getOrDefault(false)
+
+        return backendOk
     }
 
     // --- Profile & Settings ---
@@ -744,28 +859,28 @@ class DawaRepository @Inject constructor(
         syncDeleteOrQueue("delete-medicine", "medicines", id, cloudUid)
     }
 
-    private fun medicineToFirestoreMap(item: Medicine, uid: String): Map<String, Any?> = buildMap<String, Any?> {
-        put("id", item.id)
-        put("userId", uid)
-        put("name", item.name)
-        put("genericName", item.genericName)
-        put("dosage", item.dosage)
-        put("form", item.form)
-        put("totalQuantity", item.totalQuantity)
-        put("currentQuantity", item.currentQuantity)
-        put("dosagePerDose", item.dosagePerDose)
-        put("frequencyPerDay", item.frequencyPerDay)
-        put("unit", item.unit)
-        put("notes", item.notes)
-        put("rxcui", item.rxcui)
-        put("imageUrl", item.imageUrl)
-        put("color", item.color)
-        put("icon", item.icon)
-        put("patientId", normalizePatientId(item.patientId))
-        put("addedAt", item.addedAt.ifBlank { ScheduleLogic.nowIso() })
-        put("updatedAt", item.updatedAt)
-        put("isConflict", item.isConflict)
-    }.filterValues { it != null }
+    private fun medicineToFirestoreMap(item: Medicine, uid: String): Map<String, Any?> = linkedMapOf(
+        "id" to item.id,
+        "userId" to uid,
+        "name" to item.name,
+        "genericName" to item.genericName,
+        "dosage" to item.dosage,
+        "form" to item.form,
+        "totalQuantity" to item.totalQuantity,
+        "currentQuantity" to item.currentQuantity,
+        "dosagePerDose" to item.dosagePerDose,
+        "frequencyPerDay" to item.frequencyPerDay,
+        "unit" to item.unit,
+        "notes" to item.notes,
+        "rxcui" to item.rxcui,
+        "imageUrl" to item.imageUrl,
+        "color" to item.color,
+        "icon" to item.icon,
+        "patientId" to normalizePatientId(item.patientId),
+        "addedAt" to item.addedAt.ifBlank { ScheduleLogic.nowIso() },
+        "updatedAt" to (item.updatedAt ?: ScheduleLogic.nowIso()),
+        "isConflict" to item.isConflict,
+    )
 
     // --- Reminders ---
 
@@ -819,24 +934,24 @@ class DawaRepository @Inject constructor(
         syncDeleteOrQueue("delete-reminder", "reminders", id, cloudUid)
     }
 
-    private fun reminderToFirestoreMap(item: Reminder, uid: String): Map<String, Any?> = buildMap<String, Any?> {
-        put("id", item.id)
-        put("userId", uid)
-        put("medicineId", item.medicineId)
-        put("medicineName", item.medicineName)
-        put("dose", item.dose)
-        put("time", item.time)
-        put("repeatSchedule", item.repeatSchedule)
-        put("repeatDays", item.repeatDays)
-        put("notes", item.notes)
-        put("enabled", item.enabled)
-        put("color", item.color)
-        put("icon", item.icon)
-        put("patientId", normalizePatientId(item.patientId))
-        put("patientName", item.patientName)
-        put("createdAt", item.createdAt.ifBlank { ScheduleLogic.nowIso() })
-        put("updatedAt", item.updatedAt)
-    }.filterValues { it != null }
+    private fun reminderToFirestoreMap(item: Reminder, uid: String): Map<String, Any?> = linkedMapOf(
+        "id" to item.id,
+        "userId" to uid,
+        "medicineId" to item.medicineId,
+        "medicineName" to item.medicineName,
+        "dose" to item.dose,
+        "time" to item.time,
+        "repeatSchedule" to item.repeatSchedule,
+        "repeatDays" to item.repeatDays,
+        "notes" to item.notes,
+        "enabled" to item.enabled,
+        "color" to item.color,
+        "icon" to item.icon,
+        "patientId" to normalizePatientId(item.patientId),
+        "patientName" to item.patientName,
+        "createdAt" to item.createdAt.ifBlank { ScheduleLogic.nowIso() },
+        "updatedAt" to (item.updatedAt ?: ScheduleLogic.nowIso()),
+    )
 
     suspend fun rescheduleAllPersistedAlarms(): Boolean {
         com.dawainnovation.lens.adherence.AlarmReceiver.ensureChannels(context)
@@ -862,10 +977,13 @@ class DawaRepository @Inject constructor(
         val nowIso = ScheduleLogic.nowIso()
         val logId = "llog-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
 
+        val matchedMed = medicines.value.find {
+            it.id == reminder?.medicineId || it.name.equals(medicineName, ignoreCase = true)
+        }
         var entry = DoseLog(
             id = logId,
             reminderId = reminderId,
-            medicineId = reminder?.medicineId,
+            medicineId = reminder?.medicineId ?: matchedMed?.id,
             medicineName = medicineName,
             dose = dose,
             scheduledTime = scheduledTime,
@@ -884,16 +1002,96 @@ class DawaRepository @Inject constructor(
                 subtitle = "$medicineName${if (dose.isNotBlank()) " · $dose" else ""} marked as taken.",
                 kind = DawaToastKind.DOSE_LOGGED,
             )
-            // 1. Stock decrement
-            val med = medicines.value.find {
-                it.id == reminder?.medicineId || it.name.equals(medicineName, ignoreCase = true)
+        }
+
+        // Unified authoritative backend command when online (matches Web AppContext.tsx)
+        var syncedViaServer = false
+        if (cloudUid != null && checkCurrentConnectivity()) {
+            val payload = buildJsonObject {
+                put("id", entry.id)
+                put("userId", cloudUid)
+                put("medicineName", entry.medicineName)
+                put("action", entry.action)
+                put("actionTime", entry.actionTime)
+                put("dose", entry.dose)
+                entry.medicineId?.let { put("medicineId", it) }
+                if (entry.reminderId.isNotBlank()) put("reminderId", entry.reminderId)
+                if (entry.scheduledTime.isNotBlank()) put("scheduledTime", entry.scheduledTime)
+                if (entry.patientId != null) put("patientId", entry.patientId) else put("patientId", JsonNull)
+                put("idempotencyKey", entry.id)
+                put("isSnoozed", entry.isSnoozed ?: false)
             }
-            if (med != null && med.currentQuantity != null) {
-                val nextQty = (med.currentQuantity - (med.dosagePerDose ?: 1.0)).coerceAtLeast(0.0)
-                updateMedicine(med.copy(currentQuantity = nextQty))
+            val serverRes = runCatching {
+                withTimeout(12_000L) { apiService.createDoseLog(payload) }
+            }.onFailure { err ->
+                Log.w(TAG, "apiService.createDoseLog failed, using Firestore fallback: ${err.message}")
+            }.getOrNull()
+
+            if (serverRes != null) {
+                syncedViaServer = true
+                val serverSched = serverRes["scheduledTime"]?.let {
+                    if (it is JsonPrimitive && it.isString) it.content else null
+                }
+                if (!serverSched.isNullOrBlank() && serverSched != entry.scheduledTime) {
+                    entry = entry.copy(scheduledTime = serverSched)
+                    doseLogDao.upsert(DoseLogEntity.fromModel(entry))
+                }
+                val newQty = serverRes["newQuantity"]?.let {
+                    if (it is JsonPrimitive) it.doubleOrNull else null
+                }
+                if (newQty != null && matchedMed != null) {
+                    medicineDao.upsert(
+                        MedicineEntity.fromModel(
+                            matchedMed.copy(currentQuantity = newQty, updatedAt = ScheduleLogic.nowIso())
+                        )
+                    )
+                }
+                val adjObj = serverRes["adjustedSchedule"] as? JsonObject
+                if (adjObj != null && reminder != null) {
+                    val adjTime = adjObj["adjustedTime"]?.let {
+                        if (it is JsonPrimitive && it.isString) it.content else null
+                    }
+                    val offsetMins = adjObj["timeOffsetMinutes"]?.let {
+                        if (it is JsonPrimitive) it.intOrNull else null
+                    } ?: 0
+                    if (!adjTime.isNullOrBlank()) {
+                        reminderDao.upsert(
+                            ReminderEntity.fromModel(
+                                reminder.copy(time = adjTime, updatedAt = ScheduleLogic.nowIso()),
+                                json,
+                            )
+                        )
+                        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
+                        val newSlots = ScheduleLogic.parseReminderTimes(adjTime)
+                        val origTime = adjObj["originalTime"]?.let {
+                            if (it is JsonPrimitive && it.isString) it.content else reminder.time
+                        } ?: reminder.time
+                        val schedDate = ScheduleLogic.parseIsoToDate(scheduledTime)
+                        val slotIdx = if (schedDate != null) {
+                            ScheduleLogic.findSlotIndexForTime(ScheduleLogic.parseReminderTimes(origTime), schedDate).coerceAtLeast(0)
+                        } else 0
+                        val nextSlot = newSlots.getOrElse((slotIdx + 1) % newSlots.size) { newSlots.firstOrNull() ?: adjTime }
+                        alarmManager.scheduleAdjustmentNotification(
+                            medicineName = reminder.medicineName,
+                            nextDoseTime = nextSlot,
+                            absDiffMinutes = kotlin.math.abs(offsetMins),
+                            direction = if (offsetMins < 0) "earlier" else "later",
+                            hasSubsequentSlots = newSlots.size > 1,
+                        )
+                    }
+                }
+                prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+            }
+        }
+
+        if (!syncedViaServer && action == "taken") {
+            // 1. Offline / fallback stock decrement
+            if (matchedMed != null && matchedMed.currentQuantity != null) {
+                val nextQty = (matchedMed.currentQuantity - (matchedMed.dosagePerDose ?: 1.0)).coerceAtLeast(0.0)
+                updateMedicine(matchedMed.copy(currentQuantity = nextQty))
             }
 
-            // 2. Dynamic schedule shifting
+            // 2. Offline / fallback dynamic schedule shifting
             if (reminder != null && reminder.repeatSchedule != "once") {
                 val schedDate = ScheduleLogic.parseIsoToDate(scheduledTime)
                 val actualDate = Date()
@@ -939,19 +1137,19 @@ class DawaRepository @Inject constructor(
                                 )
                                 auditLogDao.upsert(ScheduleAuditLogEntity.fromModel(audit))
                                 if (cloudUid != null) {
-                                    val auditMap = buildMap<String, Any?> {
-                                        put("id", audit.id)
-                                        put("reminderId", audit.reminderId)
-                                        put("medicineName", audit.medicineName)
-                                        put("originalTime", audit.originalTime)
-                                        put("adjustedTime", audit.adjustedTime)
-                                        put("actionTime", audit.actionTime)
-                                        put("triggerEvent", audit.triggerEvent)
-                                        put("timeOffsetMinutes", audit.timeOffsetMinutes)
-                                        put("userId", cloudUid)
-                                        put("patientId", effPatientId)
-                                        put("createdAt", nowIso)
-                                    }.filterValues { it != null }
+                                    val auditMap = linkedMapOf<String, Any?>(
+                                        "id" to audit.id,
+                                        "reminderId" to audit.reminderId,
+                                        "medicineName" to audit.medicineName,
+                                        "originalTime" to audit.originalTime,
+                                        "adjustedTime" to audit.adjustedTime,
+                                        "actionTime" to audit.actionTime,
+                                        "triggerEvent" to audit.triggerEvent,
+                                        "timeOffsetMinutes" to audit.timeOffsetMinutes,
+                                        "userId" to cloudUid,
+                                        "patientId" to effPatientId,
+                                        "createdAt" to nowIso,
+                                    )
                                     syncWriteOrQueue("add-schedule-audit", "scheduleAuditLogs", audit.id, auditMap, cloudUid)
                                 }
                             }
@@ -971,22 +1169,22 @@ class DawaRepository @Inject constructor(
             alarmManager.firePostDoseEncouragement(medicineName)
         }
 
-        if (cloudUid != null) {
-            val map = buildMap<String, Any?> {
-                put("id", entry.id)
-                put("reminderId", entry.reminderId)
-                put("medicineId", entry.medicineId)
-                put("medicineName", entry.medicineName)
-                put("dose", entry.dose)
-                put("scheduledTime", entry.scheduledTime)
-                put("actionTime", entry.actionTime)
-                put("action", entry.action)
-                put("isSnoozed", entry.isSnoozed)
-                put("snoozeUntil", entry.snoozeUntil)
-                put("patientId", entry.patientId)
-                put("userId", cloudUid)
-                put("idempotencyKey", entry.idempotencyKey)
-            }.filterValues { it != null }
+        if (cloudUid != null && !syncedViaServer) {
+            val map = linkedMapOf<String, Any?>(
+                "id" to entry.id,
+                "reminderId" to entry.reminderId,
+                "medicineId" to entry.medicineId,
+                "medicineName" to entry.medicineName,
+                "dose" to entry.dose,
+                "scheduledTime" to entry.scheduledTime,
+                "actionTime" to entry.actionTime,
+                "action" to entry.action,
+                "isSnoozed" to entry.isSnoozed,
+                "snoozeUntil" to entry.snoozeUntil,
+                "patientId" to entry.patientId,
+                "userId" to cloudUid,
+                "idempotencyKey" to entry.idempotencyKey,
+            )
             syncWriteOrQueue("add-dose-log", "doseLogs", logId, map, cloudUid)
         }
         return entry
@@ -1105,26 +1303,81 @@ class DawaRepository @Inject constructor(
         syncDeleteOrQueue("delete-patient", "patients", id, cloudUid)
     }
 
-    private fun patientToFirestoreMap(item: Patient, uid: String): Map<String, Any?> = buildMap<String, Any?> {
-        put("id", item.id)
-        put("managedBy", uid)
-        put("name", item.name)
-        put("age", item.age)
-        put("dateOfBirth", item.dateOfBirth)
-        put("gender", item.gender)
-        put("weight", item.weight)
-        put("relation", item.relation)
-        put("type", item.type)
-        put("conditions", item.conditions)
-        put("allergies", item.allergies)
-        put("bloodType", item.bloodType)
-        put("color", item.color)
-        put("notes", item.notes)
-        put("createdAt", item.createdAt.ifBlank { ScheduleLogic.nowIso() })
-        put("updatedAt", item.updatedAt)
-    }.filterValues { it != null }
+    private fun patientToFirestoreMap(item: Patient, uid: String): Map<String, Any?> = linkedMapOf(
+        "id" to item.id,
+        "managedBy" to uid,
+        "name" to item.name,
+        "age" to item.age,
+        "dateOfBirth" to item.dateOfBirth,
+        "gender" to item.gender,
+        "weight" to item.weight,
+        "relation" to item.relation,
+        "type" to item.type,
+        "conditions" to item.conditions,
+        "allergies" to item.allergies,
+        "bloodType" to item.bloodType,
+        "color" to item.color,
+        "notes" to item.notes,
+        "createdAt" to item.createdAt.ifBlank { ScheduleLogic.nowIso() },
+        "updatedAt" to (item.updatedAt ?: ScheduleLogic.nowIso()),
+    )
 
-    // --- Cloud Sync Helpers (Compaction, Timeouts, Dependency Ordering, Conflict Check) ---
+    // --- Cloud Sync Helpers (Compaction, Timeouts, Backend Fallback on PERMISSION_DENIED) ---
+
+    private suspend fun tryBackendFallbackWrite(
+        opType: String,
+        collectionName: String,
+        docId: String,
+        data: Map<String, Any?>,
+        uid: String,
+    ): Result<Unit> = runCatching {
+        val payload = mapToJsonObject(data)
+        withTimeout(15_000L) {
+            when (collectionName) {
+                "medicines" -> {
+                    if (opType.startsWith("add-")) apiService.createMedicine(payload)
+                    else apiService.updateMedicine(docId, payload)
+                }
+                "reminders" -> {
+                    if (opType.startsWith("add-")) apiService.createReminder(payload)
+                    else apiService.updateReminder(docId, payload)
+                }
+                "patients" -> {
+                    if (opType.startsWith("add-")) apiService.createPatient(payload)
+                    else apiService.updatePatient(docId, payload)
+                }
+                "doseLogs" -> {
+                    apiService.createDoseLog(payload)
+                }
+                "wellnessLogs" -> {
+                    apiService.createWellnessLog(payload)
+                }
+                "users" -> {
+                    val userPayload = JsonObject(payload + ("uid" to JsonPrimitive(uid)))
+                    apiService.upsertUser(userPayload)
+                }
+                else -> throw UnsupportedOperationException("No backend fallback for $collectionName")
+            }
+        }
+        Unit
+    }
+
+    private suspend fun tryBackendFallbackDelete(
+        collectionName: String,
+        docId: String,
+    ): Result<Unit> = runCatching {
+        withTimeout(15_000L) {
+            when (collectionName) {
+                "medicines" -> apiService.deleteMedicine(docId)
+                "reminders" -> apiService.deleteReminder(docId)
+                "patients" -> apiService.deletePatient(docId)
+                "doseLogs" -> apiService.deleteDoseLog(docId)
+                "wellnessLogs" -> apiService.deleteWellnessLog(docId)
+                else -> throw UnsupportedOperationException("No backend delete fallback for $collectionName")
+            }
+        }
+        Unit
+    }
 
     private suspend fun syncWriteOrQueue(
         opType: String,
@@ -1135,6 +1388,7 @@ class DawaRepository @Inject constructor(
     ) {
         if (checkCurrentConnectivity()) {
             _isOnline.value = true
+            var permissionDenied = false
             val ok = runCatching {
                 withTimeout(10_000L) {
                     firestore.collection(collectionName).document(docId)
@@ -1143,11 +1397,29 @@ class DawaRepository @Inject constructor(
                 }
                 true
             }.onFailure { err ->
-                Log.w(TAG, "Write $collectionName/$docId failed, queueing offline: ${err.message}")
+                if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    permissionDenied = true
+                }
+                Log.w(TAG, "Write $collectionName/$docId failed: ${err.message}")
             }.getOrDefault(false)
             if (ok) {
                 prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                _lastSyncError.value = null
                 return
+            }
+            if (permissionDenied) {
+                val fallback = tryBackendFallbackWrite(opType, collectionName, docId, data, uid)
+                if (fallback.isSuccess) {
+                    prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                    _lastSyncError.value = null
+                    return
+                }
+                val err = fallback.exceptionOrNull()
+                if (err is HttpException && err.code() in 400..499) {
+                    _lastSyncError.value = "Server rejected $collectionName update (${err.code()})."
+                    Log.e(TAG, "Permanent 4xx rejecting $collectionName/$docId: ${err.message}")
+                    return
+                }
             }
         } else {
             _isOnline.value = false
@@ -1172,6 +1444,7 @@ class DawaRepository @Inject constructor(
     ) {
         if (checkCurrentConnectivity()) {
             _isOnline.value = true
+            var permissionDenied = false
             val ok = runCatching {
                 withTimeout(10_000L) {
                     firestore.collection(collectionName).document(docId).delete().await()
@@ -1181,13 +1454,30 @@ class DawaRepository @Inject constructor(
                 if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.NOT_FOUND) {
                     true
                 } else {
-                    Log.w(TAG, "Delete $collectionName/$docId failed, queueing offline: ${err.message}")
+                    if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        permissionDenied = true
+                    }
+                    Log.w(TAG, "Delete $collectionName/$docId failed: ${err.message}")
                     false
                 }
             }.getOrDefault(false)
             if (ok) {
                 prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                _lastSyncError.value = null
                 return
+            }
+            if (permissionDenied) {
+                val fallback = tryBackendFallbackDelete(collectionName, docId)
+                if (fallback.isSuccess) {
+                    prefs.setLastSyncTimestamp(ScheduleLogic.nowIso())
+                    _lastSyncError.value = null
+                    return
+                }
+                val err = fallback.exceptionOrNull()
+                if (err is HttpException && err.code() in 400..499) {
+                    _lastSyncError.value = "Server rejected $collectionName delete (${err.code()})."
+                    return
+                }
             }
         } else {
             _isOnline.value = false
@@ -1309,6 +1599,8 @@ class DawaRepository @Inject constructor(
         for (op in ops) {
             if (op.userId != "local" && op.userId != uid) continue
 
+            var permissionDenied = false
+            var parsedMapForFallback: Map<String, Any?>? = null
             val success = runCatching {
                 val docRef = firestore.collection(op.collection).document(op.docId)
                 if (op.type.startsWith("delete-")) {
@@ -1336,12 +1628,16 @@ class DawaRepository @Inject constructor(
                             if (op.userId == "local" || map["userId"] == null || map["userId"] == "local") {
                                 map["userId"] = uid
                             }
+                            if ("patientId" in map) {
+                                map["patientId"] = normalizePatientId(map["patientId"] as? String)
+                            }
                         }
+                        parsedMapForFallback = map
 
                         // Timestamp-aware conflict resolution on updates: never overwrite newer cloud data
                         if (op.type.startsWith("update-")) {
                             val cloudSnap = runCatching {
-                                withTimeout(10_000L) { docRef.get().await() }
+                                withTimeout(10_000L) { docRef.get(Source.SERVER).await() }
                             }.getOrNull()
                             if (cloudSnap != null && cloudSnap.exists()) {
                                 val cloudUpdatedMs = cloudSnap.readIsoString("updatedAt")
@@ -1368,12 +1664,37 @@ class DawaRepository @Inject constructor(
                 ) {
                     true
                 } else {
+                    if (err is FirebaseFirestoreException && err.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        permissionDenied = true
+                    }
                     Log.w(TAG, "Flush failed for ${op.collection}/${op.docId}: ${err.message}")
                     false
                 }
             }.getOrDefault(false)
 
-            if (success) {
+            var handled = success
+            if (!handled && permissionDenied) {
+                val fb = if (op.type.startsWith("delete-")) {
+                    tryBackendFallbackDelete(op.collection, op.docId)
+                } else if (parsedMapForFallback != null) {
+                    tryBackendFallbackWrite(op.type, op.collection, op.docId, parsedMapForFallback!!, uid)
+                } else {
+                    Result.failure(IllegalStateException("Missing payload"))
+                }
+                if (fb.isSuccess) {
+                    handled = true
+                } else {
+                    val fbErr = fb.exceptionOrNull()
+                    if (fbErr is HttpException && fbErr.code() in 400..499) {
+                        Log.e(TAG, "Dropping permanently rejected offline op ${op.collection}/${op.docId}: ${fbErr.code()}")
+                        _lastSyncError.value = "Dropped invalid pending ${op.collection} change (${fbErr.code()})."
+                        offlineOpDao.deleteById(op.id)
+                        continue
+                    }
+                }
+            }
+
+            if (handled) {
                 offlineOpDao.deleteById(op.id)
                 syncedCount++
             }
@@ -1413,7 +1734,7 @@ class DawaRepository @Inject constructor(
     private fun mapToJsonObject(raw: Map<*, *>): JsonObject = JsonObject(
         raw.entries.mapNotNull { (k, v) ->
             val key = k as? String ?: return@mapNotNull null
-            if (v == null) null else key to anyToJsonElement(v)
+            key to anyToJsonElement(v)
         }.toMap()
     )
 
@@ -1868,4 +2189,170 @@ class DawaRepository @Inject constructor(
             patientId = normalizePatientId(readString("patientId")),
         )
     }.onFailure { Log.w(TAG, "Skipping malformed scheduleAuditLog $id: ${it.message}") }.getOrNull()
+
+    // --- Backend /api/v1/sync/snapshot JSON Mappers ---
+
+    private fun JsonObject.jStr(key: String): String? =
+        (get(key) as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.takeIf { it.isNotBlank() && it != "null" }
+
+    private fun JsonObject.jDouble(key: String): Double? =
+        (get(key) as? JsonPrimitive)?.let { it.doubleOrNull ?: it.content.toDoubleOrNull() }
+
+    private fun JsonObject.jInt(key: String): Int? =
+        (get(key) as? JsonPrimitive)?.let { it.intOrNull ?: it.doubleOrNull?.toInt() ?: it.content.toIntOrNull() }
+
+    private fun JsonObject.jBool(key: String): Boolean? =
+        (get(key) as? JsonPrimitive)?.content?.lowercase(Locale.ROOT)?.toBooleanStrictOrNull()
+
+    private fun JsonObject.jStrList(key: String): List<String>? =
+        (get(key) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content }
+
+    private fun JsonObject.jIntList(key: String): List<Int>? =
+        (get(key) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.let { p -> p.intOrNull ?: p.content.toIntOrNull() } }
+
+    private fun JsonObject.toUserProfileFromJson(uid: String): UserProfile = UserProfile(
+        id = uid,
+        name = jStr("name") ?: jStr("displayName") ?: auth.currentUser?.displayName ?: "",
+        email = jStr("email") ?: auth.currentUser?.email,
+        dateOfBirth = jStr("dateOfBirth"),
+        gender = jStr("gender"),
+        isProfessional = jBool("isProfessional") ?: false,
+        language = jStr("language") ?: "en",
+        photoURL = jStr("photoURL"),
+        allergies = jStrList("allergies").orEmpty(),
+        conditions = jStrList("conditions").orEmpty(),
+    )
+
+    private fun JsonObject.toMedicineFromJson(uid: String): Medicine? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val medName = jStr("name") ?: return null
+        return Medicine(
+            id = docId,
+            name = medName,
+            genericName = jStr("genericName"),
+            dosage = jStr("dosage") ?: "",
+            form = jStr("form"),
+            totalQuantity = jDouble("totalQuantity"),
+            currentQuantity = jDouble("currentQuantity"),
+            dosagePerDose = jDouble("dosagePerDose") ?: 1.0,
+            frequencyPerDay = jDouble("frequencyPerDay"),
+            unit = jStr("unit") ?: "tablets",
+            imageUrl = jStr("imageUrl"),
+            notes = jStr("notes"),
+            rxcui = jStr("rxcui"),
+            addedAt = jStr("addedAt") ?: jStr("createdAt") ?: "",
+            updatedAt = jStr("updatedAt"),
+            isConflict = jBool("isConflict"),
+            color = jStr("color"),
+            icon = jStr("icon"),
+            patientId = normalizePatientId(jStr("patientId")),
+            userId = uid,
+        )
+    }
+
+    private fun JsonObject.toReminderFromJson(uid: String): Reminder? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val medName = jStr("medicineName") ?: return null
+        return Reminder(
+            id = docId,
+            medicineId = jStr("medicineId"),
+            medicineName = medName,
+            dose = jStr("dose") ?: "",
+            time = jStr("time") ?: "08:00",
+            repeatSchedule = jStr("repeatSchedule") ?: "daily",
+            repeatDays = jIntList("repeatDays"),
+            notes = jStr("notes"),
+            enabled = jBool("enabled") ?: true,
+            createdAt = jStr("createdAt") ?: "",
+            updatedAt = jStr("updatedAt"),
+            color = jStr("color"),
+            icon = jStr("icon"),
+            patientId = normalizePatientId(jStr("patientId")),
+            patientName = jStr("patientName"),
+            userId = uid,
+        )
+    }
+
+    private fun JsonObject.toDoseLogFromJson(uid: String): DoseLog? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val medName = jStr("medicineName") ?: return null
+        return DoseLog(
+            id = docId,
+            reminderId = jStr("reminderId") ?: "",
+            medicineId = jStr("medicineId"),
+            medicineName = medName,
+            dose = jStr("dose") ?: "",
+            scheduledTime = jStr("scheduledTime") ?: "",
+            actionTime = jStr("actionTime") ?: "",
+            action = jStr("action") ?: "taken",
+            isSnoozed = jBool("isSnoozed"),
+            snoozeUntil = jStr("snoozeUntil"),
+            patientId = normalizePatientId(jStr("patientId")),
+            userId = uid,
+            idempotencyKey = jStr("idempotencyKey"),
+        )
+    }
+
+    private fun JsonObject.toPatientFromJson(uid: String): Patient? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val patName = jStr("name") ?: return null
+        return Patient(
+            id = docId,
+            name = patName,
+            age = jInt("age"),
+            dateOfBirth = jStr("dateOfBirth"),
+            gender = jStr("gender"),
+            weight = jDouble("weight"),
+            relation = jStr("relation") ?: jStr("relationship"),
+            type = jStr("type") ?: "family",
+            conditions = jStrList("conditions"),
+            allergies = jStrList("allergies"),
+            bloodType = jStr("bloodType"),
+            color = jStr("color") ?: "blue",
+            notes = jStr("notes"),
+            managedBy = uid,
+            createdAt = jStr("createdAt") ?: "",
+            updatedAt = jStr("updatedAt"),
+        )
+    }
+
+    private fun JsonObject.toWellnessLogFromJson(uid: String): WellnessLog? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val dataObj = get("data") as? JsonObject
+        val mood = jInt("mood") ?: dataObj?.jInt("mood")
+        val energy = jInt("energy") ?: dataObj?.jInt("energy")
+        val symptoms = jStrList("symptoms") ?: dataObj?.jStrList("symptoms")
+        return WellnessLog(
+            id = docId,
+            type = jStr("type") ?: "symptom",
+            timestamp = jStr("timestamp") ?: jStr("createdAt") ?: "",
+            date = jStr("date"),
+            mood = mood,
+            energy = energy,
+            symptoms = symptoms,
+            notes = jStr("notes") ?: dataObj?.jStr("meal"),
+            data = dataObj,
+            userId = uid,
+            patientId = normalizePatientId(jStr("patientId")),
+            createdAt = jStr("createdAt"),
+        )
+    }
+
+    private fun JsonObject.toScheduleAuditLogFromJson(uid: String): ScheduleAuditLog? {
+        val docId = jStr("id") ?: jStr("_id") ?: return null
+        val remId = jStr("reminderId") ?: return null
+        val medName = jStr("medicineName") ?: return null
+        return ScheduleAuditLog(
+            id = docId,
+            reminderId = remId,
+            medicineName = medName,
+            originalTime = jStr("originalTime") ?: "",
+            adjustedTime = jStr("adjustedTime") ?: "",
+            actionTime = jStr("actionTime") ?: jStr("createdAt") ?: "",
+            triggerEvent = jStr("triggerEvent") ?: "late-dose",
+            timeOffsetMinutes = jInt("timeOffsetMinutes") ?: 0,
+            userId = uid,
+            patientId = normalizePatientId(jStr("patientId")),
+        )
+    }
 }

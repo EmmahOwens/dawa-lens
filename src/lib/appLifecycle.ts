@@ -133,9 +133,37 @@ export function initLifecycle(): () => void {
     window.addEventListener('online', handleWebOnline);
     window.addEventListener('offline', handleWebOffline);
 
+    let lastWebForegroundMs = Date.now();
+    const fireWebForeground = () => {
+      const now = Date.now();
+      if (now - lastWebForegroundMs < 5000) return;
+      lastWebForegroundMs = now;
+      foreground = true;
+      onForegroundCallbacks.forEach(cb => {
+        try { cb(); } catch (e) { console.warn('[Lifecycle] foreground callback error:', e); }
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        fireWebForeground();
+      } else {
+        foreground = false;
+      }
+    };
+
+    const handleWindowFocus = () => {
+      fireWebForeground();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+
     cleanupFns.push(() => {
       window.removeEventListener('online', handleWebOnline);
       window.removeEventListener('offline', handleWebOffline);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
     });
   }
 

@@ -491,14 +491,14 @@
     @apply hover:border-primary/40;
   }
 
-  /* Frosted Glass - GPU-safe blur budget (<= 16px avoids Android compositor readback stalls) */
+  /* Frosted Glass - GPU-safe blur budget matching native Kotlin dock */
   .blur-frost {
-    backdrop-filter: saturate(165%) blur(14px);
-    -webkit-backdrop-filter: saturate(165%) blur(14px);
+    backdrop-filter: saturate(180%) blur(18px);
+    -webkit-backdrop-filter: saturate(180%) blur(18px);
   }
 
   .frost-nav {
-    @apply bg-white/80 dark:bg-[#161617]/80 border-b border-black/[0.08] dark:border-white/[0.1] blur-frost;
+    @apply bg-white/[0.64] dark:bg-[#16161c]/[0.64] border-b border-black/[0.08] dark:border-white/[0.1] blur-frost;
     box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.4), 0 4px 20px -6px rgba(0, 0, 0, 0.06);
   }
 
@@ -524,23 +524,33 @@
     box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.12), 0 14px 36px -4px rgba(0, 0, 0, 0.55);
   }
 
-  /* Frosted Glass Bottom Navigation Dock — GPU-friendly 16px blur */
+  /* Frosted Glass Bottom Navigation Dock — 1:1 parity with native Kotlin FloatingBottomDock */
   .frosted-bottom-dock {
-    background: rgba(255, 255, 255, 0.78);
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.46) 50%,
+      rgba(255, 255, 255, 0.56) 100%
+    );
     border: 1px solid rgba(255, 255, 255, 0.72);
-    -webkit-backdrop-filter: saturate(170%) blur(16px);
-    backdrop-filter: saturate(170%) blur(16px);
+    -webkit-backdrop-filter: saturate(185%) blur(20px);
+    backdrop-filter: saturate(185%) blur(20px);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.85),
+      inset 0 1px 0 rgba(255, 255, 255, 0.88),
       0 10px 28px -4px rgba(15, 23, 42, 0.14);
   }
 
   .dark .frosted-bottom-dock {
-    background: rgba(22, 22, 28, 0.82);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: linear-gradient(
+      180deg,
+      rgba(26, 26, 34, 0.64) 0%,
+      rgba(18, 18, 24, 0.48) 50%,
+      rgba(22, 22, 30, 0.58) 100%
+    );
+    border: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 12px 30px -4px rgba(0, 0, 0, 0.6);
+      inset 0 1px 0 rgba(255, 255, 255, 0.18),
+      0 12px 30px -4px rgba(0, 0, 0, 0.58);
   }
 
   /* Adaptive degradation on low-RAM Android handsets: swap expensive real-time backdrop blur
@@ -903,6 +913,184 @@
 
   .editorial-segment-active {
     @apply bg-background dark:bg-[#27272b] text-foreground shadow-subtle border border-border/60 dark:border-white/10;
+  }
+
+  /* ─── Care Report Clinical Dossier (MotionSites Editorial Craft) ───────── */
+  .care-dossier-hero {
+    position: relative;
+    overflow: hidden;
+    background: #071426;
+    color: #ffffff;
+    border: 1px solid rgba(147, 197, 253, 0.24);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 26px 56px -22px rgba(7, 20, 38, 0.62);
+  }
+
+  .care-dossier-hero--emerald {
+    background: #061c17;
+    border-color: rgba(110, 231, 183, 0.24);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.16),
+      0 26px 56px -22px rgba(6, 28, 23, 0.62);
+  }
+
+  .care-dossier-hero::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.2px;
+    pointer-events: none;
+    z-index: 3;
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 255, 255, 0.10) 24%,
+      rgba(255, 255, 255, 0.02) 50%,
+      rgba(255, 255, 255, 0.10) 78%,
+      rgba(255, 255, 255, 0.26) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+
+  .care-dossier-bg-media {
+    animation: careReportSettleZoom 1.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .care-dossier-pill-primary {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 44px;
+    padding: 0 6px 0 20px;
+    border-radius: 9999px;
+    background: #ffffff;
+    color: #071426;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    white-space: nowrap;
+    box-shadow:
+      0 1px 2px rgba(7, 20, 38, 0.2),
+      0 10px 26px -10px rgba(255, 255, 255, 0.35);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, background-color 0.2s ease;
+  }
+
+  .care-dossier-pill-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(115deg, transparent 22%, rgba(0, 102, 204, 0.14) 50%, transparent 78%);
+    transform: translateX(-130%);
+    transition: transform 0.65s ease;
+  }
+
+  .care-dossier-pill-primary:hover {
+    transform: translateY(-1px);
+    background: #f4f8ff;
+    box-shadow:
+      0 1px 2px rgba(7, 20, 38, 0.22),
+      0 14px 30px -10px rgba(255, 255, 255, 0.45);
+  }
+
+  .care-dossier-pill-primary:hover::after {
+    transform: translateX(130%);
+  }
+
+  .care-dossier-pill-primary:active {
+    transform: scale(0.97);
+  }
+
+  .care-dossier-roll-window {
+    display: block;
+    height: 18px;
+    line-height: 18px;
+    overflow: hidden;
+  }
+
+  .care-dossier-roll-inner {
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.45s cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .care-dossier-roll-inner > span {
+    display: block;
+    height: 18px;
+    line-height: 18px;
+  }
+
+  .care-dossier-pill-primary:hover .care-dossier-roll-inner,
+  .care-dossier-pill-primary:focus-visible .care-dossier-roll-inner {
+    transform: translateY(-50%);
+  }
+
+  .care-dossier-roll-chip {
+    width: 32px;
+    height: 32px;
+    border-radius: 9999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #071426;
+    color: #ffffff;
+    flex-shrink: 0;
+    transition: transform 0.45s cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .care-dossier-pill-primary--emerald .care-dossier-roll-chip {
+    background: #062b22;
+  }
+
+  .care-dossier-pill-primary:hover .care-dossier-roll-chip,
+  .care-dossier-pill-primary:focus-visible .care-dossier-roll-chip {
+    transform: rotate(-45deg);
+  }
+
+  @keyframes careReportSettleZoom {
+    from { transform: scale(1.06); }
+    to { transform: scale(1); }
+  }
+
+  @keyframes careReportBlurRise {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
+      filter: blur(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+      filter: blur(0);
+    }
+  }
+
+  .care-dossier-rise {
+    animation: careReportBlurRise 0.85s cubic-bezier(0.16, 1, 0.3, 1) var(--cd-delay, 0ms) both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .care-dossier-bg-media,
+    .care-dossier-rise {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+      filter: none !important;
+    }
+    .care-dossier-pill-primary::after,
+    .care-dossier-roll-inner,
+    .care-dossier-roll-chip {
+      transition: none !important;
+    }
   }
 }
 

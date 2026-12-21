@@ -218,8 +218,8 @@ function NavItem({
       }}
       className={`relative flex flex-col items-center justify-center w-11 h-11 rounded-full active:scale-[0.92] transition-[transform,background-color] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
         active
-          ? "bg-white/65 dark:bg-white/15 shadow-xs"
-          : "hover:bg-white/35 dark:hover:bg-white/10"
+          ? "bg-white/65 dark:bg-white/[0.18] border border-white/80 dark:border-white/20 shadow-xs"
+          : "border border-transparent hover:bg-white/35 dark:hover:bg-white/10"
       }`}
     >
       <div className="relative flex flex-col items-center">

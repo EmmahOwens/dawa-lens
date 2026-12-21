@@ -132,15 +132,16 @@ export function HealthWidgets({ wellnessLogs, onAddLog }: HealthWidgetsProps) {
     const todaySymptomLogs = wellnessLogs
       .filter(
         (l) =>
-          l.type === "symptom" &&
-          l.data?.mood != null &&
+          (l.type === "symptom" || l.type === "mood") &&
+          (l.data?.mood ?? l.mood) != null &&
           new Date(l.timestamp).toDateString() === today
       )
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
     return todaySymptomLogs.length > 0 ? todaySymptomLogs[0] : null;
   }, [wellnessLogs, today]);
 
-  const latestMood = latestMoodLog?.data?.mood != null ? Number(latestMoodLog.data.mood) : null;
+  const rawMood = latestMoodLog?.data?.mood ?? latestMoodLog?.mood;
+  const latestMood = rawMood != null ? Number(rawMood) : null;
   const activeMoodCfg = latestMood != null ? MOOD_OPTIONS.find((m) => m.value === latestMood) : null;
   const aiReflection = latestMoodLog?.data?.aiReflection as
     | { reflection?: string; affirmation?: string; tip?: string }

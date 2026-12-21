@@ -20,7 +20,14 @@ import {
   collection,
   setDoc,
 } from "firebase/firestore";
-import { doseLogsApi } from "./api";
+import {
+  doseLogsApi,
+  medicinesApi,
+  remindersApi,
+  patientsApi,
+  wellnessApi,
+  usersApi,
+} from "./api";
 
 // ─── Queue entry shape ───────────────────────────────────────────────────────
 
@@ -39,6 +46,7 @@ export type OfflineOpType =
   | "delete-patient"
   | "add-wellness-log"
   | "delete-wellness-log"
+  | "add-schedule-audit"
   | "update-profile";
 
 export interface OfflineOp {
@@ -153,8 +161,23 @@ export function getPendingOps(): OfflineOp[] {
  *
  * Called automatically when the network comes back online.
  */
+const COLLECTION_PRIORITY: Record<string, number> = {
+  users: 0,
+  patients: 1,
+  medicines: 2,
+  reminders: 3,
+  doseLogs: 4,
+  wellnessLogs: 5,
+  scheduleAuditLogs: 6,
+};
+
 export async function flushQueue(db: Firestore): Promise<number> {
-  const queue = loadQueue();
+  const queue = loadQueue().sort((a, b) => {
+    const pA = COLLECTION_PRIORITY[a.collection] ?? 99;
+    const pB = COLLECTION_PRIORITY[b.collection] ?? 99;
+    if (pA !== pB) return pA - pB;
+    return new Date(a.enqueuedAt).getTime() - new Date(b.enqueuedAt).getTime();
+  });
   if (queue.length === 0) return 0;
 
   console.log(`[offlineQueue] Flushing ${queue.length} pending ops…`);
@@ -192,6 +215,73 @@ export function clearQueue(): void {
 
 // ─── Internal replay logic ────────────────────────────────────────────────────
 
+async function tryBackendFallbackWrite(op: OfflineOp): Promise<boolean> {
+  if (!op.data) return false;
+  try {
+    switch (op.collection) {
+      case "medicines":
+        if (op.type.startsWith("add-")) {
+          await medicinesApi.create({ ...op.data, id: op.docId, userId: op.userId });
+        } else {
+          await medicinesApi.update(op.docId, op.data);
+        }
+        return true;
+      case "reminders":
+        if (op.type.startsWith("add-")) {
+          await remindersApi.create({ ...op.data, id: op.docId, userId: op.userId });
+        } else {
+          await remindersApi.update(op.docId, op.data);
+        }
+        return true;
+      case "patients":
+        if (op.type.startsWith("add-")) {
+          await patientsApi.create({ ...op.data, id: op.docId, managedBy: op.userId });
+        } else {
+          await patientsApi.update(op.docId, op.data);
+        }
+        return true;
+      case "wellnessLogs":
+        await wellnessApi.create({ ...op.data, id: op.docId, userId: op.userId });
+        return true;
+      case "users":
+        await usersApi.upsert({ ...op.data, uid: op.userId });
+        return true;
+      default:
+        return false;
+    }
+  } catch (apiErr) {
+    console.warn(`[offlineQueue] Backend fallback failed for ${op.collection}/${op.docId}:`, apiErr);
+    return false;
+  }
+}
+
+async function tryBackendFallbackDelete(op: OfflineOp): Promise<boolean> {
+  try {
+    switch (op.collection) {
+      case "medicines":
+        await medicinesApi.delete(op.docId);
+        return true;
+      case "reminders":
+        await remindersApi.delete(op.docId);
+        return true;
+      case "patients":
+        await patientsApi.delete(op.docId);
+        return true;
+      case "wellnessLogs":
+        await wellnessApi.delete(op.docId);
+        return true;
+      case "doseLogs":
+        await doseLogsApi.delete(op.docId);
+        return true;
+      default:
+        return false;
+    }
+  } catch (apiErr) {
+    console.warn(`[offlineQueue] Backend delete fallback failed for ${op.collection}/${op.docId}:`, apiErr);
+    return false;
+  }
+}
+
 async function replayOp(db: Firestore, op: OfflineOp): Promise<void> {
   const docRef = doc(db, op.collection, op.docId);
 
@@ -200,6 +290,7 @@ async function replayOp(db: Firestore, op: OfflineOp): Promise<void> {
       if (!op.data) throw new Error("Missing data for add op");
       try {
         await doseLogsApi.create({
+          id: op.docId,
           userId: op.userId,
           medicineName: (op.data.medicineName as string) || "Unknown",
           action: (op.data.action as any) || "taken",
@@ -221,11 +312,19 @@ async function replayOp(db: Firestore, op: OfflineOp): Promise<void> {
     case "add-reminder":
     case "add-medicine":
     case "add-patient":
-    case "add-wellness-log": {
+    case "add-wellness-log":
+    case "add-schedule-audit": {
       // Use setDoc with the locally generated ID so the entity stays stable
       // across offline → online transitions. addDoc would create a new ID.
       if (!op.data) throw new Error("Missing data for add op");
-      await setDoc(docRef, op.data);
+      try {
+        await setDoc(docRef, op.data);
+      } catch (err: any) {
+        if (err?.code === "permission-denied" && (await tryBackendFallbackWrite(op))) {
+          return;
+        }
+        throw err;
+      }
       break;
     }
 
@@ -255,7 +354,14 @@ async function replayOp(db: Firestore, op: OfflineOp): Promise<void> {
         console.warn(`[offlineQueue] Could not verify cloud timestamp for ${op.docId}, proceeding with merge:`, err);
       }
 
-      await setDoc(docRef, op.data, { merge: true });
+      try {
+        await setDoc(docRef, op.data, { merge: true });
+      } catch (err: any) {
+        if (err?.code === "permission-denied" && (await tryBackendFallbackWrite(op))) {
+          return;
+        }
+        throw err;
+      }
       break;
     }
 
@@ -276,7 +382,11 @@ async function replayOp(db: Firestore, op: OfflineOp): Promise<void> {
         }
       } catch (e: any) {
         // NOT_FOUND is fine — doc may have been deleted on another device
-        if (e?.code !== "not-found") throw e;
+        if (e?.code === "not-found") return;
+        if (e?.code === "permission-denied" && (await tryBackendFallbackDelete(op))) {
+          return;
+        }
+        throw e;
       }
       break;
     }

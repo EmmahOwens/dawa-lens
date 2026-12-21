@@ -2,14 +2,21 @@ import { z } from 'zod';
 
 export const logWellnessSchema = z.object({
   body: z.object({
+    id: z.string().max(128).optional(),
+    _id: z.string().max(128).optional(),
     userId: z.string({ required_error: 'User ID is required' }),
     type: z.enum(['symptom', 'food', 'mood'], { 
       required_error: 'Log type must be symptom, food, or mood' 
     }),
     patientId: z.string().nullable().optional(),
     timestamp: z.string().max(100).optional(),
+    date: z.string().max(100).nullable().optional(),
+    mood: z.number().nullable().optional(),
+    energy: z.number().nullable().optional(),
+    symptoms: z.array(z.string()).max(30).nullable().optional(),
     data: z.record(z.string(), z.unknown()).optional(),
-    notes: z.string().max(1000).optional(),
+    notes: z.string().max(2000).nullable().optional(),
+    createdAt: z.string().max(100).optional(),
   })
 });
 

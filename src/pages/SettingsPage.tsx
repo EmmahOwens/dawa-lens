@@ -109,7 +109,9 @@ export default function SettingsPage() {
   const { 
     storageMode, clearAllData, isLoggedIn, logoutUser, 
     userProfile, updateUserProfile, rememberMe, setRememberMe,
+    syncNow, lastSyncTimestamp, isOnline, pendingOfflineOps,
   } = useApp();
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
   const { toast } = useToast();
   const { t } = useTranslation();
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
@@ -126,7 +128,6 @@ export default function SettingsPage() {
   } | null>(null);
   const [guardianActive, setGuardianActive] = useState(false);
   const [exactAlarmsAllowed, setExactAlarmsAllowed] = useState(true);
-  const [isTogglingGuardian, setIsTogglingGuardian] = useState(false);
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
   const [showOemGuidance, setShowOemGuidance] = useState(false);
   const testTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -188,33 +189,6 @@ export default function SettingsPage() {
       if (testTimerRef.current) clearInterval(testTimerRef.current);
     };
   }, [checkBatteryStatus, fetchReliabilityData]);
-
-  const handleToggleGuardian = async (enabled: boolean) => {
-    setIsTogglingGuardian(true);
-    try {
-      if (enabled) {
-        const success = await NativeService.startGuardianService();
-        setGuardianActive(success);
-        if (success) {
-          toast({
-            title: "Adherence Guardian Activated",
-            description: "Continuous foreground protection is now active to prevent aggressive battery killers from closing Dawa Lens.",
-          });
-        }
-      } else {
-        await NativeService.stopGuardianService();
-        setGuardianActive(false);
-        toast({
-          title: "Adherence Guardian Paused",
-          description: "Foreground adherence service stopped.",
-        });
-      }
-    } catch (e) {
-      console.warn("Failed to toggle guardian service:", e);
-    } finally {
-      setIsTogglingGuardian(false);
-    }
-  };
 
   const handleTestAlarm = async () => {
     if (testCountdown !== null) return;
@@ -656,14 +630,10 @@ export default function SettingsPage() {
               </span>
             </div>
 
-            <div className={`editorial-bento p-3.5 text-center bg-gradient-to-br ${
-              guardianActive
-                ? "from-sky-50/85 via-card to-sky-50/25 dark:from-sky-950/35 dark:via-card dark:to-sky-950/15 border-sky-500/25"
-                : "from-slate-50/85 via-card to-slate-50/25 dark:from-slate-900/40 dark:via-card dark:to-slate-950/15 border-border/80"
-            }`}>
+            <div className="editorial-bento p-3.5 text-center bg-gradient-to-br from-sky-50/85 via-card to-sky-50/25 dark:from-sky-950/35 dark:via-card dark:to-sky-950/15 border-sky-500/25">
               <span className="editorial-mono text-[9px] text-muted-foreground block">Guardian Mode</span>
-              <span className={`text-[13px] font-semibold mt-1 block ${guardianActive ? "text-sky-600 dark:text-sky-400" : "text-muted-foreground"}`}>
-                {guardianActive ? "Active" : "Off"}
+              <span className="text-[13px] font-semibold mt-1 block text-sky-600 dark:text-sky-400">
+                {guardianActive ? "Active" : "Always On"}
               </span>
             </div>
 
@@ -771,37 +741,6 @@ export default function SettingsPage() {
               )}
             </div>
           )}
-
-          {/* Adherence Guardian Service Toggle */}
-          <div className="p-4 rounded-2xl bg-secondary/50 border border-border/60 flex items-start justify-between gap-3 mb-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className={`w-9 h-9 rounded-xl border shrink-0 flex items-center justify-center transition-colors ${
-                guardianActive
-                  ? "bg-emerald-500/15 border-emerald-500/25 text-emerald-600 dark:text-emerald-400"
-                  : "bg-primary/10 border-primary/20 text-primary"
-              }`}>
-                <Zap size={15} />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-[14px] font-medium text-foreground">Continuous Adherence Guardian</p>
-                  {guardianActive && (
-                    <span className="editorial-mono text-[9px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-                      Running
-                    </span>
-                  )}
-                </div>
-                <p className="text-[12px] text-muted-foreground mt-0.5 leading-relaxed">
-                  Keeps a lightweight protection service in the background to prevent aggressive task managers from killing alarms when you swipe away the app.
-                </p>
-              </div>
-            </div>
-            <Switch
-              checked={guardianActive}
-              disabled={isTogglingGuardian}
-              onCheckedChange={handleToggleGuardian}
-            />
-          </div>
 
           {/* Daily Health & Wellness Reminders Color-Tinted Bento Grid */}
           <div className="mb-4 p-4 sm:p-5 rounded-2xl bg-secondary/40 border border-border/60">
@@ -936,23 +875,55 @@ export default function SettingsPage() {
           </div>
 
           {isLoggedIn ? (
-            <div className="flex items-center justify-between bg-secondary/50 p-4 rounded-2xl border border-border/60">
-              <div>
-                <p className="text-[14px] font-medium text-foreground">{userProfile?.name?.split(' ')[0] || "User"}</p>
-                <p className="text-[12px] text-muted-foreground">{t("settings.signed_in")}</p>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between bg-secondary/50 p-4 rounded-2xl border border-border/60">
+                <div>
+                  <p className="text-[14px] font-medium text-foreground">{userProfile?.name?.split(' ')[0] || "User"}</p>
+                  <p className="text-[12px] text-muted-foreground">{t("settings.signed_in")}</p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full h-9 px-4 text-xs font-medium border-border hover:bg-destructive/10 hover:text-destructive transition-colors active:scale-95"
+                  onClick={() => {
+                    logoutUser();
+                    toast({ title: t("settings.logout") });
+                    navigate("/");
+                  }}
+                >
+                  {t("settings.logout")}
+                </Button>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-full h-9 px-4 text-xs font-medium border-border hover:bg-destructive/10 hover:text-destructive transition-colors active:scale-95"
-                onClick={() => {
-                  logoutUser();
-                  toast({ title: t("settings.logout") });
-                  navigate("/");
-                }}
-              >
-                {t("settings.logout")}
-              </Button>
+              <div className="flex items-center justify-between gap-3 bg-secondary/50 p-4 rounded-2xl border border-border/60">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-medium text-foreground">
+                    Cloud Sync {isOnline ? "· Online" : "· Offline"}
+                  </p>
+                  <p className="text-[11.5px] text-muted-foreground truncate">
+                    {lastSyncTimestamp
+                      ? `Last synced ${new Date(lastSyncTimestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                      : "Waiting for first sync"}
+                    {pendingOfflineOps > 0 ? ` · ${pendingOfflineOps} pending` : ""}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSyncingNow || !isOnline}
+                  className="rounded-full h-9 px-4 text-xs font-medium shrink-0"
+                  onClick={async () => {
+                    setIsSyncingNow(true);
+                    try {
+                      await syncNow();
+                    } finally {
+                      setIsSyncingNow(false);
+                    }
+                  }}
+                >
+                  <RefreshCw size={12} className={`mr-1.5 ${isSyncingNow ? "animate-spin" : ""}`} />
+                  {isSyncingNow ? "Syncing…" : "Sync Now"}
+                </Button>
+              </div>
             </div>
           ) : (
             <Button

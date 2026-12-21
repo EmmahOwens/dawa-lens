@@ -1,5 +1,4 @@
 import { auth } from "@/lib/firebase";
-import { Capacitor } from "@capacitor/core";
 import type {
   Medicine,
   Reminder,
@@ -7,6 +6,7 @@ import type {
   DoseLog,
   WellnessLog,
   Patient,
+  ScheduleAuditLog,
 } from "../contexts/AppContext";
 import type { AIAction } from "./aiAssistantService";
 
@@ -14,16 +14,6 @@ const getBaseUrl = () => {
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) {
     return envUrl.endsWith("/v1") ? envUrl : `${envUrl}/v1`;
-  }
-
-  if (
-    typeof window !== "undefined" &&
-    !Capacitor.isNativePlatform() &&
-    (window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1" ||
-      window.location.hostname === "::1")
-  ) {
-    return "http://localhost:5000/api/v1";
   }
 
   return "https://dawa-lens.onrender.com/api/v1";
@@ -326,6 +316,7 @@ export const aiApi = {
 
 export const doseLogsApi = {
   create: (data: {
+    id?: string;
     userId: string;
     medicineName: string;
     action: "taken" | "skipped" | "missed" | "snoozed";
@@ -342,6 +333,7 @@ export const doseLogsApi = {
     request<{
       id: string;
       newQuantity?: number;
+      scheduledTime?: string;
       adjustedSchedule?: {
         reminderId: string;
         originalTime: string;
@@ -365,5 +357,59 @@ export const doseLogsApi = {
     request<void>(`/doselogs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+};
+
+export interface SyncSnapshotResponse {
+  userProfile: UserProfile | null;
+  patients: Patient[];
+  medicines: Medicine[];
+  reminders: Reminder[];
+  doseLogs: DoseLog[];
+  wellnessLogs: WellnessLog[];
+  scheduleAuditLogs: ScheduleAuditLog[];
+  serverTime: string;
+}
+
+export const syncApi = {
+  getSnapshot: () => request<SyncSnapshotResponse>("/sync/snapshot", { timeoutMs: 30000 }),
+};
+
+export const medicinesApi = {
+  create: (data: Record<string, unknown>) =>
+    request<Medicine>("/medicines", { method: "POST", body: JSON.stringify(data) }),
+  update: (id: string, data: Record<string, unknown>) =>
+    request<Medicine>(`/medicines/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  delete: (id: string) =>
+    request<void>(`/medicines/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
+export const remindersApi = {
+  create: (data: Record<string, unknown>) =>
+    request<Reminder>("/reminders", { method: "POST", body: JSON.stringify(data) }),
+  update: (id: string, data: Record<string, unknown>) =>
+    request<Reminder>(`/reminders/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  delete: (id: string) =>
+    request<void>(`/reminders/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
+export const patientsApi = {
+  create: (data: Record<string, unknown>) =>
+    request<Patient>("/patients", { method: "POST", body: JSON.stringify(data) }),
+  update: (id: string, data: Record<string, unknown>) =>
+    request<Patient>(`/patients/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  delete: (id: string) =>
+    request<void>(`/patients/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
+export const wellnessApi = {
+  create: (data: Record<string, unknown>) =>
+    request<WellnessLog>("/wellness", { method: "POST", body: JSON.stringify(data) }),
+  delete: (id: string) =>
+    request<void>(`/wellness/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
+export const usersApi = {
+  upsert: (data: Record<string, unknown>) =>
+    request<UserProfile>("/users", { method: "POST", body: JSON.stringify(data) }),
 };
 

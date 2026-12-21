@@ -539,7 +539,7 @@ function StockCard({ medicine, daysRemaining, dosesRemaining, dailyDoseTotal, is
           <button
             onClick={onFindPharmacy}
             title="Find nearest NDA-licensed pharmacies to refill"
-            className="flex items-center gap-1.5 text-[11px] font-bold px-3 py-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 transition-all active:scale-95 shadow-xs"
+            className="flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 min-h-[38px] rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 transition-all active:scale-95 shadow-xs"
           >
             <Compass className="size-3.5 text-teal-600 dark:text-teal-400" />
             <span>Find NDA Pharmacy</span>
@@ -547,7 +547,7 @@ function StockCard({ medicine, daysRemaining, dosesRemaining, dailyDoseTotal, is
 
           <button
             onClick={onRefill}
-            className={`flex items-center gap-1.5 text-[11px] font-bold px-3.5 py-1.5 rounded-xl border transition-all active:scale-95 ${
+            className={`flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 min-h-[38px] rounded-xl border transition-all active:scale-95 ${
               isLow || isOutOfStock
                 ? "bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/25 hover:bg-rose-600"
                 : "bg-primary text-primary-foreground border-primary shadow-xs hover:bg-primary/90"
@@ -560,26 +560,26 @@ function StockCard({ medicine, daysRemaining, dosesRemaining, dailyDoseTotal, is
       </div>
 
       {/* Mobile Card Actions */}
-      <div className="sm:hidden mt-4 flex items-center justify-between pt-2.5 border-t border-border/40">
+      <div className="sm:hidden mt-4 flex items-center gap-2.5 pt-3 border-t border-border/40">
         <button
           onClick={onRefill}
-          className={`flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-4 py-2 rounded-xl border transition-all active:scale-95 min-h-[38px] ${
+          className={`flex-1 flex items-center justify-center gap-2 text-[13px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl border transition-all active:scale-95 min-h-[46px] ${
             isLow || isOutOfStock
               ? "bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/20"
               : "bg-primary text-primary-foreground border-primary shadow-sm"
           }`}
         >
-          <RefreshCw className="size-3.5" />
+          <RefreshCw className="size-4" />
           <span>Refill Stock</span>
         </button>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-border/50 transition-all active:scale-90 min-h-[38px] min-w-[38px] flex items-center justify-center"
+              className="rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-border/50 transition-all active:scale-90 h-[46px] w-[46px] shrink-0 flex items-center justify-center"
               aria-label="Stock options"
             >
-              <MoreVertical size={16} />
+              <MoreVertical size={20} />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">

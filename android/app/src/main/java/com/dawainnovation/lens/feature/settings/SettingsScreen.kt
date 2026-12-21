@@ -225,6 +225,21 @@ class SettingsViewModel @Inject constructor(
     val userProfile = repository.userProfile
     val currentUserId = repository.currentUserId
     val reminders = repository.reminders
+    val isOnline = repository.isOnline
+    val isSyncing = repository.isSyncing
+    val pendingOfflineOpsCount = repository.pendingOfflineOpsCount
+    val lastSyncError = repository.lastSyncError
+
+    fun syncNow() {
+        viewModelScope.launch {
+            val ok = repository.manualSyncNow()
+            _bannerMessage.value = if (ok) {
+                "Cloud vault synced with web & backend."
+            } else {
+                repository.lastSyncError.value ?: "Sync could not finish. Check your connection."
+            }
+        }
+    }
 
     private val _reliabilityInfo = MutableStateFlow(alarmManager.getReliabilityInfo())
     val reliabilityInfo: StateFlow<OemReliabilityInfo> = _reliabilityInfo.asStateFlow()
@@ -286,23 +301,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun toggleGuardian(enabled: Boolean) {
-        viewModelScope.launch {
-            prefs.setGuardianEnabled(enabled)
-            if (enabled) {
-                alarmManager.startGuardianService()
-                delay(250)
-                _guardianRunning.value = true
-                _bannerMessage.value = "Adherence Guardian activated for continuous background alarm protection."
-            } else {
-                alarmManager.stopGuardianService()
-                delay(250)
-                _guardianRunning.value = false
-                _bannerMessage.value = "Adherence Guardian paused."
-            }
-        }
-    }
-
     fun triggerTenSecondTestAlarm() {
         if (_testCountdown.value != null) return
         alarmManager.scheduleTestAlarm(10)
@@ -350,6 +348,10 @@ fun SettingsScreen(
     val prefs by viewModel.prefsFlow.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
     val userId by viewModel.currentUserId.collectAsState()
+    val isOnline by viewModel.isOnline.collectAsState()
+    val isSyncing by viewModel.isSyncing.collectAsState()
+    val pendingOpsCount by viewModel.pendingOfflineOpsCount.collectAsState()
+    val lastSyncError by viewModel.lastSyncError.collectAsState()
     val reliability by viewModel.reliabilityInfo.collectAsState()
     val guardianRunning by viewModel.guardianRunning.collectAsState()
     val testCountdown by viewModel.testCountdown.collectAsState()
@@ -417,7 +419,7 @@ fun SettingsScreen(
                 accentWord = "lens.",
                 subtitle = "Manage your profile, adaptive visual theme, audio chimes, and alarm reliability.",
                 metrics = listOf(
-                    ScreenHeroMetric("GUARDIAN", if (guardianRunning) "Active" else "Standby"),
+                    ScreenHeroMetric("GUARDIAN", if (guardianRunning) "Active" else "Always On"),
                     ScreenHeroMetric("ALARMS", if (reliability.canExactAlarms) "Exact" else "Standard"),
                 ),
             )
@@ -668,8 +670,8 @@ fun SettingsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ReliabilityCell(
                                 title = "GUARDIAN MODE",
-                                value = if (guardianRunning) "Active" else "Standby",
-                                accent = if (guardianRunning) palette.primary else palette.mutedForeground,
+                                value = if (guardianRunning) "Active" else "Always On",
+                                accent = palette.primary,
                                 modifier = Modifier.weight(1f),
                             )
                             ReliabilityCell(
@@ -775,70 +777,6 @@ fun SettingsScreen(
                                     )
                                 }
                             }
-                        }
-                    }
-
-                    // Continuous Adherence Guardian Toggle
-                    Surface(
-                        shape = DawaShapes.md,
-                        color = palette.secondary.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (guardianRunning) palette.success.copy(alpha = 0.15f)
-                                        else palette.primary.copy(alpha = 0.12f)
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = DawaIcons.Bolt,
-                                    contentDescription = null,
-                                    tint = if (guardianRunning) palette.success else palette.primary,
-                                    modifier = Modifier.size(19.dp),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = "Continuous Adherence Guardian",
-                                        style = DawaTheme.typography.titleSmall,
-                                        color = palette.foreground,
-                                    )
-                                    if (guardianRunning) {
-                                        Text(
-                                            text = "RUNNING",
-                                            style = DawaTheme.typography.eyebrow,
-                                            color = palette.success,
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = "Lightweight foreground watchdog that prevents aggressive OEM task killers from silencing scheduled alarms.",
-                                    style = DawaTheme.typography.bodySmall,
-                                    color = palette.mutedForeground,
-                                )
-                            }
-                            Switch(
-                                checked = guardianRunning || prefs.guardianEnabled,
-                                onCheckedChange = {
-                                    viewModel.haptics.selection(view)
-                                    viewModel.toggleGuardian(it)
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = palette.primary),
-                            )
                         }
                     }
 
@@ -1232,6 +1170,68 @@ fun SettingsScreen(
                             }
                         }
 
+                        // Cloud Sync Status & Manual Refresh
+                        Surface(
+                            shape = DawaShapes.md,
+                            color = palette.secondary.copy(alpha = 0.45f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (lastSyncError != null) palette.destructive.copy(alpha = 0.35f) else palette.border
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Cloud Sync · ${if (isOnline) "Online" else "Offline"}",
+                                            style = DawaTheme.typography.titleSmall,
+                                            color = palette.foreground,
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(
+                                                    prefs.lastSyncTimestamp?.take(16)?.replace("T", " ")
+                                                        ?.let { "Last sync: $it UTC" }
+                                                        ?: "Waiting for first sync"
+                                                )
+                                                if (pendingOpsCount > 0) append(" · $pendingOpsCount pending")
+                                            },
+                                            style = DawaTheme.typography.bodySmall,
+                                            color = palette.mutedForeground,
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { viewModel.syncNow() },
+                                        enabled = isOnline && !isSyncing,
+                                        shape = DawaShapes.pill,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                        modifier = Modifier.height(38.dp),
+                                    ) {
+                                        Text(
+                                            text = if (isSyncing) "Syncing…" else "Sync Now",
+                                            style = DawaTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                                if (lastSyncError != null) {
+                                    Text(
+                                        text = lastSyncError.orEmpty(),
+                                        style = DawaTheme.typography.bodySmall,
+                                        color = palette.destructive,
+                                    )
+                                }
+                            }
+                        }
+
                         // Remember Account Toggle
                         Surface(
                             shape = DawaShapes.md,
@@ -1553,12 +1553,17 @@ private fun ReliabilityCell(
             text = title,
             style = DawaTheme.typography.eyebrow.copy(fontSize = 9.sp),
             color = palette.mutedForeground,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = value,
             style = DawaTheme.typography.labelLarge,
             color = accent,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

@@ -165,7 +165,7 @@ service cloud.firestore {
     // Verify that the patientId field (if set and non-null) references a patient the caller actually manages.
     function isValidPatientRef() {
       let pid = request.resource.data.get('patientId', null);
-      return pid == null ||
+      return pid == null || pid == '' ||
         (
           pid is string &&
           exists(/databases/$(database)/documents/patients/$(pid)) &&
@@ -189,7 +189,8 @@ service cloud.firestore {
         'id', 'name', 'email', 'age', 'dateOfBirth', 'gender', 'language',
         'allergies', 'conditions', 'isProfessional', 'role', 'isAdmin',
         'createdAt', 'updatedAt', 'preferences', 'fcmToken', 'fcmUpdatedAt',
-        'fcmTokens', 'photoURL', 'displayName', 'lastLogin'
+        'fcmTokens', 'photoURL', 'displayName', 'lastLogin',
+        'timezone', 'currentCity', 'lastTimezone'
       ]) &&
       isOptString('id', 128) &&
       isOptString('name', 150) &&
@@ -202,6 +203,9 @@ service cloud.firestore {
       isOptString('fcmToken', 512) &&
       isOptString('fcmUpdatedAt', 64) &&
       isOptString('photoURL', 1024) &&
+      isOptString('timezone', 128) &&
+      isOptString('currentCity', 128) &&
+      isOptString('lastTimezone', 128) &&
       isOptList('allergies', 50) &&
       isOptList('conditions', 50);
     }
@@ -210,7 +214,8 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'name', 'genericName', 'dosage', 'form',
         'currentQuantity', 'totalQuantity', 'dosagePerDose', 'frequencyPerDay',
-        'color', 'icon', 'notes', 'patientId', 'userId', 'addedAt', 'updatedAt',
+        'totalDoses', 'dosesTaken',
+        'color', 'icon', 'notes', 'patientId', 'userId', 'addedAt', 'createdAt', 'updatedAt',
         'isConflict', 'imageUrl', 'unit', 'rxcui', 'rxNormConcept'
       ]) &&
       request.resource.data.name is string &&
@@ -225,10 +230,13 @@ service cloud.firestore {
       isOptString('icon', 64) &&
       isOptString('rxcui', 64) &&
       isOptString('imageUrl', 2048) &&
+      isOptString('createdAt', 64) &&
       isOptNumber('currentQuantity') &&
       isOptNumber('totalQuantity') &&
       isOptNumber('dosagePerDose') &&
       isOptNumber('frequencyPerDay') &&
+      isOptNumber('totalDoses') &&
+      isOptNumber('dosesTaken') &&
       isOptBool('isConflict');
     }
 
@@ -299,7 +307,7 @@ service cloud.firestore {
     function isValidPatient() {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'name', 'age', 'dateOfBirth', 'weight', 'gender',
-        'relation', 'type', 'bloodType', 'color', 'managedBy',
+        'relation', 'relationship', 'avatar', 'type', 'bloodType', 'color', 'managedBy',
         'createdAt', 'updatedAt', 'notes', 'allergies', 'conditions'
       ]) &&
       request.resource.data.name is string &&
@@ -310,6 +318,8 @@ service cloud.firestore {
       isOptString('dateOfBirth', 64) &&
       isOptString('gender', 32) &&
       isOptString('relation', 64) &&
+      isOptString('relationship', 64) &&
+      isOptString('avatar', 512) &&
       isOptString('type', 32) &&
       isOptString('bloodType', 16) &&
       isOptString('color', 32) &&

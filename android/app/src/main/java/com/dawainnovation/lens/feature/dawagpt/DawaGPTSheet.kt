@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -489,18 +490,18 @@ fun DawaGPTSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!isTyping && activeSuggestions.isNotEmpty() &&
                     (messages.isEmpty() || messages.lastOrNull()?.role == "assistant")
                 ) {
-                    FlowRow(
+                    LazyRow(
                         modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        activeSuggestions.forEach { suggestion ->
+                        items(activeSuggestions) { suggestion ->
                             Surface(
                                 onClick = {
                                     viewModel.haptics.selection(view)
@@ -514,6 +515,8 @@ fun DawaGPTSheet(
                                     text = suggestion,
                                     style = DawaTheme.typography.labelMedium.copy(fontSize = 12.sp),
                                     color = palette.foreground,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                 )
                             }
@@ -526,7 +529,9 @@ fun DawaGPTSheet(
                     color = palette.card,
                     border = BorderStroke(1.dp, palette.border),
                     shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -604,7 +609,9 @@ fun DawaGPTSheet(
                     style = DawaTheme.typography.bodySmall.copy(fontSize = 10.sp),
                     color = palette.mutedForeground,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                 )
             }
         }

@@ -131,6 +131,8 @@ class NativeAlarmManager @Inject constructor(
                 genericBody = genericBody,
                 patientId = rem.patientId,
                 patientName = rem.patientName,
+                medicineName = rem.medicineName,
+                dose = rem.dose,
             )
         }
 
@@ -148,6 +150,7 @@ class NativeAlarmManager @Inject constructor(
         val am = alarmManager ?: return
         val canExact = canScheduleExactAlarms()
 
+        var hasUpcomingActive = false
         for (rem in reminders) {
             if (!rem.enabled) continue
             val createdMs = ScheduleLogic.parseIsoToDate(rem.createdAt)?.time ?: now
@@ -162,6 +165,7 @@ class NativeAlarmManager @Inject constructor(
                 ),
                 now,
             ) ?: continue
+            hasUpcomingActive = true
 
             val numericId = deterministicId(rem.id)
             val title = if (!rem.patientName.isNullOrBlank()) {
@@ -188,16 +192,24 @@ class NativeAlarmManager @Inject constructor(
             NativeRecurrenceStore.updateReminderNextTrigger(context, rem.id, nextTrigger)
         }
 
-        runCatching {
-            val refresh = Intent(context, AdherenceGuardianService::class.java).apply {
-                action = AdherenceGuardianService.ACTION_REFRESH
+        if (hasUpcomingActive) {
+            if (!AdherenceGuardianService.isRunning) {
+                startGuardianService()
+            } else {
+                runCatching {
+                    val refresh = Intent(context, AdherenceGuardianService::class.java).apply {
+                        action = AdherenceGuardianService.ACTION_REFRESH
+                    }
+                    context.startService(refresh)
+                }
             }
-            context.startService(refresh)
+        } else {
+            stopGuardianService()
         }
 
         // Always schedule daily engagement notifications (hydration, quotes, wellness, weekly summary)
         // regardless of whether medication reminders exist, matching quotesService.ts parity.
-        scheduleEngagementNotifications(hasActiveReminders = reminders.any { it.enabled })
+        scheduleEngagementNotifications(hasActiveReminders = hasUpcomingActive)
     }
 
     /**
@@ -569,11 +581,9 @@ class NativeAlarmManager @Inject constructor(
 
     fun stopGuardianService() {
         runCatching {
-            context.startService(
-                Intent(context, AdherenceGuardianService::class.java).apply {
-                    action = AdherenceGuardianService.ACTION_STOP
-                }
-            )
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(AdherenceGuardianService.NOTIFICATION_ID)
+            context.stopService(Intent(context, AdherenceGuardianService::class.java))
         }
     }
 
