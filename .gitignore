@@ -62,15 +62,15 @@ graphify-out/.graphify_python
 graphify-out/.graphify_root
 
 # Firebase & Android Secrets and Builds
-android-native/app/google-services.json
+android/app/google-services.json
 **/google-services.json
 local.properties
 **/local.properties
 *.keystore
 *.jks
-android-native/.gradle/
-android-native/app/build/
-android-native/build/
+android/.gradle/
+android/app/build/
+android/build/
 
 # Local scratch backups & Python cache
 scratch/
@@ -105,5 +105,6 @@ ml/exports/
 ml/runs/
 *.onnx
 !public/models/dawa_htr_int8.onnx
+!android/app/src/main/assets/models/dawa_htr_int8.onnx
 *.pt
 *.pth

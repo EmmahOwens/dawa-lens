@@ -1,11 +1,11 @@
 ---
 name: dawa-kotlin-compose-editorial
-description: Project-tailored Jetpack Compose UI, fluid motion, and 120Hz frame-budget engineering skill for Dawa Lens Native (`android-native/`). Synthesizes Apple's WWDC Fluid Interfaces, Emil Kowalski's Design Engineering, and Google's Jetpack Compose Performance rules for Dawa Lens's Clinical Sapphire Editorial aesthetic. Activate whenever building, reviewing, styling, or optimizing Jetpack Compose screens, modifiers, animations, lazy lists, or theme tokens in Dawa Lens.
+description: Project-tailored Jetpack Compose UI, fluid motion, and 120Hz frame-budget engineering skill for Dawa Lens Native (`android/`). Synthesizes Apple's WWDC Fluid Interfaces, Emil Kowalski's Design Engineering, and Google's Jetpack Compose Performance rules for Dawa Lens's Clinical Sapphire Editorial aesthetic. Activate whenever building, reviewing, styling, or optimizing Jetpack Compose screens, modifiers, animations, lazy lists, or theme tokens in Dawa Lens.
 ---
 
 # Dawa Lens — Kotlin + Jetpack Compose Editorial & Fluid Motion Skill
 
-This skill defines the exact visual, typographic, motion, and frame-budget engineering rules for Dawa Lens's pure Kotlin + Jetpack Compose Android app (`android-native/`).
+This skill defines the exact visual, typographic, motion, and frame-budget engineering rules for Dawa Lens's pure Kotlin + Jetpack Compose Android app (`android/`).
 
 ---
 
@@ -43,7 +43,7 @@ This skill defines the exact visual, typographic, motion, and frame-budget engin
      - `FloatingBottomDock` and `DawaGPTFloatingOrb` apply `navigationBarsPadding()` and auto-hide cleanly when `WindowInsets.isImeVisible` is true.
      - **Home Button Rule**: `navigateSingleTop(navController, "dashboard")` must call `navController.popBackStack("dashboard", inclusive = false)` and dock routes must set `saveState = false` / `restoreState = false` so tapping **Home** always opens `DashboardScreen` rather than restoring a cached sub-screen.
    - **Mobile Ergonomics, Maps & Chart Parity Rules**
-     - **Compact Action Density**: Prefer `EditorialIconActionButton` (`34dp–38dp` circular icon-only buttons with descriptive `contentDescription`) for secondary toolbar/card actions (`Export/Import CSV`, `Preview/Share Report`, `Call/Verify Outlet`) and `EditorialFilterDropdown` / `FlowRow` instead of horizontal-scrolling chip bars (`horizontalScroll` is reserved strictly for wide code fences or photo carousels).
+     - **Compact Action Density**: Prefer `EditorialIconActionButton` (`40dp–44dp`, default `42dp` with `18dp` icon, circular icon-only buttons with descriptive `contentDescription`) for secondary toolbar/card actions (`Export/Import CSV`, `Preview/Share Report`, `Call/Verify Outlet`), `>= 44dp–52dp` for primary CTAs, and `EditorialFilterDropdown` / `FlowRow` instead of horizontal-scrolling chip bars (`horizontalScroll` is reserved strictly for wide code fences or photo carousels).
      - **Maps (`TravelWorldMapView` & `PharmacyFinderScreen`)**: Use online OpenFreeMap Positron vector tiles (`https://tiles.openfreemap.org/styles/positron`, OSM raster backup) for `TravelWorldMapView` with a tangent-rotated `SymbolLayer` jet sprite along the flight arc, reserving `maps/worldLand.json` strictly for offline mode. Provide full-screen map expansion (`Maximize2`/`Minimize2`) and mode-specific Ugandan transit ETAs (`boda_boda` ~30 km/h, `driving` ~20 km/h urban, `walking` ~4.8 km/h) on `PharmacyFinderScreen`.
      - **Vitality Trends (`VitalityTrendsCanvasCard`)**: Render dual Y-axes (`0%–100%` left, `1★–5★` right), dashed reference gridlines, 3 smooth cubic Bezier curves + vertical gradient area fills (`Adherence`, `Energy`, `Mood`), touch/drag snap crosshair with floating frosted tooltip, and toggleable legend pills.
 

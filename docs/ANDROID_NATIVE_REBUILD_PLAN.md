@@ -65,7 +65,7 @@ Before and during the rebuild, you will need to complete these external console/
 ## 4. Step-by-Step Rebuild Plan
 
 ### Phase 0 — Repository Isolation, Architecture Lock & Web Preservation
-1. **Confirm Project Layout:** Keep `src/`, `public/`, `vite.config.ts`, `firebase.json`, `server/`, and `rust/` intact for the Web/PWA version. Place the native Kotlin app either in a new clean Gradle project (e.g., `android-native/`) during parallel development or migrate `android/` once parity is reached *(confirm preference before starting)*.
+1. **Confirm Project Layout:** Keep `src/`, `public/`, `vite.config.ts`, `firebase.json`, `server/`, and `rust/` intact for the Web/PWA version. Place the native Kotlin app either in a new clean Gradle project (e.g., `android/`) during parallel development or migrate `android/` once parity is reached *(confirm preference before starting)*.
 2. **Decouple `rust/` Build Scripts Safely:** Keep `rust/build-wasm.sh` untouched for Web. Ensure `rust/src/lib.rs` JNI functions support the native Android package/class (`NativeSearchEngine`) cleanly while preserving `rust/build-android.sh` (`arm64-v8a`, `armeabi-v7a`, `x86_64`).
 3. **Audit `firestore.rules` & Backend Contracts:** Lock the shared JSON/Firestore DTO contract between Web (`src/contexts/AppContext.tsx`), Express (`server/src/validations/*.js`), and Kotlin (`kotlinx.serialization` + Firestore models).
 

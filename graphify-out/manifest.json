@@ -20,8 +20,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/package.json": {
-    "mtime": 1797174378.1681373,
-    "ast_hash": "541fbe38c445c049a9a1a14d6a917f66",
+    "mtime": 1797193312.934409,
+    "ast_hash": "7112713f3cc5e3811de50622f2ab9870",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/postcss.config.js": {
@@ -35,8 +35,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/rust/build-android.sh": {
-    "mtime": 1797174019.3978457,
-    "ast_hash": "987c9164b1c8bae11ef033a28f0620ac",
+    "mtime": 1797796698.9957073,
+    "ast_hash": "e6362b5ab2f5650902f88bff1ec9af31",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/rust/src/crypto.rs": {
@@ -1370,8 +1370,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.github/workflows/release.yml": {
-    "mtime": 1797174019.3618343,
-    "ast_hash": "b88f2eb4f178f1c1d59efdeb8385e384",
+    "mtime": 1797796698.9917073,
+    "ast_hash": "6a5ca52452d10144fd2e3ca8d5bd7af7",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.trae/rules/git-commit-message.md": {
@@ -1385,8 +1385,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/README.md": {
-    "mtime": 1797174019.5869055,
-    "ast_hash": "5a477cc293471a2c10aa59867b9a4e81",
+    "mtime": 1797796698.9947073,
+    "ast_hash": "ffe955f337fd620f9afaccb9713ccf17",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/index.html": {
@@ -1805,8 +1805,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/archify.config.json": {
-    "mtime": 1797174019.524886,
-    "ast_hash": "9fdd5ac7880948e2f5347318b4253cef",
+    "mtime": 1797796698.9937074,
+    "ast_hash": "f3f836b404755caafdb50805b89e3346",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.archify/architecture-context.json": {
@@ -2205,13 +2205,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/report/figures/system_architecture.png": {
-    "mtime": 1796554524.6046975,
-    "ast_hash": "b807450368e4ebfe54cde3ffefc887a8",
+    "mtime": 1797800761.5003662,
+    "ast_hash": "826b2cc3823c29d4a4d7f4ec82e12fb8",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/report/figures/system_architecture.svg": {
-    "mtime": 1796554467.4841013,
-    "ast_hash": "911c0321de4144bfe2f73a6d39adbd52",
+    "mtime": 1797796722.061706,
+    "ast_hash": "82677648baf6226818b43edfd1903b57",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/report/figures/use_case_diagram.png": {
@@ -3839,231 +3839,6 @@
     "ast_hash": "0ff69e9fd116aea10e023248a2c18bd2",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/build.gradle.kts": {
-    "mtime": 1797153403.4824526,
-    "ast_hash": "4a5e0aa5e9d5d8ee69e1389a5275c577",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/data/ndaDrugShops.json": {
-    "mtime": 1796585850.701816,
-    "ast_hash": "2800509a9b9923453801059f6a0e888c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/data/ndaPharmacies.json": {
-    "mtime": 1796585850.431792,
-    "ast_hash": "cf6497f6a08e7ae98c291ac633f888a6",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/maps/ugandaBoundary.json": {
-    "mtime": 1796585850.2577765,
-    "ast_hash": "0f44964ce7f79655ae67371c3b617cb6",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/maps/worldLand.json": {
-    "mtime": 1796585850.2487757,
-    "ast_hash": "a2a88858e622bbc4b67e7979b4a683ac",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/DawaLensApplication.kt": {
-    "mtime": 1796535317.616715,
-    "ast_hash": "f2d05af5ceabd419ff1abb967844d55f",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/MainActivity.kt": {
-    "mtime": 1797175713.815501,
-    "ast_hash": "ccaa782ce5c1f2748e260c2e95a6e04c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/NativeSearchPlugin.kt": {
-    "mtime": 1796286622.5533965,
-    "ast_hash": "3c9ee1fe7f730c3af77d53837a897401",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/AdherenceGuardianService.kt": {
-    "mtime": 1796516706.4602404,
-    "ast_hash": "b3dd0772ebced8b1f9e581d55b3b1e84",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/AlarmReceiver.kt": {
-    "mtime": 1796537537.0517817,
-    "ast_hash": "093a1bc51aedbe717ea3097eee83b769",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/BootReceiver.kt": {
-    "mtime": 1796287148.5156822,
-    "ast_hash": "9ad9eacb5dbf29e396dad9ce8f345e7e",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/MissedDoseWorker.kt": {
-    "mtime": 1796538253.6705499,
-    "ast_hash": "33331630fb55204f4a20564e7aebde48",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/NativeActionReceiver.kt": {
-    "mtime": 1796287146.682626,
-    "ast_hash": "886517f730a5d7da7fbd89edf059befa",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/NativeAlarmManager.kt": {
-    "mtime": 1796537537.2648146,
-    "ast_hash": "c72bb1dcaa111665370941c03a92486b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/NativeRecurrenceEngine.kt": {
-    "mtime": 1796287070.2022774,
-    "ast_hash": "eb53fd82439cfad8df1f0d8185515ce3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/NativeRecurrenceStore.kt": {
-    "mtime": 1796287072.0223331,
-    "ast_hash": "09f90a1ce104312ab414b9242edc3797",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/adherence/SoundPrefsReader.kt": {
-    "mtime": 1796287218.6388319,
-    "ast_hash": "7f2c03f54b0c768aefb154305557693c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaDaos.kt": {
-    "mtime": 1796286890.561739,
-    "ast_hash": "2e338cf4836589e7b2fad5a3136d9ae0",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaDatabase.kt": {
-    "mtime": 1796537347.3766088,
-    "ast_hash": "2f326ac0978300f5116363ac96b1a37e",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaEntities.kt": {
-    "mtime": 1796286889.0466921,
-    "ast_hash": "a9d0ef2ea7f35eeec637f49e1713e707",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/model/DawaModels.kt": {
-    "mtime": 1796537794.7204726,
-    "ast_hash": "07d941009875fe0a224957b01a595dab",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/prefs/AppPreferences.kt": {
-    "mtime": 1796286944.3294003,
-    "ast_hash": "26323ba2f64e0ec4e4659bfa3a000a67",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/repository/DawaRepository.kt": {
-    "mtime": 1797173667.8970056,
-    "ast_hash": "7c75fb75c2b6ed94896b9c2bd5cb1103",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/repository/ScheduleLogic.kt": {
-    "mtime": 1796516773.5040247,
-    "ast_hash": "8be2bc47b90b0eb041b067578c6db55d",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/di/AppModule.kt": {
-    "mtime": 1796286949.706566,
-    "ast_hash": "47427309e99c4c8b44587cf96e8769b8",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/network/DawaApiService.kt": {
-    "mtime": 1796588590.6041908,
-    "ast_hash": "6ee62c53483a3189b7208e1c778743b7",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/search/NativeSearchEngine.kt": {
-    "mtime": 1796585983.0866365,
-    "ast_hash": "afc176c57012b5b8cd5a112ef60c7c15",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/util/AdditionalHardwareManagers.kt": {
-    "mtime": 1796535133.716304,
-    "ast_hash": "08b959ff64af54e6cf7fb919cbca884c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/util/NativeHardwareManagers.kt": {
-    "mtime": 1796286794.6267657,
-    "ast_hash": "a175b66b4c64c4b51cb7f986bd4af737",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/messaging/DawaFirebaseMessagingService.kt": {
-    "mtime": 1796287158.4729877,
-    "ast_hash": "169e1b28cf34347229293be73b60bae2",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/DawaEmoji.kt": {
-    "mtime": 1796586144.7670724,
-    "ast_hash": "f2f2c68dc8b0cac26292fd5ce5590ce3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/EditorialPrimitives.kt": {
-    "mtime": 1797175713.8185012,
-    "ast_hash": "caeb2bfabadea9fec3455fe4fcece247",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaColors.kt": {
-    "mtime": 1796535317.566714,
-    "ast_hash": "cd5e6aa12269d9840d8679d49d3c360f",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaMotion.kt": {
-    "mtime": 1796537347.5526628,
-    "ast_hash": "fa8138a0c56839e255e04fdb367f190b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaShapes.kt": {
-    "mtime": 1796535317.508713,
-    "ast_hash": "1d069bc54f53b6ce279ee4fac379d5c3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaTheme.kt": {
-    "mtime": 1796286725.8026242,
-    "ast_hash": "f6d78651b70c68180c62c41c9ef55948",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaTypography.kt": {
-    "mtime": 1796588525.6127067,
-    "ast_hash": "1042a3b396ec08914a5d5b57d1479e5b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/lottie_mood_1f610.json": {
-    "mtime": 1796286457.4891877,
-    "ast_hash": "96d62d11a7c9b511dca96ed57fcb458e",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/lottie_mood_1f614.json": {
-    "mtime": 1796286456.2261474,
-    "ast_hash": "616ea464bde899d2f852f00370d60c99",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/lottie_mood_1f615.json": {
-    "mtime": 1796286456.8661678,
-    "ast_hash": "421f2e02f0a21d2044e130e99f1b76cf",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/lottie_mood_1f642.json": {
-    "mtime": 1796286458.128208,
-    "ast_hash": "f40287ab1e826d0483486df89524acdd",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/lottie_mood_1f929.json": {
-    "mtime": 1796286458.8892322,
-    "ast_hash": "4a2a3801d3d6ba707533643af1b5b1e4",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/build.gradle.kts": {
-    "mtime": 1796286587.4082928,
-    "ast_hash": "c57a36500245c8b68a06521b7f2a4eeb",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/gradlew": {
-    "mtime": 1796286095.255437,
-    "ast_hash": "0f777a49c656b3aba9ed0634916e8b4c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/settings.gradle.kts": {
-    "mtime": 1796286585.8492439,
-    "ast_hash": "a2ef4a126df94551d424f05473193501",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/google-services.json": {
     "mtime": 1795786924.0,
     "ast_hash": "1fa82d1340e13c13cefdc34f3df3ca11",
@@ -4415,378 +4190,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/docs/ANDROID_NATIVE_REBUILD_PLAN.md": {
-    "mtime": 1795785101.4366252,
-    "ast_hash": "279b882d0a9ada2aaa9f927eddc34810",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/dawa-gpt.webp": {
-    "mtime": 1796286095.7054517,
-    "ast_hash": "fd613d9e4a03cb80686acbf76be65267",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/logo.webp": {
-    "mtime": 1796286095.6984515,
-    "ast_hash": "21be7d7664e29d2540a28b04f644f4e3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-1-welcome.webp": {
-    "mtime": 1796286104.102731,
-    "ast_hash": "d84b47817abf0694fc3bc9c8d64bed35",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-2-scan.webp": {
-    "mtime": 1796286104.1067312,
-    "ast_hash": "f8b8d635cb3a8b43e0e142cdfb181105",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-3-safety.webp": {
-    "mtime": 1796286104.1157315,
-    "ast_hash": "338081471f63b5393cefb83c88c0a823",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-4-interactions.webp": {
-    "mtime": 1796286104.1217318,
-    "ast_hash": "93c2f1a8cc72fa4ce77dd18ca1c5238b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-5-reminders.webp": {
-    "mtime": 1796286104.128732,
-    "ast_hash": "ec4a2110cfb22726fd1d49055880dfae",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-6-family.webp": {
-    "mtime": 1796286104.134732,
-    "ast_hash": "e98f7cd2b74b37dc4290e409a5931c88",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-7-guidance.webp": {
-    "mtime": 1796286104.1407323,
-    "ast_hash": "77f02e3ef7c4a802bff75779f23209ac",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/onboarding/step-8-ready.webp": {
-    "mtime": 1796286104.1457324,
-    "ast_hash": "efbaa6b3b4599a76696c6c19d332b458",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/care-report.webp": {
-    "mtime": 1796286095.714452,
-    "ast_hash": "2ac21d448471b74f0a29b6574b4514e5",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/family-hub.webp": {
-    "mtime": 1796286095.7154522,
-    "ast_hash": "a93b661c012133433d9f87c5848e5015",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/interactions-safety.webp": {
-    "mtime": 1796286095.7164521,
-    "ast_hash": "d10e24da83873764c6ca5bde37320515",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/med-vault.webp": {
-    "mtime": 1796286095.717452,
-    "ast_hash": "0045406b8e775a0cae4cc067023a5917",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/reminders-schedule.webp": {
-    "mtime": 1796286095.7194521,
-    "ast_hash": "73ee0c11003c20cb5c612c30f6413136",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/travel-companion.webp": {
-    "mtime": 1796286095.7214522,
-    "ast_hash": "c8eb335e93f278e02a96a3a4dda0a11f",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/assets/images/screens/wellness-tracker.webp": {
-    "mtime": 1796286095.7234523,
-    "ast_hash": "02d964fadd9c861eb093e77f1c397a04",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-hdpi/ic_launcher.png": {
-    "mtime": 1796286095.3424397,
-    "ast_hash": "b2120baf479ce9c1c9d872c3faa856e1",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-hdpi/ic_launcher_background.png": {
-    "mtime": 1796286095.3464398,
-    "ast_hash": "55a855b77a760ac1b51a92a4a7a5469d",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.3444397,
-    "ast_hash": "16989e45c8cf6767690884df8d7a0f53",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-hdpi/ic_launcher_round.png": {
-    "mtime": 1796286095.3434398,
-    "ast_hash": "b969652b7ee6dddce62c34f600a05862",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-ldpi/ic_launcher.png": {
-    "mtime": 1796286095.35044,
-    "ast_hash": "98af9481e1fcfedd54d563fbe9dbadf5",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-ldpi/ic_launcher_background.png": {
-    "mtime": 1796286095.3554401,
-    "ast_hash": "3d14797035ed6b5900ef59202e3bfcb3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-ldpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.35344,
-    "ast_hash": "a09dfaac8c981afae5c34609895bc710",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-ldpi/ic_launcher_round.png": {
-    "mtime": 1796286095.35144,
-    "ast_hash": "88c557701f09a8ec59637c46ee3714ba",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-mdpi/ic_launcher.png": {
-    "mtime": 1796286095.3594403,
-    "ast_hash": "03fd807cf3ce8214555c0ff6bee6cc96",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-mdpi/ic_launcher_background.png": {
-    "mtime": 1796286095.3664405,
-    "ast_hash": "32d417d8f1c2d5c61f81f773b756ae53",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.3654404,
-    "ast_hash": "8cf555c8197f186df01fdcddfbc4b76b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-mdpi/ic_launcher_round.png": {
-    "mtime": 1796286095.3634403,
-    "ast_hash": "de9b80988cb6c44991e2631f29cdf864",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
-    "mtime": 1796286095.3714406,
-    "ast_hash": "f0c518d1925e6698bf546eaf140caff4",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xhdpi/ic_launcher_background.png": {
-    "mtime": 1796286095.3694406,
-    "ast_hash": "0a8708866f7330d4a1a25a9c681d09bb",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.3744407,
-    "ast_hash": "053b744da8ab7e218bf8310e05f0032a",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png": {
-    "mtime": 1796286095.3734407,
-    "ast_hash": "dbaa04e269ee500349854d6d220f0777",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
-    "mtime": 1796286095.379441,
-    "ast_hash": "3d6b685276b501fa694102c4d1dd0558",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxhdpi/ic_launcher_background.png": {
-    "mtime": 1796286095.377441,
-    "ast_hash": "3fc1802ebea636db86794a4fd8ed423b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.383441,
-    "ast_hash": "227c70b8359406a6a1815083322937ac",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png": {
-    "mtime": 1796286095.3814409,
-    "ast_hash": "a417e2415f94cc37a9b06a83cbd9e82d",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
-    "mtime": 1796286095.3924413,
-    "ast_hash": "27d57d79e2e397701cae2d6692833395",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.png": {
-    "mtime": 1796286095.3874412,
-    "ast_hash": "b605af81697635dd4f6e8b38876e17a7",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png": {
-    "mtime": 1796286095.3964415,
-    "ast_hash": "ec66b526b3c0722a9d74ef8af134851a",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": {
-    "mtime": 1796286095.3944414,
-    "ast_hash": "059147b196b8fe5fdfee18fe504ca957",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_bell_notification_933.mp3": {
-    "mtime": 1796286095.4154422,
-    "ast_hash": "1a1f9b0362edd260023a5c7e89af57c4",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_guitar_notification_alert_2320.mp3": {
-    "mtime": 1796286095.417442,
-    "ast_hash": "d27e842c03d7d23e1154b6ae587989fe",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_happy_bells_notification_937.mp3": {
-    "mtime": 1796286095.4184422,
-    "ast_hash": "72524e8458431ce8f3e5799386e09b6d",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_long_pop_2358.mp3": {
-    "mtime": 1796286095.4194422,
-    "ast_hash": "bbb6908a16c3a0862e8cebe4b6285848",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_positive_notification_951.mp3": {
-    "mtime": 1796286095.4214423,
-    "ast_hash": "f0aff6f3d2688a3947fed0b8d36ecfac",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_sci_fi_click_900.mp3": {
-    "mtime": 1796286095.4264424,
-    "ast_hash": "77f5a281e90d4b5cbf41c715f3b2f318",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_software_interface_back_2575.mp3": {
-    "mtime": 1796286095.4374428,
-    "ast_hash": "f88532a7b93498668b5b6e3fa55a9e96",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_software_interface_start_2574.mp3": {
-    "mtime": 1796286095.4474432,
-    "ast_hash": "ce1456765cac2d7f945b021e6cd278c8",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_uplifting_flute_notification_2317.mp3": {
-    "mtime": 1796286095.4564435,
-    "ast_hash": "652514d0533017f42a716d349029ebb9",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/res/raw/mixkit_urgent_simple_tone_loop_2976.mp3": {
-    "mtime": 1796286095.4644437,
-    "ast_hash": "d68b277731a74e2a7b1fce843463dfdf",
+    "mtime": 1797796699.0007074,
+    "ast_hash": "8e9449953e77be8b4b389e1e9934543b",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/de-slop/tools/audit_slop.py": {
     "mtime": 1796554151.2261815,
     "ast_hash": "701528a29f255ba88b8617eb0954373b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/data/db/CapacitorUpgradeMigrator.kt": {
-    "mtime": 1796535535.1788538,
-    "ast_hash": "f417ef6a57ec35b8bfd9eb869caee245",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/core/telemetry/DawaTelemetry.kt": {
-    "mtime": 1796535205.148629,
-    "ast_hash": "6e2892acd55a16583ba47839a5178be7",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/auth/AuthScreen.kt": {
-    "mtime": 1796586924.278259,
-    "ast_hash": "97555faa05931ddde9d3fcf5495b9cc9",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/auth/AuthViewModel.kt": {
-    "mtime": 1796517068.6519344,
-    "ast_hash": "022ec68cbc61182c1cafa94c54eb54b7",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/auth/OnboardingScreen.kt": {
-    "mtime": 1796586869.7184741,
-    "ast_hash": "9024f24da691b3a72330ce53870bd7a1",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/auth/WelcomeScreen.kt": {
-    "mtime": 1796586868.8891804,
-    "ast_hash": "8cd4f3244bd79f8d1dbb8796b4dc2d56",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/clinical/InteractionsAndFamilyScreens.kt": {
-    "mtime": 1797176331.877426,
-    "ast_hash": "38a5bcfe4b7ac0222a23135bcae05083",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/clinical/WellnessTravelReportScreens.kt": {
-    "mtime": 1797176001.0581753,
-    "ast_hash": "848d67b0bde56fa5586e640a733c586c",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/dashboard/DashboardScreen.kt": {
-    "mtime": 1797173535.9707081,
-    "ast_hash": "2811c4f8280a2224fe3989f6edf88360",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/dawagpt/DawaGPTSheet.kt": {
-    "mtime": 1797176331.8904285,
-    "ast_hash": "a70da9f93f657eee1382dcdb2283b5b3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/dawagpt/DawaGPTViewModel.kt": {
-    "mtime": 1796535390.3260636,
-    "ast_hash": "5495174371602c3cad77104b1da21135",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/history/HistoryScreen.kt": {
-    "mtime": 1797176331.8274155,
-    "ast_hash": "78320ba1991cff0ac86c0752c581c866",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/medications/MedicationsAndVaultScreens.kt": {
-    "mtime": 1797176331.8424184,
-    "ast_hash": "80c7546c7e72614f8931467b1cccd057",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/pharmacy/PharmacyFinderScreen.kt": {
-    "mtime": 1797176001.054174,
-    "ast_hash": "69b1f677d2242b37f1f061154c8b5ce5",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/reminders/RemindersScreen.kt": {
-    "mtime": 1797176331.868424,
-    "ast_hash": "2cc3e08dbacc877c70443d8f06a9c234",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/scan/MedicineInfoScreen.kt": {
-    "mtime": 1797173535.9617057,
-    "ast_hash": "04cd7dfbd6bb818046cda33d289b982b",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/scan/ResultsScreen.kt": {
-    "mtime": 1797173667.9719894,
-    "ast_hash": "a364678513857028a74c70bbb6dc6f6f",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/scan/ScanScreen.kt": {
-    "mtime": 1797135065.0371382,
-    "ast_hash": "fee19e4d0f86eb8dbc6862182bf2bd66",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/scan/ScanViewModel.kt": {
-    "mtime": 1797135064.9231572,
-    "ast_hash": "45358a23c79313c0dd836c9417d69eda",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/feature/settings/SettingsScreen.kt": {
-    "mtime": 1797173535.842674,
-    "ast_hash": "553c158ce1fe187e6a56655b5bffce84",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/ShellComponents.kt": {
-    "mtime": 1797175713.8245015,
-    "ast_hash": "ee5dd93fca1b74ab460dc4461f9c3ce0",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/navigation/DawaAppShell.kt": {
-    "mtime": 1797175713.8305016,
-    "ast_hash": "9bfc4055dc31579182cbb9e085fc6d7f",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/compose-animations/SKILL.md": {
@@ -4800,13 +4210,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/dawa-android-clinical-systems/SKILL.md": {
-    "mtime": 1797152472.8565483,
-    "ast_hash": "945a01dee11adb300ddc4d2ba398d287",
+    "mtime": 1797796698.9987073,
+    "ast_hash": "a156b438674b374414a29ffb48ae160b",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/dawa-kotlin-compose-editorial/SKILL.md": {
-    "mtime": 1797176331.9044316,
-    "ast_hash": "fc97e52ef9cb2c1661b70e205d6db1ba",
+    "mtime": 1797796698.9997072,
+    "ast_hash": "6b90f18e49bb71064e831f966a5f97b4",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/de-slop/SKILL.md": {
@@ -4889,16 +4299,6 @@
     "ast_hash": "a8753ac43f94590cfeddcda27ddda2c6",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/DawaMarkdownText.kt": {
-    "mtime": 1797153452.335158,
-    "ast_hash": "3868aa8383824757761990d867b0a453",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/icons/DawaIcons.kt": {
-    "mtime": 1797175713.7945,
-    "ast_hash": "26081c5539481cb8621866f53372323a",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/ml/config.py": {
     "mtime": 1796586868.9727476,
     "ast_hash": "0fd9046d03aab6b8cd064c50fdbacd75",
@@ -4969,19 +4369,9 @@
     "ast_hash": "82cebe7642bcbeb6b7ca653fc6e06f2c",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/DawaLoaders.kt": {
-    "mtime": 1797175713.8075006,
-    "ast_hash": "b419bec5a097de586e07159dae6c5e50",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/ml/src/synthetic_dosage.py": {
     "mtime": 1797135017.0004587,
     "ast_hash": "82079db46224153ac6ad634fa7215735",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/android-native/app/src/main/java/com/dawainnovation/lens/ui/components/UiversePrimitives.kt": {
-    "mtime": 1797174468.7552261,
-    "ast_hash": "c1b1e2b83c75bed3ef6e659a4fadc30c",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/public/models/dawa_htr_meta.json": {
@@ -5012,6 +4402,671 @@
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/edgeHtrService.ts": {
     "mtime": 1797174178.091586,
     "ast_hash": "e84e40ca4ad85bd130a0d6f7d9a8757e",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/build.gradle.kts": {
+    "mtime": 1797842382.1384516,
+    "ast_hash": "72a476e0fd9ff57efe286741b3440086",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/data/ndaDrugShops.json": {
+    "mtime": 1796585850.701816,
+    "ast_hash": "2800509a9b9923453801059f6a0e888c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/data/ndaPharmacies.json": {
+    "mtime": 1796585850.431792,
+    "ast_hash": "cf6497f6a08e7ae98c291ac633f888a6",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/data/travel_dra_database.json": {
+    "mtime": 1797831824.3838913,
+    "ast_hash": "fb57205637daa1e8bafb854edc4e0321",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/maps/ugandaBoundary.json": {
+    "mtime": 1796585850.2577765,
+    "ast_hash": "0f44964ce7f79655ae67371c3b617cb6",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/maps/worldLand.json": {
+    "mtime": 1796585850.2487757,
+    "ast_hash": "a2a88858e622bbc4b67e7979b4a683ac",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/models/dawa_htr_meta.json": {
+    "mtime": 1797796670.879709,
+    "ast_hash": "41dd19519ceb7eebaaafd8c17c491869",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/DawaLensApplication.kt": {
+    "mtime": 1797831762.585973,
+    "ast_hash": "1b72484536e8e3d20abcb58733f56068",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/MainActivity.kt": {
+    "mtime": 1797800919.6963568,
+    "ast_hash": "cf9cf06ac7aaee9a1b09a468cc1ad0e8",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/NativeSearchPlugin.kt": {
+    "mtime": 1796286622.5533965,
+    "ast_hash": "3c9ee1fe7f730c3af77d53837a897401",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/AdherenceGuardianService.kt": {
+    "mtime": 1796516706.4602404,
+    "ast_hash": "b3dd0772ebced8b1f9e581d55b3b1e84",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/AlarmReceiver.kt": {
+    "mtime": 1797800964.9663541,
+    "ast_hash": "bf8af8b59a780942997f66619f613619",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/BootReceiver.kt": {
+    "mtime": 1797800965.2323542,
+    "ast_hash": "179049c9be7971a2c3ccb968eae6e155",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/MissedDoseWorker.kt": {
+    "mtime": 1797801772.803306,
+    "ast_hash": "ca3f1c3bee5a7ee66edbf829c260653d",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/NativeActionReceiver.kt": {
+    "mtime": 1797801772.7893062,
+    "ast_hash": "1400cb6072516ccc1b78125186f7d4f3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/NativeAlarmManager.kt": {
+    "mtime": 1797800964.865354,
+    "ast_hash": "73888cd9c030d666535a297d9f80f0e2",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/NativeRecurrenceEngine.kt": {
+    "mtime": 1796287070.2022774,
+    "ast_hash": "eb53fd82439cfad8df1f0d8185515ce3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/NativeRecurrenceStore.kt": {
+    "mtime": 1796287072.0223331,
+    "ast_hash": "09f90a1ce104312ab414b9242edc3797",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/SoundPrefsReader.kt": {
+    "mtime": 1797800964.784354,
+    "ast_hash": "721b49c4afe9a97c4ee7188e31f7c6e2",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/db/CapacitorUpgradeMigrator.kt": {
+    "mtime": 1796535535.1788538,
+    "ast_hash": "f417ef6a57ec35b8bfd9eb869caee245",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaDaos.kt": {
+    "mtime": 1797801772.7873063,
+    "ast_hash": "e6223d9dc5714d4a698a6219b44dafbc",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaDatabase.kt": {
+    "mtime": 1796537347.3766088,
+    "ast_hash": "2f326ac0978300f5116363ac96b1a37e",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/db/DawaEntities.kt": {
+    "mtime": 1796286889.0466921,
+    "ast_hash": "a9d0ef2ea7f35eeec637f49e1713e707",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/model/DawaModels.kt": {
+    "mtime": 1796537794.7204726,
+    "ast_hash": "07d941009875fe0a224957b01a595dab",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/prefs/AppPreferences.kt": {
+    "mtime": 1797801772.780306,
+    "ast_hash": "141795f6f7d9bbb2e4bff23e262e786e",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/repository/DawaRepository.kt": {
+    "mtime": 1797802021.1302915,
+    "ast_hash": "9f071e2ef6029ff1c1ff449900b8bef2",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/data/repository/ScheduleLogic.kt": {
+    "mtime": 1796516773.5040247,
+    "ast_hash": "8be2bc47b90b0eb041b067578c6db55d",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/di/AppModule.kt": {
+    "mtime": 1796286949.706566,
+    "ast_hash": "47427309e99c4c8b44587cf96e8769b8",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ml/CtcBeamDecoder.kt": {
+    "mtime": 1797796684.971708,
+    "ast_hash": "b0247199fc49fa6b3e23f7fc0a7d29ae",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ml/EastAfricanDosageParser.kt": {
+    "mtime": 1797796684.8237083,
+    "ast_hash": "04cd3eb1c654db23c3c2631dbc87a885",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ml/EdgeHtrEngine.kt": {
+    "mtime": 1797796685.208708,
+    "ast_hash": "11a5f5e9485039dfbb88fc138cd4a84f",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/network/DawaApiService.kt": {
+    "mtime": 1796588590.6041908,
+    "ast_hash": "6ee62c53483a3189b7208e1c778743b7",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/search/NativeSearchEngine.kt": {
+    "mtime": 1796585983.0866365,
+    "ast_hash": "afc176c57012b5b8cd5a112ef60c7c15",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/telemetry/DawaTelemetry.kt": {
+    "mtime": 1796535205.148629,
+    "ast_hash": "6e2892acd55a16583ba47839a5178be7",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/util/AdditionalHardwareManagers.kt": {
+    "mtime": 1796535133.716304,
+    "ast_hash": "08b959ff64af54e6cf7fb919cbca884c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/util/NativeHardwareManagers.kt": {
+    "mtime": 1796286794.6267657,
+    "ast_hash": "a175b66b4c64c4b51cb7f986bd4af737",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/auth/AuthScreen.kt": {
+    "mtime": 1797796924.511694,
+    "ast_hash": "f6e6e761ab448413f788f2a3aebf9227",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/auth/AuthViewModel.kt": {
+    "mtime": 1796517068.6519344,
+    "ast_hash": "022ec68cbc61182c1cafa94c54eb54b7",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/auth/OnboardingScreen.kt": {
+    "mtime": 1796586869.7184741,
+    "ast_hash": "9024f24da691b3a72330ce53870bd7a1",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/auth/WelcomeScreen.kt": {
+    "mtime": 1797796924.507694,
+    "ast_hash": "bf3c0cb4d7ffa58ae232397218e46a4c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/InteractionsAndFamilyScreens.kt": {
+    "mtime": 1797829086.8198495,
+    "ast_hash": "823a6774354741a92b86299832a4584f",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/TravelDraRegistry.kt": {
+    "mtime": 1797193387.279972,
+    "ast_hash": "a50bbedfedb3ad13cc4c0b8979f8467c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/WellnessTravelReportScreens.kt": {
+    "mtime": 1797829033.0887008,
+    "ast_hash": "160f0ec6bf323d7074ad2235d0847d1c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/dashboard/DashboardScreen.kt": {
+    "mtime": 1797804633.3135078,
+    "ast_hash": "94f7a2be08f09d059bc42eb108f5ff0c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/dawagpt/DawaGPTSheet.kt": {
+    "mtime": 1797796829.5426996,
+    "ast_hash": "a221656e9d9eef0e4ed39fe7d82ab288",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/dawagpt/DawaGPTViewModel.kt": {
+    "mtime": 1796535390.3260636,
+    "ast_hash": "5495174371602c3cad77104b1da21135",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/history/HistoryScreen.kt": {
+    "mtime": 1797829247.1097376,
+    "ast_hash": "a108b9a8a9f7b763b04f9fb50a312691",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/medications/MedicationsAndVaultScreens.kt": {
+    "mtime": 1797828993.9881415,
+    "ast_hash": "901f0bed109c9807510654440fa655d2",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/pharmacy/PharmacyFinderScreen.kt": {
+    "mtime": 1797829086.822849,
+    "ast_hash": "f1cbdebee47b130763cf6a8643cf9451",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/reminders/RemindersScreen.kt": {
+    "mtime": 1797829044.9686253,
+    "ast_hash": "c9cc64e112747383b60644db143b8e46",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/scan/MedicineInfoScreen.kt": {
+    "mtime": 1797829054.9873765,
+    "ast_hash": "5f6fba173c80555112aa17d66da0fa63",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/scan/ResultsScreen.kt": {
+    "mtime": 1797829044.976626,
+    "ast_hash": "b15c0a1fd6215d5bc1f1bc676fd0aa92",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/scan/ScanScreen.kt": {
+    "mtime": 1797800762.6623662,
+    "ast_hash": "770ed7581b4a2792548666cf6ee3fea5",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/scan/ScanViewModel.kt": {
+    "mtime": 1797800762.630366,
+    "ast_hash": "683892b3d51a429d168d63509c78cf31",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/settings/SettingsScreen.kt": {
+    "mtime": 1797804633.2645073,
+    "ast_hash": "89c1bf55657e9fab540892125948d9d5",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/messaging/DawaFirebaseMessagingService.kt": {
+    "mtime": 1796287158.4729877,
+    "ast_hash": "169e1b28cf34347229293be73b60bae2",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/DawaEmoji.kt": {
+    "mtime": 1797831762.5769727,
+    "ast_hash": "5aad5e1938551b1daa50f9b2cf8cc19b",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/DawaLoaders.kt": {
+    "mtime": 1797800919.7053568,
+    "ast_hash": "e755749d9785e76020c85f8bdb41bc3b",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/DawaMarkdownText.kt": {
+    "mtime": 1797153452.335158,
+    "ast_hash": "3868aa8383824757761990d867b0a453",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/EditorialPrimitives.kt": {
+    "mtime": 1797804633.0845053,
+    "ast_hash": "7437d6eb7ab2ca6bc87d151650a63e75",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/ShellComponents.kt": {
+    "mtime": 1797804682.8071938,
+    "ast_hash": "a588f72987e1b65140085d24c1ac5691",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/UiversePrimitives.kt": {
+    "mtime": 1797796773.074703,
+    "ast_hash": "8015f062545fa4046bfedb67eeaf6e13",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/icons/DawaIcons.kt": {
+    "mtime": 1797175713.7945,
+    "ast_hash": "26081c5539481cb8621866f53372323a",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/navigation/DawaAppShell.kt": {
+    "mtime": 1797803615.9379017,
+    "ast_hash": "d5cffa4336bec642e7e68901de3ef0f3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaColors.kt": {
+    "mtime": 1796535317.566714,
+    "ast_hash": "cd5e6aa12269d9840d8679d49d3c360f",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaMotion.kt": {
+    "mtime": 1796537347.5526628,
+    "ast_hash": "fa8138a0c56839e255e04fdb367f190b",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaShapes.kt": {
+    "mtime": 1796535317.508713,
+    "ast_hash": "1d069bc54f53b6ce279ee4fac379d5c3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaTheme.kt": {
+    "mtime": 1796286725.8026242,
+    "ast_hash": "f6d78651b70c68180c62c41c9ef55948",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaTypography.kt": {
+    "mtime": 1796588525.6127067,
+    "ast_hash": "1042a3b396ec08914a5d5b57d1479e5b",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/lottie_mood_1f610.json": {
+    "mtime": 1796286457.4891877,
+    "ast_hash": "96d62d11a7c9b511dca96ed57fcb458e",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/lottie_mood_1f614.json": {
+    "mtime": 1796286456.2261474,
+    "ast_hash": "616ea464bde899d2f852f00370d60c99",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/lottie_mood_1f615.json": {
+    "mtime": 1796286456.8661678,
+    "ast_hash": "421f2e02f0a21d2044e130e99f1b76cf",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/lottie_mood_1f642.json": {
+    "mtime": 1796286458.128208,
+    "ast_hash": "f40287ab1e826d0483486df89524acdd",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/lottie_mood_1f929.json": {
+    "mtime": 1796286458.8892322,
+    "ast_hash": "4a2a3801d3d6ba707533643af1b5b1e4",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/build.gradle.kts": {
+    "mtime": 1796286587.4082928,
+    "ast_hash": "c57a36500245c8b68a06521b7f2a4eeb",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/gradlew": {
+    "mtime": 1796286095.255437,
+    "ast_hash": "0f777a49c656b3aba9ed0634916e8b4c",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/settings.gradle.kts": {
+    "mtime": 1796286585.8492439,
+    "ast_hash": "a2ef4a126df94551d424f05473193501",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/scripts/sync_travel_dra_to_android.mjs": {
+    "mtime": 1797796698.9977074,
+    "ast_hash": "d799866f04a59e6eeee3a7c5b019aed3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/dawa-gpt.webp": {
+    "mtime": 1797831797.0830438,
+    "ast_hash": "6d135d00f4816d83f86c335c13d25985",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/logo.webp": {
+    "mtime": 1797831804.2792673,
+    "ast_hash": "bfcc0fa7483c37785b299c79a521c4fb",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-1-welcome.webp": {
+    "mtime": 1797831804.590277,
+    "ast_hash": "92e77f875baa670eecd36aab52bc3f99",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-2-scan.webp": {
+    "mtime": 1797831804.8372846,
+    "ast_hash": "2f7172733537fbc06bbdb4f5c8eace30",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-3-safety.webp": {
+    "mtime": 1797831805.138294,
+    "ast_hash": "e72fcb8c78f7afde24138e4609c39de9",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-4-interactions.webp": {
+    "mtime": 1797831805.4273028,
+    "ast_hash": "bb345e968cdc287e4205f9a51dd53abf",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-5-reminders.webp": {
+    "mtime": 1797831805.681311,
+    "ast_hash": "f6619cd993098ae7eac70171d1bc8065",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-6-family.webp": {
+    "mtime": 1797831805.918318,
+    "ast_hash": "90de619154fd1d40d549617bd300683f",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-7-guidance.webp": {
+    "mtime": 1797831806.208327,
+    "ast_hash": "74adc5d25e7d6c7a63d5b04288bbf448",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/onboarding/step-8-ready.webp": {
+    "mtime": 1797831806.4443345,
+    "ast_hash": "0a52e6388eca4a527e7ce9b812d8cba3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/care-report.webp": {
+    "mtime": 1797831806.6743417,
+    "ast_hash": "bcf08961d57ac1df73bf465df9c890df",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/family-hub.webp": {
+    "mtime": 1797831806.9553504,
+    "ast_hash": "6699ceee134eefe22a489410838ab06d",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/interactions-safety.webp": {
+    "mtime": 1797831807.1783574,
+    "ast_hash": "7b40de53653c87a14bd062cb5a3e2533",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/med-vault.webp": {
+    "mtime": 1797831807.4143646,
+    "ast_hash": "a8571549498e83e41aa7ea948ded2dd0",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/reminders-schedule.webp": {
+    "mtime": 1797831807.6443717,
+    "ast_hash": "291e36dd8d5a5531f398e91ea51704d5",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/travel-companion.webp": {
+    "mtime": 1797831807.9153802,
+    "ast_hash": "03e1b1a32f7aa617149b8838d16f21c5",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/images/screens/wellness-tracker.webp": {
+    "mtime": 1797831808.132387,
+    "ast_hash": "a7db0a7b18e0face7d15b8a7e98eaa08",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_bell_notification_933.mp3": {
+    "mtime": 1797831820.9347844,
+    "ast_hash": "235358de753484a1b08a4b64ae7dde75",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_guitar_notification_alert_2320.mp3": {
+    "mtime": 1797831821.343797,
+    "ast_hash": "028d861b07e6b9ee192d369694f15f69",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_happy_bells_notification_937.mp3": {
+    "mtime": 1797831821.8028114,
+    "ast_hash": "a3a65e4342dc7832c5877bf748a274dd",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_long_pop_2358.mp3": {
+    "mtime": 1797831822.114821,
+    "ast_hash": "707c9466198aa58588b4ce2a3a0a102d",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_positive_notification_951.mp3": {
+    "mtime": 1797831822.472832,
+    "ast_hash": "69be3f9df1aa6842ad1c60e78e6dc2ff",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_sci_fi_click_900.mp3": {
+    "mtime": 1797831822.8398435,
+    "ast_hash": "4fc33469e3c94821e8ea63083a830dfc",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_software_interface_back_2575.mp3": {
+    "mtime": 1797831823.1418529,
+    "ast_hash": "76dddfac98f6ffe78e67408f8aa3ea44",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_software_interface_start_2574.mp3": {
+    "mtime": 1797831823.4308617,
+    "ast_hash": "871f4a35fcc49835e4b287bb8ba32faf",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_uplifting_flute_notification_2317.mp3": {
+    "mtime": 1797831823.7838728,
+    "ast_hash": "ddc7890af367a52a047a6e2a2ad03149",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/raw/mixkit_urgent_simple_tone_loop_2976.mp3": {
+    "mtime": 1797831824.3568907,
+    "ast_hash": "8f3b2599d8ad5ca4312ec56a95dad9a3",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/EngagementQuotesCatalog.kt": {
+    "mtime": 1797800963.243354,
+    "ast_hash": "f1e34921cb228e4988ed6803b4a44cf7",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/test/java/com/dawainnovation/lens/core/ml/CtcBeamDecoderTest.kt": {
+    "mtime": 1797796722.2717059,
+    "ast_hash": "1b157d72e2ebf265136b7762abb7fb2f",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/test/java/com/dawainnovation/lens/core/ml/EastAfricanDosageParserTest.kt": {
+    "mtime": 1797796722.167706,
+    "ast_hash": "5f032d6548fc9a1c91b2ace3e358f7cf",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/adherence/CloudSyncWorker.kt": {
+    "mtime": 1797801755.1943073,
+    "ast_hash": "16808b555eefb2376b0e7d3213b8d459",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-hdpi/ic_launcher.webp": {
+    "mtime": 1797831808.325393,
+    "ast_hash": "05d136694d825281258b0f54dcbcf353",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-hdpi/ic_launcher_background.webp": {
+    "mtime": 1797831808.331393,
+    "ast_hash": "f5d452ce49cc88489db11c1f560398da",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-hdpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831808.6954043,
+    "ast_hash": "757f586ddde0e8027c4a644a2fdf2a75",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-hdpi/ic_launcher_round.webp": {
+    "mtime": 1797831809.0624158,
+    "ast_hash": "572c3644ff4bb32fd18db123d0600abe",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-ldpi/ic_launcher.webp": {
+    "mtime": 1797831809.0984168,
+    "ast_hash": "1ce686f7157127e07d3a1c792358672a",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-ldpi/ic_launcher_background.webp": {
+    "mtime": 1797831809.101417,
+    "ast_hash": "0d49902f65707e80e8f383834928a660",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-ldpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831809.164419,
+    "ast_hash": "5ecc23ffa724fcef23d68a1a6cfa4bda",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-ldpi/ic_launcher_round.webp": {
+    "mtime": 1797831809.2394211,
+    "ast_hash": "25c563a9c1dd4c6d1ace7fdd96e5d200",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-mdpi/ic_launcher.webp": {
+    "mtime": 1797831809.3064234,
+    "ast_hash": "d637315f025c75615841af5581bbd68e",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-mdpi/ic_launcher_background.webp": {
+    "mtime": 1797831809.3084233,
+    "ast_hash": "a0630643e89b86da9199da4509100806",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-mdpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831809.4484277,
+    "ast_hash": "9df2b810a979475c853677dba21ba84a",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-mdpi/ic_launcher_round.webp": {
+    "mtime": 1797831809.5904322,
+    "ast_hash": "b330b2362ea74d166b3706b0bdb810f4",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xhdpi/ic_launcher.webp": {
+    "mtime": 1797831810.229452,
+    "ast_hash": "bb351eca2152ebe7f9ca014fa96f10f7",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xhdpi/ic_launcher_background.webp": {
+    "mtime": 1797831810.236452,
+    "ast_hash": "ef50b546751da0b5b76e9b428910d494",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831811.0304768,
+    "ast_hash": "c214c19a2933c6db6da31e3649be1d81",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.webp": {
+    "mtime": 1797831811.6534963,
+    "ast_hash": "cc96db757ea513b23e9dc1628b5952d9",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.webp": {
+    "mtime": 1797831812.6425269,
+    "ast_hash": "d529b421427f9824e174ee1149dfc12b",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_background.webp": {
+    "mtime": 1797831812.6485271,
+    "ast_hash": "15e285362458b19f2bb225f4056bdaf8",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831813.767562,
+    "ast_hash": "6f1f10397a32159de68a8490d10cb4b8",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.webp": {
+    "mtime": 1797831814.9845996,
+    "ast_hash": "bf2480e6364c8fd2c51a35853fa805d9",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp": {
+    "mtime": 1797831816.7276537,
+    "ast_hash": "62c8a4a8f21c3eaebb16bee7b4e7b8c0",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_background.webp": {
+    "mtime": 1797831816.737654,
+    "ast_hash": "99348e5f64f4e267b5c06607cf2f60da",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.webp": {
+    "mtime": 1797831818.6287127,
+    "ast_hash": "519bdfdf17a5162eb84acc2b072103c5",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.webp": {
+    "mtime": 1797831820.5227716,
+    "ast_hash": "ad9423615de3d89e24ee79b78bb1767c",
     "semantic_hash": ""
   }
 }

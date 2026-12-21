@@ -1,0 +1,36 @@
+package com.dawainnovation.lens
+
+import android.app.Application
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import com.dawainnovation.lens.adherence.AlarmReceiver
+import com.dawainnovation.lens.adherence.CloudSyncWorker
+import com.dawainnovation.lens.adherence.NativeAlarmManager
+import com.dawainnovation.lens.adherence.NativeRecurrenceStore
+import com.dawainnovation.lens.core.telemetry.DawaTelemetry
+import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
+
+@HiltAndroidApp
+class DawaLensApplication : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .build()
+
+    override fun onCreate() {
+        super.onCreate()
+        DawaTelemetry.initialize()
+        AlarmReceiver.ensureChannels(this)
+        val hasStoredActive = NativeRecurrenceStore.getReminders(this).any { it.enabled }
+        NativeAlarmManager(this).scheduleEngagementNotificationsIfStale(
+            hasActiveReminders = hasStoredActive,
+            minIntervalMs = 3_600_000L,
+        )
+        CloudSyncWorker.enqueuePeriodic(this)
+    }
+}

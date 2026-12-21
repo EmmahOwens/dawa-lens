@@ -16,6 +16,7 @@
     "test:watch": "vitest",
     "scrape:nda": "python3 scripts/scrapeNdaPharmacies.py",
     "fuse:data": "python3 scripts/fuse_pharmacy_data.py",
+    "sync:travel-db": "node scripts/sync_travel_dra_to_android.mjs",
     "deploy:web": "vite build && firebase deploy --only hosting",
     "archify:status": "archify-cli status",
     "archify:analyze": "archify-cli analyze .",

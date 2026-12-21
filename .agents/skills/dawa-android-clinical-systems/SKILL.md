@@ -1,11 +1,11 @@
 ---
 name: dawa-android-clinical-systems
-description: Project-tailored Android 14/15/16 (API 34-36) systems engineering skill for Dawa Lens Native (`android-native/`). Covers authoritative Direct-Boot medication alarms, Android 14+ Full-Screen Intent permissions (`canUseFullScreenIntent`), dynamic NotificationChannel audio chime management, OEM task-killer survival (Transsion/Infinix/Tecno/Xiaomi/Samsung), AES-256 SQLCipher WAL performance & memory zeroing, Rust JNI (`libdawa_search.so`) contracts, MapLibre offline vector maps, Render `/api/v1` parity, APK size optimization, and Capacitor-to-Kotlin OTA APK upgrades.
+description: Project-tailored Android 14/15/16 (API 34-36) systems engineering skill for Dawa Lens Native (`android/`). Covers authoritative Direct-Boot medication alarms, Android 14+ Full-Screen Intent permissions (`canUseFullScreenIntent`), dynamic NotificationChannel audio chime management, OEM task-killer survival (Transsion/Infinix/Tecno/Xiaomi/Samsung), AES-256 SQLCipher WAL performance & memory zeroing, Rust JNI (`libdawa_search.so`) contracts, MapLibre offline vector maps, Render `/api/v1` parity, APK size optimization, and Capacitor-to-Kotlin OTA APK upgrades.
 ---
 
 # Dawa Lens — Android Clinical Systems & Offline Architecture Skill
 
-Use this skill whenever modifying alarms, notifications, audio chimes, background services, SQLCipher Room persistence, Rust JNI calls, MapLibre maps, Render `/api/v1` endpoints, APK packaging, or GitHub Release OTA updates in `android-native/`.
+Use this skill whenever modifying alarms, notifications, audio chimes, background services, SQLCipher Room persistence, Rust JNI calls, MapLibre maps, Render `/api/v1` endpoints, APK packaging, or GitHub Release OTA updates in `android/`.
 
 ---
 

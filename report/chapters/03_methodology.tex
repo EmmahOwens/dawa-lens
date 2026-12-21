@@ -89,7 +89,7 @@ The trained edge HTR model operates inside a three-pillar Android architecture e
 \begin{itemize}[noitemsep,topsep=2pt]
   \item \textbf{Pillar 1: Edge Handwritten Prescription Recognition:} Captures prescription or blister-strip photos from the handset camera, runs preprocessing and INT8 ONNX inference locally, resolves canonical drug identities through \texttt{libdawa\_search.so}, and parses dosing frequency for user confirmation.
   \item \textbf{Pillar 2: Compiled Offline Clinical Safety Engine:} Executes a deterministic Rust rule module (\texttt{rust/src/interaction.rs}) compiled to JNI/WASM. Every added drug is cross-checked in under $1\,\text{ms}$ against active regimen drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}) calibrated from FAO nutrition tables and Uganda Clinical Guidelines \cite{fao2019food, moh2023guidelines}. Graded alerts (Levels 1--3) supply required meal-spacing windows (e.g., $\pm 2$ hours).
-  \item \textbf{Pillar 3: Deterministic Offline Scheduler and Persistence:} Stores regimens and dose logs in local IndexedDB/SQLite storage. On Android, native Kotlin components (\texttt{NativeRecurrenceEngine.kt}, \texttt{AdherenceGuardianService.kt}, and \texttt{NativeActionReceiver.kt}) schedule exact OS alarms using \texttt{AlarmManager.setExactAndAllowWhileIdle()} and process \textit{Take}, \textit{Snooze}, or \textit{Skip} notification taps directly without launching a cloud session or heavy browser process.
+  \item \textbf{Pillar 3: Deterministic Offline Scheduler and Persistence:} Stores regimens and dose logs locally in Room backed by AES-256 SQLCipher encryption. Native Kotlin components (\texttt{NativeRecurrenceEngine.kt}, \texttt{AdherenceGuardianService.kt}, and \texttt{NativeActionReceiver.kt}) schedule exact OS alarms using \texttt{AlarmManager.setExactAndAllowWhileIdle()} and process \textit{Take}, \textit{Snooze}, or \textit{Skip} notification taps directly without launching a cloud session or heavy browser process.
 \end{itemize}
 
 \section{Development Stack and Technologies}
@@ -108,13 +108,13 @@ Table~\ref{tab:tools_technologies} lists the machine learning frameworks, native
     \midrule
     \textbf{ML Training} & Python 3.11, PyTorch, OpenCV, Albumentations & Dataset preprocessing, MobileNetV3--BiLSTM--CTC training, and augmentation. \\
     \midrule
-    \textbf{Edge Inference} & ONNX, ONNX Runtime Mobile (INT8) & Model export, 8-bit integer quantization, and offline Android CPU inference. \\
+    \textbf{Edge Inference} & ONNX, ONNX Runtime Android (INT8) & Model export, 8-bit integer quantization, and offline Android CPU inference. \\
     \midrule
     \textbf{Clinical Core} & Rust (\texttt{cargo-ndk}, JNI / Wasm) & Compiled sub-ms Jaro-Winkler EMLU lexicon matcher and food-drug/DDI engine. \\
     \midrule
-    \textbf{Android Native} & Kotlin, Capacitor 8, Android AlarmManager & Exact-alarm recurrence engine, foreground watchdog, and lock-screen actions. \\
+    \textbf{Android Native} & Kotlin, Jetpack Compose, Android AlarmManager & Exact-alarm recurrence engine, foreground watchdog, and lock-screen actions. \\
     \midrule
-    \textbf{Client UI \& Store} & React 18, TypeScript, Vite, IndexedDB & Responsive touch UI, scan confirmation workflow, and durable local persistence. \\
+    \textbf{Local Persistence} & Room, AES-256 SQLCipher, CameraX & Encrypted on-device storage, camera capture, and scan confirmation workflow. \\
     \midrule
     \textbf{Evaluation} & Vitest, Python \texttt{jiwer}/scikit-learn, Android Profiler & Automated CER/WER/F1 ablation, unit tests, Doze timing, and battery profiling. \\
     \bottomrule

@@ -11,7 +11,7 @@
 [![Version](https://img.shields.io/badge/version-2.0.0-0ea5e9?style=flat-square)](package.json)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](android-native/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](android/)
 [![Rust](https://img.shields.io/badge/Rust-JNI%20Search-DEA584?style=flat-square&logo=rust&logoColor=black)](rust/README.md)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%26%20Auth-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.14-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
@@ -107,9 +107,9 @@ Caregiving is rarely a solo job. One sibling might buy the refills in Kampala wh
 
 <br />
 
-Hybrid WebView wrappers often fail at medication reminders because mobile operating systems aggressively kill background web views to save battery. Dawa Lens ships a 100% native Android app (`android-native/`) alongside the Web app (`src/`), splitting the workload across four layers:
+Hybrid WebView wrappers often fail at medication reminders because mobile operating systems aggressively kill background web views to save battery. Dawa Lens ships a 100% native Android app (`android/`) alongside the Web app (`src/`), splitting the workload across four layers:
 
-1. **Native Kotlin + Jetpack Compose Android App (`android-native/`)**:
+1. **Native Kotlin + Jetpack Compose Android App (`android/`)**:
    - Pure Jetpack Compose 120Hz UI with Direct-Boot medication alarms, SQLCipher AES-256 encrypted Room storage, and offline MapLibre GL pharmacy/travel vector maps.
    - `AdherenceGuardianService.kt` runs as an Android foreground service (`FOREGROUND_SERVICE_TYPE_DATA_SYNC`) that survives Xiaomi MIUI, Samsung OneUI, and Transsion (Tecno/Infinix HiOS) battery killers.
    - `NativeRecurrenceEngine.kt` schedules exact OS-level alarms via `AlarmManager.setExactAndAllowWhileIdle()`.
@@ -230,7 +230,7 @@ dawa-lens/
 │       ├── middleware/           # Firebase JWT verification, rate limiters, error handlers
 │       ├── routes/               # REST endpoints (/api/v1/vision, /ai, /fda, /medicines, etc.)
 │       └── index.js              # Express entrypoint and security middleware
-├── android-native/               # Pure Kotlin + Jetpack Compose Android app (120Hz UI, SQLCipher, Direct-Boot alarms)
+├── android/               # Pure Kotlin + Jetpack Compose Android app (120Hz UI, SQLCipher, Direct-Boot alarms)
 ├── rust/                         # Rust crate (dawa-search) for sub-ms offline Jaro-Winkler search
 ├── scripts/                      # Python scrapers & data fusion scripts for NDA Uganda pharmacies
 └── firestore.rules               # Role-based Firestore security rules
@@ -307,13 +307,13 @@ npm run dev
 
 ```bash
 # Build Debug APKs
-cd android-native && ./gradlew assembleDebug
+cd android && ./gradlew assembleDebug
 
 # Build & install directly onto a connected Android device
-cd android-native && ./gradlew installDebug
+cd android && ./gradlew installDebug
 
 # Build signed Release APKs + SHA256SUMS.txt
-cd android-native && ./gradlew assembleRelease
+cd android && ./gradlew assembleRelease
 ```
 
 If you edit the offline drug index in `rust/src/search.rs`, rebuild the JNI shared libraries with:
@@ -335,8 +335,8 @@ cd rust && ./build-android.sh
 | `npm run lint` | `/` | Check TypeScript and React files with ESLint |
 | `npm run scrape:nda` | `/` | Refresh the licensed pharmacy list from the Uganda NDA registry |
 | `npm run deploy:web` | `/` | Build and deploy the web app to Firebase Hosting |
-| `./gradlew assembleDebug` | `/android-native` | Build Debug APKs for the native Kotlin Android app |
-| `./gradlew assembleRelease` | `/android-native` | Build R8-shrunk Release APKs + `SHA256SUMS.txt` |
+| `./gradlew assembleDebug` | `/android` | Build Debug APKs for the native Kotlin Android app |
+| `./gradlew assembleRelease` | `/android` | Build R8-shrunk Release APKs + `SHA256SUMS.txt` |
 | `npm run dev` | `/server` | Run the Express API server with Nodemon |
 | `npm start` | `/server` | Run the Express API server in production mode |
 

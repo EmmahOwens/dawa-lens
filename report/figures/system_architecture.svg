@@ -41,7 +41,7 @@
   <!-- Pillar 1 -->
   <rect x="298" y="110" width="499" height="112" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
   <text x="314" y="130" class="tag">PILLAR 1: EDGE HANDWRITTEN PRESCRIPTION RECOGNITION</text>
-  <text x="314" y="151" class="box-t">ONNX Runtime Mobile + Compiled Rust Decoder (libdawa_search.so)</text>
+  <text x="314" y="151" class="box-t">ONNX Runtime Android + Compiled Rust Decoder (libdawa_search.so)</text>
   <text x="314" y="170" class="box-s">• Image preprocessing (CLAHE, binarization, ROI normalization to 64x256)</text>
   <text x="314" y="187" class="box-s">• Fine-tuned INT8 MobileNetV3-Small + BiLSTM + CTC neural HTR inference</text>
   <text x="314" y="204" class="box-s">• Sub-ms Jaro-Winkler EMLU lexicon correction + dosage shorthand parser (BD, TDS, 2x3)</text>
@@ -60,7 +60,7 @@
   <text x="314" y="419" class="box-t">Native Kotlin Watchdog + Local Relational Datastore</text>
   <text x="314" y="438" class="box-s">• NativeRecurrenceEngine.kt: AlarmManager.setExactAndAllowWhileIdle()</text>
   <text x="314" y="455" class="box-s">• AdherenceGuardianService.kt: Foreground service surviving OEM battery killers</text>
-  <text x="314" y="472" class="box-s">• NativeActionReceiver.kt + IndexedDB/SQLite: Headless Take/Snooze/Skip logging</text>
+  <text x="314" y="472" class="box-s">• NativeActionReceiver.kt + Room / AES-256 SQLCipher: Headless logging</text>
 
   <!-- Vertical flow between pillars -->
   <line x1="547" y1="222" x2="547" y2="242" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>

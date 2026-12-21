@@ -21,16 +21,16 @@ jobs:
       - name: Restore google-services.json
         run: |
           if [ -n "${FIREBASE_GOOGLE_SERVICES_JSON:-}" ]; then
-            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android-native/app/google-services.json
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON" > android/app/google-services.json
           elif [ -f google-services.json ]; then
-            cp google-services.json android-native/app/google-services.json
+            cp google-services.json android/app/google-services.json
           fi
         env:
           FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
 
       - name: Build Native Kotlin Release APKs & Checksums
         run: |
-          cd android-native
+          cd android
           chmod +x gradlew
           ./gradlew assembleRelease
 
@@ -38,7 +38,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            android-native/app/build/outputs/apk/release/dawa-lens-*.apk
-            android-native/app/build/outputs/apk/release/SHA256SUMS.txt
+            android/app/build/outputs/apk/release/dawa-lens-*.apk
+            android/app/build/outputs/apk/release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
