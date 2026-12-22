@@ -17,6 +17,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -40,8 +41,16 @@ import javax.inject.Singleton
 class FirebaseAuthInterceptor @Inject constructor(
     private val auth: FirebaseAuth,
 ) : Interceptor {
+    private val apiHost: String? = BuildConfig.API_BASE_URL.toHttpUrlOrNull()?.host
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
+        if (original.header("Authorization") != null ||
+            apiHost == null ||
+            !original.url.host.equals(apiHost, ignoreCase = true)
+        ) {
+            return chain.proceed(original)
+        }
         val user = auth.currentUser ?: return chain.proceed(original)
         val token = runCatching {
             runBlocking { user.getIdToken(false).await()?.token }
@@ -140,6 +149,8 @@ data class GitHubReleaseResponse(
     val name: String = "",
     val body: String = "",
     val html_url: String = "",
+    val draft: Boolean = false,
+    val prerelease: Boolean = false,
     val assets: List<GitHubReleaseAsset> = emptyList(),
 )
 

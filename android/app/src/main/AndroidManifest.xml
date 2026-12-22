@@ -78,6 +78,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".core.updater.AppUpdateInstallReceiver"
+            android:exported="false" />
+
         <service
             android:name=".adherence.AdherenceGuardianService"
             android:enabled="true"

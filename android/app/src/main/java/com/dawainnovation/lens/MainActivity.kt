@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity() {
     lateinit var repository: DawaRepository
 
     private var pendingNotificationExtra by mutableStateOf<String?>(null)
+    private var launchTrigger by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,6 +124,7 @@ class MainActivity : ComponentActivity() {
                     DawaAppShell(
                         notificationExtraJson = pendingNotificationExtra,
                         onNotificationExtraConsumed = { pendingNotificationExtra = null },
+                        launchTrigger = launchTrigger,
                     )
                     // 1:1 Web App SplashScreen.tsx overlay on cold launch
                     AnimatedVisibility(
@@ -139,6 +142,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN) {
+            launchTrigger++
+        }
         intent.getStringExtra("notification_extra")?.let { extra ->
             pendingNotificationExtra = extra
         }
