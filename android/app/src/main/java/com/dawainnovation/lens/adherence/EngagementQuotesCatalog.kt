@@ -318,6 +318,27 @@ object EngagementQuotesCatalog {
         "🛡️ Timely care keeps your treatment working safely and steadily.",
     )
 
+    private val SKIP_ENCOURAGEMENT_QUOTES = listOf(
+        "💛 Dose marked skipped. Avoid doubling your next dose unless your doctor advises it—pick right back up at the next scheduled window.",
+        "🌿 Thanks for logging honestly. One skipped dose doesn't undo your progress; stay steady for your next reminder.",
+        "🩺 Logged as skipped. Never take two doses together to make up for a missed one unless your clinician tells you to.",
+        "✨ Keeping an accurate log matters. Take a breath, stay hydrated, and we'll check in for your next scheduled dose.",
+        "💙 No judgment here—consistency is built over time. Resume your normal schedule at the next dose time.",
+        "📋 Skipped dose recorded for your care history. If side effects or timing made this dose hard, mention it at your next clinic visit.",
+        "🌤️ One pause doesn't break your routine. Keep your next dose time in sight and avoid doubling up.",
+        "🤝 Honesty helps you and your care team. Stick to your regular schedule for the upcoming dose.",
+        "🧭 Noted as skipped. Check your medication leaflet or pharmacist if you're unsure about timing before the next dose.",
+        "💧 Logged. Drink a glass of water, rest gently, and we'll remind you at your next scheduled time.",
+        "🌱 Progress isn't all-or-nothing. Returning calmly to your next dose is what keeps care on track.",
+        "🛡️ Dose skipped and tracked safely. Do not double the next dose unless specifically instructed by a healthcare provider.",
+        "⏱️ Recorded! If you skip doses often, consider adjusting your reminder time in Reminders so it fits your day better.",
+        "💚 Thanks for keeping your log accurate—your health report is stronger when every dose decision is captured.",
+        "🌟 Reset gently. Tomorrow and your next scheduled window are fresh opportunities to keep your rhythm steady.",
+        "📌 Skipped dose saved. Stay attentive to how you feel today and reach out to a pharmacist if you have any concerns.",
+    )
+
+    private var lastSkipIdx = -1
+
     fun getDailyQuote(dateMillis: Long = System.currentTimeMillis()): String =
         pickByOffset(DAILY_HEALTH_QUOTES, dayOffset(dateMillis))
 
@@ -350,4 +371,16 @@ object EngagementQuotesCatalog {
 
     fun getEncouragementQuote(): String =
         ENCOURAGEMENT_QUOTES[Random.nextInt(ENCOURAGEMENT_QUOTES.size)]
+
+    fun getSkipEncouragementQuote(): String {
+        if (SKIP_ENCOURAGEMENT_QUOTES.size <= 1) return SKIP_ENCOURAGEMENT_QUOTES.first()
+        var idx = Random.nextInt(SKIP_ENCOURAGEMENT_QUOTES.size)
+        var attempts = 0
+        while (idx == lastSkipIdx && attempts < 8) {
+            idx = Random.nextInt(SKIP_ENCOURAGEMENT_QUOTES.size)
+            attempts++
+        }
+        lastSkipIdx = idx
+        return SKIP_ENCOURAGEMENT_QUOTES[idx]
+    }
 }

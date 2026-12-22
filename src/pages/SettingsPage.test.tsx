@@ -60,6 +60,11 @@ vi.mock("@/services/nativeService", () => ({
       set: vi.fn(),
       remove: vi.fn(),
     },
+    haptics: {
+      selection: vi.fn().mockResolvedValue(undefined),
+      impact: vi.fn().mockResolvedValue(undefined),
+      notify: vi.fn().mockResolvedValue(undefined),
+    },
   },
 }));
 

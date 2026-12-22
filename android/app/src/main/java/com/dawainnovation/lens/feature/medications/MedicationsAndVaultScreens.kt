@@ -7,9 +7,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -52,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -82,6 +87,7 @@ import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialMetricItem
 import com.dawainnovation.lens.ui.components.EditorialMetricStrip
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
+import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSectionHeader
 import com.dawainnovation.lens.ui.components.HairlineFigureKind
 import com.dawainnovation.lens.ui.components.InteractiveHairlineFigure
@@ -94,8 +100,12 @@ import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private val UNITS = listOf("tablets", "capsules", "ml", "puffs", "drops", "units")
 
@@ -670,12 +680,14 @@ fun MedicationsScreen(
                 }
             }
         } else {
-            filtered.forEach { med ->
+            filtered.forEachIndexed { idx, med ->
                 val accent = medicineAccentForKey(med.color)
                 val iconVec = medicineIconForKey(med.icon)
                 val isTracked = med.currentQuantity != null
                 val refillStatus = ScheduleLogic.calculateRefillStatus(med, reminders)
                 val isOutOfStock = isTracked && (med.currentQuantity ?: 0.0) <= 0.0
+                val isCritical = isTracked && (isOutOfStock || refillStatus?.isLow == true)
+                val isWarning = isTracked && !isCritical && refillStatus?.isWarning == true
 
                 val (badgeColor, badgeText) = when {
                     !isTracked -> palette.mutedForeground to "UNTRACKED"
@@ -685,376 +697,400 @@ fun MedicationsScreen(
                     else -> emerald to "IN STOCK"
                 }
 
-                val stockCountText = if (isTracked) {
-                    "${(med.currentQuantity ?: 0.0).toInt()} ${med.unit ?: "units"} left"
-                } else {
-                    "Not tracked"
-                }
+                val stockCountNum = if (isTracked) "${(med.currentQuantity ?: 0.0).toInt()}" else "—"
+                val stockUnitText = if (isTracked) "${(med.unit ?: "units").uppercase()} LEFT" else "UNTRACKED"
 
                 val stockPct: Float? = if (isTracked && (med.totalQuantity ?: 0.0) > 0.0) {
                     (((med.currentQuantity ?: 0.0) / (med.totalQuantity ?: 1.0)).toFloat()).coerceIn(0f, 1f)
                 } else null
 
-                var menuOpen by remember { mutableStateOf(false) }
+                val rimOverride = when {
+                    isCritical -> rose
+                    isWarning -> amber
+                    else -> null
+                }
 
-                EditorialCard(
-                    cornerRadius = 24.dp,
-                    contentPadding = PaddingValues(0.dp),
+                var menuOpen by remember(med.id) { mutableStateOf(false) }
+
+                MotionMedicationCardShell(
+                    accentColor = accent,
+                    rimOverrideColor = rimOverride,
+                    cornerRadius = 26.dp,
                 ) {
-                    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                        // Left hairline semantic color indicator
-                        Box(
-                            modifier = Modifier
-                                .padding(vertical = 18.dp)
-                                .width(3.5.dp)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-                                .background(accent),
-                        )
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 18.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                    // Row 0: Precision Index Strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(13.dp),
-                                    verticalAlignment = Alignment.Top,
+                            Text(
+                                text = "${String.format(Locale.US, "%02d", idx + 1)} // RX",
+                                style = typo.monoEyebrow.copy(
+                                    fontSize = 10.sp,
+                                    color = palette.mutedForeground.copy(alpha = 0.78f),
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            if (med.dosage.isNotBlank()) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = palette.secondary.copy(alpha = 0.8f),
+                                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)),
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(accent.copy(alpha = 0.12f))
-                                            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = iconVec,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    ) {
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text(
-                                                text = med.name,
-                                                style = typo.body.copy(
-                                                    fontSize = 16.5.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = palette.foreground,
-                                                ),
-                                            )
-                                            if (med.dosage.isNotBlank()) {
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = palette.secondary,
-                                                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.75f)),
-                                                ) {
-                                                    Text(
-                                                        text = med.dosage.uppercase(),
-                                                        style = typo.monoEyebrow.copy(
-                                                            fontSize = 9.5.sp,
-                                                            color = palette.foreground.copy(alpha = 0.82f),
-                                                        ),
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        if (!med.genericName.isNullOrBlank()) {
-                                            Text(
-                                                text = med.genericName,
-                                                style = typo.caption.copy(
-                                                    fontSize = 12.5.sp,
-                                                    color = palette.mutedForeground,
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-
-                                        if (!med.notes.isNullOrBlank()) {
-                                            Surface(
-                                                shape = RoundedCornerShape(11.dp),
-                                                color = palette.secondary.copy(alpha = 0.65f),
-                                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.6f)),
-                                                modifier = Modifier.padding(top = 4.dp),
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = DawaIcons.Info,
-                                                        contentDescription = null,
-                                                        tint = palette.primary,
-                                                        modifier = Modifier.size(12.dp),
-                                                    )
-                                                    Text(
-                                                        text = med.notes,
-                                                        style = typo.caption.copy(
-                                                            fontSize = 12.sp,
-                                                            color = palette.mutedForeground,
-                                                        ),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // Right Status & Count
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = if (isTracked) badgeColor.copy(alpha = 0.11f) else palette.secondary,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isTracked) badgeColor.copy(alpha = 0.25f) else palette.border.copy(alpha = 0.75f),
-                                        ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(badgeColor),
-                                            )
-                                            Text(
-                                                text = badgeText,
-                                                style = typo.monoEyebrow.copy(
-                                                    fontSize = 9.sp,
-                                                    color = badgeColor,
-                                                ),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                            )
-                                        }
-                                    }
                                     Text(
-                                        text = stockCountText,
-                                        style = typo.metricNumeral.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = palette.foreground,
+                                        text = med.dosage.uppercase(),
+                                        style = typo.monoEyebrow.copy(
+                                            fontSize = 9.sp,
+                                            color = palette.foreground.copy(alpha = 0.82f),
                                         ),
                                         maxLines = 1,
                                         softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                                     )
                                 }
                             }
+                        }
 
-                            if (med.isConflict == true) {
-                                Text(
-                                    text = "Sync conflict flagged during local-to-cloud merge — tap Edit to confirm quantity.",
-                                    style = typo.caption.copy(fontSize = 11.5.sp, color = amber),
-                                )
-                            }
-
-                            // Precision Hairline Stock Progress Bar
-                            if (stockPct != null) {
-                                val barColor = when {
-                                    isOutOfStock || refillStatus?.isLow == true -> rose
-                                    refillStatus?.isWarning == true -> amber
-                                    else -> emerald
-                                }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (isTracked) badgeColor.copy(alpha = 0.11f) else palette.secondary.copy(alpha = 0.75f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isTracked) badgeColor.copy(alpha = 0.25f) else palette.border.copy(alpha = 0.7f),
+                            ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(3.dp)
+                                        .size(6.dp)
                                         .clip(CircleShape)
-                                        .background(palette.secondary),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(stockPct.coerceAtLeast(0.04f))
-                                            .fillMaxHeight()
-                                            .clip(CircleShape)
-                                            .background(barColor),
+                                        .background(if (isTracked) badgeColor else palette.mutedForeground.copy(alpha = 0.5f)),
+                                )
+                                Text(
+                                    text = badgeText,
+                                    style = typo.monoEyebrow.copy(
+                                        fontSize = 8.5.sp,
+                                        color = badgeColor,
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+
+                    // Row 1: Core Identity + Sculptural Tabular Stock Readout
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RecessedGlassIconTile(
+                                icon = iconVec,
+                                accent = accent,
+                                size = 46.dp,
+                                iconSize = 20.dp,
+                            )
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = med.name,
+                                    style = typo.body.copy(
+                                        fontSize = 18.5.sp,
+                                        lineHeight = 21.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        letterSpacing = (-0.5).sp,
+                                        color = palette.foreground,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!med.genericName.isNullOrBlank()) {
+                                    Text(
+                                        text = med.genericName,
+                                        style = typo.serifAccent.copy(
+                                            fontSize = 14.5.sp,
+                                            color = palette.mutedForeground,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
+                        }
 
-                            HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = stockCountNum,
+                                style = typo.metricNumeral.copy(
+                                    fontSize = 28.sp,
+                                    lineHeight = 28.sp,
+                                    fontWeight = FontWeight.Light,
+                                    letterSpacing = (-0.9).sp,
+                                    color = when {
+                                        !isTracked -> palette.mutedForeground.copy(alpha = 0.6f)
+                                        isCritical -> rose
+                                        isWarning -> amber
+                                        else -> palette.foreground
+                                    },
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Text(
+                                text = stockUnitText,
+                                style = typo.monoEyebrow.copy(
+                                    fontSize = 8.5.sp,
+                                    color = palette.mutedForeground,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
+                    }
 
-                            // Bottom Row Actions
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    if (!isTracked) {
-                                        Surface(
-                                            modifier = Modifier
-                                                .height(38.dp)
-                                                .clip(CircleShape)
-                                                .clickable {
-                                                    sheetTarget = med
-                                                    showSheet = true
-                                                },
-                                            shape = CircleShape,
-                                            color = palette.primary.copy(alpha = 0.10f),
-                                            border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.22f)),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = DawaIcons.Package,
-                                                    contentDescription = null,
-                                                    tint = palette.primary,
-                                                    modifier = Modifier.size(14.dp),
-                                                )
-                                                Text(
-                                                    text = "Track Stock",
-                                                    style = typo.caption.copy(
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = palette.primary,
-                                                    ),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    } else if (refillStatus != null) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Icon(
-                                                imageVector = DawaIcons.Clock,
-                                                contentDescription = null,
-                                                tint = palette.mutedForeground,
-                                                modifier = Modifier.size(12.dp),
-                                            )
-                                            Text(
-                                                text = "${refillStatus.dosesRemaining} doses · ~${refillStatus.daysRemaining}d",
-                                                style = typo.caption.copy(
-                                                    fontSize = 12.sp,
-                                                    color = palette.mutedForeground,
-                                                ),
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    } else {
+                    // Row 2: Left-accent Clinical Note Strip
+                    if (!med.notes.isNullOrBlank()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(topEnd = 11.dp, bottomEnd = 11.dp))
+                                .background(palette.secondary.copy(alpha = 0.45f))
+                                .drawBehind {
+                                    drawRect(
+                                        color = palette.primary.copy(alpha = 0.6f),
+                                        topLeft = Offset.Zero,
+                                        size = Size(2.dp.toPx(), size.height),
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Icon(
+                                imageVector = DawaIcons.Info,
+                                contentDescription = null,
+                                tint = palette.primary,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = med.notes,
+                                style = typo.caption.copy(
+                                    fontSize = 12.sp,
+                                    color = palette.mutedForeground,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    if (med.isConflict == true) {
+                        Text(
+                            text = "Sync conflict flagged during local-to-cloud merge — tap Edit to confirm quantity.",
+                            style = typo.caption.copy(fontSize = 11.5.sp, color = amber),
+                        )
+                    }
+
+                    // Row 3: Calibrated Supply Bar
+                    if (stockPct != null) {
+                        val barColor = when {
+                            isCritical -> rose
+                            isWarning -> amber
+                            else -> emerald
+                        }
+                        CalibratedStockBar(
+                            fraction = stockPct,
+                            fillColor = barColor,
+                            label = "${(stockPct * 100f).roundToInt()}%",
+                        )
+                    }
+
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                    // Row 4: Hairline Footer Actions
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            if (!isTracked) {
+                                Surface(
+                                    modifier = Modifier
+                                        .height(38.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            sheetTarget = med
+                                            showSheet = true
+                                        },
+                                    shape = CircleShape,
+                                    color = palette.primary.copy(alpha = 0.10f),
+                                    border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.22f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = DawaIcons.Package,
+                                            contentDescription = null,
+                                            tint = palette.primary,
+                                            modifier = Modifier.size(13.dp),
+                                        )
                                         Text(
-                                            text = "No schedule",
-                                            style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
+                                            text = "Track Stock",
+                                            style = typo.caption.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = palette.primary,
+                                            ),
                                             maxLines = 1,
                                             softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Icon(
+                                            imageVector = DawaIcons.ArrowRight,
+                                            contentDescription = null,
+                                            tint = palette.primary,
+                                            modifier = Modifier.size(12.dp),
                                         )
                                     }
                                 }
-
+                            } else if (refillStatus != null) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    SmallCircleIconAction(
-                                        icon = DawaIcons.Info,
-                                        tint = palette.primary,
-                                        contentDescription = "Clinical Monograph",
-                                        onClick = { onOpenMonograph(med.name) },
+                                    Icon(
+                                        imageVector = DawaIcons.Clock,
+                                        contentDescription = null,
+                                        tint = palette.mutedForeground,
+                                        modifier = Modifier.size(12.dp),
                                     )
-                                    SmallCircleIconAction(
-                                        icon = DawaIcons.Bell,
-                                        tint = palette.foreground,
-                                        contentDescription = "Set Reminder",
-                                        onClick = { onCreateReminder(med.name, med.dosage) },
+                                    Text(
+                                        text = "${refillStatus.dosesRemaining} doses · ~${refillStatus.daysRemaining}d",
+                                        style = typo.caption.copy(
+                                            fontSize = 12.sp,
+                                            color = palette.mutedForeground,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Box {
-                                        SmallCircleIconAction(
-                                            icon = DawaIcons.MoreVertical,
-                                            tint = palette.mutedForeground,
-                                            contentDescription = "Options",
-                                            onClick = { menuOpen = true },
-                                        )
-                                        DropdownMenu(
-                                            expanded = menuOpen,
-                                            onDismissRequest = { menuOpen = false },
-                                        ) {
-                                            DropdownMenuItem(
-                                                text = { Text("Edit Details", fontSize = 13.sp) },
-                                                leadingIcon = {
-                                                    Icon(DawaIcons.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                },
-                                                onClick = {
-                                                    menuOpen = false
-                                                    sheetTarget = med
-                                                    showSheet = true
-                                                },
+                                }
+                            } else {
+                                Text(
+                                    text = "No schedule",
+                                    style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            EditorialIconActionButton(
+                                icon = DawaIcons.Info,
+                                contentDescription = "Clinical Monograph",
+                                onClick = { onOpenMonograph(med.name) },
+                                size = 40.dp,
+                                iconSize = 17.dp,
+                                containerColor = palette.secondary.copy(alpha = 0.65f),
+                                contentColor = palette.primary,
+                                borderColor = palette.border.copy(alpha = 0.7f),
+                            )
+                            EditorialIconActionButton(
+                                icon = DawaIcons.Bell,
+                                contentDescription = "Set Reminder",
+                                onClick = { onCreateReminder(med.name, med.dosage) },
+                                size = 40.dp,
+                                iconSize = 17.dp,
+                                containerColor = palette.secondary.copy(alpha = 0.65f),
+                                contentColor = palette.foreground,
+                                borderColor = palette.border.copy(alpha = 0.7f),
+                            )
+                            Box {
+                                EditorialIconActionButton(
+                                    icon = DawaIcons.MoreVertical,
+                                    contentDescription = "Options",
+                                    onClick = { menuOpen = true },
+                                    size = 40.dp,
+                                    iconSize = 17.dp,
+                                    containerColor = palette.secondary.copy(alpha = 0.65f),
+                                    contentColor = palette.mutedForeground,
+                                    borderColor = palette.border.copy(alpha = 0.7f),
+                                )
+                                DropdownMenu(
+                                    expanded = menuOpen,
+                                    onDismissRequest = { menuOpen = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Details", fontSize = 13.sp) },
+                                        leadingIcon = {
+                                            Icon(DawaIcons.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            sheetTarget = med
+                                            showSheet = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (isTracked) "Adjust Stock Tracking" else "Enable Stock Tracker",
+                                                fontSize = 13.sp,
                                             )
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        if (isTracked) "Adjust Stock Tracking" else "Enable Stock Tracker",
-                                                        fontSize = 13.sp,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(DawaIcons.Package, contentDescription = null, modifier = Modifier.size(15.dp))
-                                                },
-                                                onClick = {
-                                                    menuOpen = false
-                                                    sheetTarget = med
-                                                    showSheet = true
-                                                },
+                                        },
+                                        leadingIcon = {
+                                            Icon(DawaIcons.Package, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            sheetTarget = med
+                                            showSheet = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete Medication", fontSize = 13.sp, color = palette.destructive) },
+                                        leadingIcon = {
+                                            Icon(
+                                                DawaIcons.Trash2,
+                                                contentDescription = null,
+                                                tint = palette.destructive,
+                                                modifier = Modifier.size(15.dp),
                                             )
-                                            DropdownMenuItem(
-                                                text = { Text("Delete Medication", fontSize = 13.sp, color = palette.destructive) },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        DawaIcons.Trash2,
-                                                        contentDescription = null,
-                                                        tint = palette.destructive,
-                                                        modifier = Modifier.size(15.dp),
-                                                    )
-                                                },
-                                                onClick = {
-                                                    menuOpen = false
-                                                    deleteCandidate = med
-                                                },
-                                            )
-                                        }
-                                    }
+                                        },
+                                        onClick = {
+                                            menuOpen = false
+                                            deleteCandidate = med
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -1557,7 +1593,7 @@ fun MedVaultScreen(
                         accent = "supply",
                     )
 
-                    filteredTracked.forEach { (med, status) ->
+                    filteredTracked.forEachIndexed { idx, (med, status) ->
                         val accent = medicineAccentForKey(med.color)
                         val iconVec = medicineIconForKey(med.icon)
                         val cur = med.currentQuantity ?: 0.0
@@ -1568,352 +1604,318 @@ fun MedVaultScreen(
                         val isWarn = !isCritical && status?.isWarning == true
 
                         val (statusColor, statusText) = when {
-                            isOut -> rose to "EMPTY"
+                            isOut -> rose to "OUT OF STOCK"
                             isCritical -> rose to "CRITICAL"
                             isWarn -> amber to "LOW"
                             else -> emerald to "IN STOCK"
                         }
 
-                        EditorialCard(
-                            cornerRadius = 24.dp,
-                            borderColor = when {
-                                isCritical -> rose.copy(alpha = 0.40f)
-                                isWarn -> amber.copy(alpha = 0.40f)
-                                else -> accent.copy(alpha = 0.25f)
-                            },
-                            contentPadding = PaddingValues(0.dp),
+                        val rimOverride = when {
+                            isCritical -> rose
+                            isWarn -> amber
+                            else -> null
+                        }
+
+                        val dailyTotalLabel = status?.dailyDoseTotal?.let { d ->
+                            if (d % 1.0 == 0.0) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
+                        } ?: "1"
+
+                        val freqInt = (status?.frequencyPerDay ?: med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
+                        val perDoseLabel = (status?.dosagePerDose ?: med.dosagePerDose ?: 1.0).let { d ->
+                            if (d % 1.0 == 0.0) d.toInt().toString() else String.format(Locale.US, "%.1f", d)
+                        }
+
+                        var cardMenuExpanded by remember(med.id) { mutableStateOf(false) }
+
+                        MotionMedicationCardShell(
+                            accentColor = accent,
+                            rimOverrideColor = rimOverride,
+                            cornerRadius = 26.dp,
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .drawBehind {
-                                        val barW = 4.dp.toPx()
-                                        val insetY = 16.dp.toPx()
-                                        val barH = (size.height - insetY * 2f).coerceAtLeast(0f)
-                                        drawRoundRect(
-                                            color = statusColor,
-                                            topLeft = Offset(0f, insetY),
-                                            size = Size(barW, barH),
-                                            cornerRadius = CornerRadius(barW, barW),
-                                        )
-                                    }
-                                    .padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 18.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            // Row 0: Precision Index Strip
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                        verticalAlignment = Alignment.Top,
-                                    ) {
-                                        // Progress Ring with centered elevated Gradient Icon Avatar
-                                        StockRingCanvas(
-                                            current = cur.toFloat(),
-                                            total = tot.toFloat(),
-                                            accent = accent,
-                                            critical = isCritical,
-                                            warning = isWarn,
-                                            size = 74.dp,
-                                            centerIcon = iconVec,
-                                        )
-
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.Top,
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = med.name,
-                                                            style = typo.body.copy(
-                                                                fontSize = 17.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = palette.foreground,
-                                                            ),
-                                                        )
-                                                        if (med.dosage.isNotBlank()) {
-                                                            Surface(
-                                                                shape = CircleShape,
-                                                                color = accent.copy(alpha = 0.12f),
-                                                                border = BorderStroke(1.dp, accent.copy(alpha = 0.25f)),
-                                                            ) {
-                                                                Text(
-                                                                    text = med.dosage,
-                                                                    style = typo.caption.copy(
-                                                                        fontSize = 10.sp,
-                                                                        fontWeight = FontWeight.Bold,
-                                                                        color = accent,
-                                                                    ),
-                                                                    maxLines = 1,
-                                                                    softWrap = false,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                    if (!med.genericName.isNullOrBlank()) {
-                                                        Text(
-                                                            text = med.genericName,
-                                                            style = typo.caption.copy(
-                                                                fontSize = 11.5.sp,
-                                                                fontStyle = FontStyle.Italic,
-                                                                color = palette.mutedForeground,
-                                                            ),
-                                                            maxLines = 1,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                        )
-                                                    }
-                                                }
-
-                                                Surface(
-                                                    shape = CircleShape,
-                                                    color = statusColor.copy(alpha = 0.14f),
-                                                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.30f)),
-                                                ) {
-                                                    Row(
-                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    ) {
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .size(5.5.dp)
-                                                                .clip(CircleShape)
-                                                                .background(statusColor),
-                                                        )
-                                                        Text(
-                                                            text = statusText,
-                                                            style = typo.monoEyebrow.copy(
-                                                                fontSize = 8.5.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = statusColor,
-                                                            ),
-                                                            maxLines = 1,
-                                                            softWrap = false,
-                                                        )
-                                                    }
-                                                }
-                                            }
-
-                                            // Large Pill & Dose Count Row
-                                            FlowRow(
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                            ) {
-                                                Text(
-                                                    text = "${cur.toInt()}",
-                                                    style = typo.metricNumeral.copy(
-                                                        fontSize = 28.sp,
-                                                        lineHeight = 30.sp,
-                                                        fontWeight = FontWeight.Black,
-                                                        color = when {
-                                                            isCritical -> rose
-                                                            isWarn -> amber
-                                                            else -> palette.foreground
-                                                        },
-                                                    ),
-                                                )
-                                                Text(
-                                                    text = "${med.unit ?: "units"} left",
-                                                    style = typo.caption.copy(
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = palette.mutedForeground,
-                                                    ),
-                                                    modifier = Modifier.padding(top = 10.dp),
-                                                )
-                                                if (status != null) {
-                                                    Surface(
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        color = accent.copy(alpha = 0.11f),
-                                                        border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
-                                                        modifier = Modifier.padding(top = 6.dp),
-                                                    ) {
-                                                        Text(
-                                                            text = "${status.dosesRemaining} ${if (status.dosesRemaining == 1) "dose" else "doses"}",
-                                                            style = typo.caption.copy(
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = accent,
-                                                            ),
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                                        )
-                                                    }
-                                                }
-                                                Text(
-                                                    text = "($pct%)",
-                                                    style = typo.caption.copy(
-                                                        fontSize = 11.5.sp,
-                                                        color = palette.mutedForeground.copy(alpha = 0.7f),
-                                                    ),
-                                                    modifier = Modifier.padding(top = 10.dp),
-                                                )
-                                            }
-
-                                            // Linear Stock Progress Bar
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(palette.muted.copy(alpha = 0.55f)),
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth((pct / 100f).coerceIn(0.03f, 1f))
-                                                        .fillMaxHeight()
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            when {
-                                                                isCritical -> rose
-                                                                isWarn -> amber
-                                                                else -> accent
-                                                            }
-                                                        ),
-                                                )
-                                            }
-
-                                            // Days remaining & frequency subtitle
-                                            if (status != null) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                ) {
-                                                    Icon(
-                                                        imageVector = DawaIcons.Clock,
-                                                        contentDescription = null,
-                                                        tint = if (isCritical) rose else if (isWarn) amber else palette.foreground.copy(alpha = 0.8f),
-                                                        modifier = Modifier.size(12.dp),
-                                                    )
-                                                    val freqInt = (med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
-                                                    Text(
-                                                        text = if (isOut) {
-                                                            "No doses left · Refill required"
-                                                        } else {
-                                                            "~${status.daysRemaining} day${if (status.daysRemaining != 1) "s" else ""} of supply · $freqInt dose${if (freqInt != 1) "s" else ""}/day"
-                                                        },
-                                                        style = typo.caption.copy(
-                                                            fontSize = 11.5.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = if (isCritical) rose else if (isWarn) amber else palette.foreground.copy(alpha = 0.82f),
-                                                        ),
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
-
-                                    // Card Actions: Full-size 52dp Primary Refill Stock + Overflow Actions Dropdown
-                                    var cardMenuExpanded by remember(med.id) { mutableStateOf(false) }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
+                                Row(
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "${String.format(Locale.US, "%02d", idx + 1)} // VAULT",
+                                        style = typo.monoEyebrow.copy(
+                                            fontSize = 10.sp,
+                                            color = palette.mutedForeground.copy(alpha = 0.78f),
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    if (med.dosage.isNotBlank()) {
                                         Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(52.dp)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .clickable { refillTarget = med },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = if (isCritical) rose else palette.primary,
+                                            shape = CircleShape,
+                                            color = palette.secondary.copy(alpha = 0.8f),
+                                            border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)),
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 20.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.Center,
-                                            ) {
-                                                Icon(
-                                                    imageVector = DawaIcons.RefreshCw,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                                Text(
-                                                    text = "Refill Stock",
-                                                    style = typo.caption.copy(
-                                                        fontSize = 14.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = Color.White,
-                                                    ),
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                )
-                                            }
-                                        }
-
-                                        Box {
-                                            EditorialIconActionButton(
-                                                icon = DawaIcons.MoreVertical,
-                                                contentDescription = "More actions for ${med.name}",
-                                                onClick = { cardMenuExpanded = true },
-                                                size = 52.dp,
-                                                iconSize = 22.dp,
-                                                containerColor = palette.secondary,
-                                                contentColor = palette.foreground,
-                                                borderColor = palette.border,
+                                            Text(
+                                                text = med.dosage.uppercase(),
+                                                style = typo.monoEyebrow.copy(
+                                                    fontSize = 9.sp,
+                                                    color = palette.foreground.copy(alpha = 0.82f),
+                                                ),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp),
                                             )
-                                            DropdownMenu(
-                                                expanded = cardMenuExpanded,
-                                                onDismissRequest = { cardMenuExpanded = false },
-                                                containerColor = palette.card,
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = "Find NDA Pharmacy",
-                                                            style = typo.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = DawaIcons.Compass,
-                                                            contentDescription = null,
-                                                            tint = teal,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        cardMenuExpanded = false
-                                                        onOpenPharmacies()
-                                                    },
-                                                )
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = "FDA Safety & Storage",
-                                                            style = typo.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-                                                        )
-                                                    },
-                                                    leadingIcon = {
-                                                        Icon(
-                                                            imageVector = DawaIcons.Info,
-                                                            contentDescription = null,
-                                                            tint = palette.primary,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        cardMenuExpanded = false
-                                                        onOpenMonograph(med.name)
-                                                    },
-                                                )
-                                            }
                                         }
                                     }
                                 }
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = statusColor.copy(alpha = 0.11f),
+                                    border = BorderStroke(1.dp, statusColor.copy(alpha = 0.25f)),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(statusColor),
+                                        )
+                                        Text(
+                                            text = statusText,
+                                            style = typo.monoEyebrow.copy(
+                                                fontSize = 8.5.sp,
+                                                color = statusColor,
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+
+                            // Row 1: Calibrated Orbital Ring + Identity
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StockRingCanvas(
+                                    current = cur.toFloat(),
+                                    total = tot.toFloat(),
+                                    accent = accent,
+                                    critical = isCritical,
+                                    warning = isWarn,
+                                    size = 76.dp,
+                                    centerIcon = iconVec,
+                                )
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = med.name,
+                                        style = typo.body.copy(
+                                            fontSize = 19.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            letterSpacing = (-0.55).sp,
+                                            color = palette.foreground,
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!med.genericName.isNullOrBlank()) {
+                                        Text(
+                                            text = med.genericName,
+                                            style = typo.serifAccent.copy(
+                                                fontSize = 14.5.sp,
+                                                color = palette.mutedForeground,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isOut) {
+                                            "Depleted · refill required"
+                                        } else {
+                                            "$freqInt dose${if (freqInt != 1) "s" else ""}/day · $perDoseLabel ${med.unit ?: "unit"}/dose"
+                                        },
+                                        style = typo.caption.copy(
+                                            fontSize = 11.5.sp,
+                                            color = palette.mutedForeground.copy(alpha = 0.85f),
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            // Row 2: 3-Column Hairline-Divided Tabular Telemetry Strip
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = palette.secondary.copy(alpha = 0.42f),
+                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.55f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    VaultTelemetryCell(
+                                        label = "SUPPLY",
+                                        value = "${cur.toInt()}",
+                                        sublabel = (med.unit ?: "units").uppercase(),
+                                        valueColor = when {
+                                            isCritical -> rose
+                                            isWarn -> amber
+                                            else -> palette.foreground
+                                        },
+                                        large = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(42.dp)
+                                            .background(palette.border.copy(alpha = 0.6f)),
+                                    )
+                                    VaultTelemetryCell(
+                                        label = "DOSES",
+                                        value = "${status?.dosesRemaining ?: 0}",
+                                        sublabel = "LEFT",
+                                        valueColor = palette.foreground,
+                                        large = false,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .height(42.dp)
+                                            .background(palette.border.copy(alpha = 0.6f)),
+                                    )
+                                    VaultTelemetryCell(
+                                        label = "RUNWAY",
+                                        value = if (isOut) "0d" else "~${status?.daysRemaining ?: 0}d",
+                                        sublabel = "$dailyTotalLabel/DAY",
+                                        valueColor = when {
+                                            isCritical -> rose
+                                            isWarn -> amber
+                                            else -> palette.foreground
+                                        },
+                                        large = false,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+
+                            // Row 3: Calibrated Supply Bar
+                            CalibratedStockBar(
+                                fraction = (pct / 100f).coerceIn(0f, 1f),
+                                fillColor = when {
+                                    isCritical -> rose
+                                    isWarn -> amber
+                                    else -> emerald
+                                },
+                                label = "$pct% REMAINING",
+                            )
+
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                            // Row 4: EditorialPillButton (Specular Sheen + Rotating Arrow Chip) + Overflow Menu
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                EditorialPillButton(
+                                    text = "Refill Stock",
+                                    onClick = { refillTarget = med },
+                                    containerColor = if (isCritical) rose else palette.foreground,
+                                    contentColor = if (isCritical) Color.White else palette.background,
+                                    trailingChip = {
+                                        Icon(
+                                            imageVector = DawaIcons.ArrowRight,
+                                            contentDescription = null,
+                                            tint = if (isCritical) rose else palette.foreground,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+
+                                Box {
+                                    EditorialIconActionButton(
+                                        icon = DawaIcons.MoreVertical,
+                                        contentDescription = "More actions for ${med.name}",
+                                        onClick = { cardMenuExpanded = true },
+                                        size = 48.dp,
+                                        iconSize = 20.dp,
+                                        containerColor = palette.secondary.copy(alpha = 0.7f),
+                                        contentColor = palette.foreground,
+                                        borderColor = palette.border.copy(alpha = 0.75f),
+                                    )
+                                    DropdownMenu(
+                                        expanded = cardMenuExpanded,
+                                        onDismissRequest = { cardMenuExpanded = false },
+                                        containerColor = palette.card,
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "Find NDA Pharmacy",
+                                                    style = typo.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = DawaIcons.Compass,
+                                                    contentDescription = null,
+                                                    tint = teal,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                cardMenuExpanded = false
+                                                onOpenPharmacies()
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = "FDA Safety & Storage",
+                                                    style = typo.body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = DawaIcons.Info,
+                                                    contentDescription = null,
+                                                    tint = palette.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            },
+                                            onClick = {
+                                                cardMenuExpanded = false
+                                                onOpenMonograph(med.name)
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1949,35 +1951,23 @@ fun MedVaultScreen(
                     filteredUntracked.forEach { (med, _) ->
                         val accent = medicineAccentForKey(med.color)
                         val iconVec = medicineIconForKey(med.icon)
-                        EditorialCard(
-                            onClick = { refillTarget = med },
-                            cornerRadius = 18.dp,
-                            borderColor = accent.copy(alpha = 0.25f),
+                        MotionMedicationCardShell(
+                            accentColor = accent,
+                            cornerRadius = 20.dp,
                             contentPadding = PaddingValues(14.dp),
+                            onClick = { refillTarget = med },
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = listOf(accent, accent.copy(alpha = 0.78f))
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = iconVec,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
+                                RecessedGlassIconTile(
+                                    icon = iconVec,
+                                    accent = accent,
+                                    size = 42.dp,
+                                    iconSize = 18.dp,
+                                )
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(
@@ -1987,8 +1977,9 @@ fun MedVaultScreen(
                                         Text(
                                             text = med.name,
                                             style = typo.body.copy(
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                letterSpacing = (-0.3).sp,
                                                 color = palette.foreground,
                                             ),
                                             maxLines = 1,
@@ -1998,15 +1989,14 @@ fun MedVaultScreen(
                                         if (med.dosage.isNotBlank()) {
                                             Surface(
                                                 shape = CircleShape,
-                                                color = accent.copy(alpha = 0.12f),
-                                                border = BorderStroke(1.dp, accent.copy(alpha = 0.24f)),
+                                                color = palette.secondary.copy(alpha = 0.8f),
+                                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)),
                                             ) {
                                                 Text(
-                                                    text = med.dosage,
-                                                    style = typo.caption.copy(
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = accent,
+                                                    text = med.dosage.uppercase(),
+                                                    style = typo.monoEyebrow.copy(
+                                                        fontSize = 8.5.sp,
+                                                        color = palette.foreground.copy(alpha = 0.78f),
                                                     ),
                                                     maxLines = 1,
                                                     softWrap = false,
@@ -2017,20 +2007,20 @@ fun MedVaultScreen(
                                         }
                                     }
                                     Text(
-                                        text = "Stock not tracked in Med Vault",
+                                        text = "Not calibrated in Med Vault",
                                         style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
                                     )
                                 }
 
                                 EditorialIconActionButton(
-                                    icon = DawaIcons.Plus,
+                                    icon = DawaIcons.ArrowRight,
                                     contentDescription = "Track Stock in Med Vault",
                                     onClick = { refillTarget = med },
-                                    size = 48.dp,
-                                    iconSize = 20.dp,
-                                    containerColor = teal.copy(alpha = 0.13f),
+                                    size = 44.dp,
+                                    iconSize = 18.dp,
+                                    containerColor = teal.copy(alpha = 0.12f),
                                     contentColor = teal,
-                                    borderColor = teal.copy(alpha = 0.30f),
+                                    borderColor = teal.copy(alpha = 0.28f),
                                 )
                             }
                         }
@@ -2073,6 +2063,280 @@ fun MedVaultScreen(
     }
 }
 
+/**
+ * Refractive liquid-glass lens rim card shell with pre-cached 180-degree border gradient,
+ * subtle corner light falloff, deterministic micro-grain texture, and pointer-down spring press.
+ */
+@Composable
+private fun MotionMedicationCardShell(
+    accentColor: Color,
+    rimOverrideColor: Color? = null,
+    cornerRadius: Dp = 26.dp,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val isDark = palette.isDark
+    val shape = RoundedCornerShape(cornerRadius)
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (onClick != null && pressed) 0.988f else 1f,
+        animationSpec = DawaMotion.tactileSpring(),
+        label = "msMedCardScale",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(palette.card)
+            .drawWithCache {
+                val radiusPx = cornerRadius.toPx()
+                val strokePx = 1.25.dp.toPx()
+                val halfStroke = strokePx / 2f
+
+                // Subtle corner radial light falloff
+                val falloffBase = rimOverrideColor ?: accentColor
+                val falloffBrush = Brush.radialGradient(
+                    colors = listOf(
+                        falloffBase.copy(alpha = if (isDark) 0.11f else 0.06f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(0f, 0f),
+                    radius = size.minDimension * 0.85f,
+                )
+
+                // 180-degree refractive lens rim (bright top/bottom, transparent mid-sides)
+                val rimBrush = if (rimOverrideColor != null) {
+                    Brush.verticalGradient(
+                        0.0f to rimOverrideColor.copy(alpha = 0.42f),
+                        0.26f to rimOverrideColor.copy(alpha = 0.14f),
+                        0.50f to rimOverrideColor.copy(alpha = 0.06f),
+                        0.74f to rimOverrideColor.copy(alpha = 0.14f),
+                        1.0f to rimOverrideColor.copy(alpha = 0.42f),
+                    )
+                } else if (isDark) {
+                    Brush.verticalGradient(
+                        0.0f to Color.White.copy(alpha = 0.34f),
+                        0.22f to Color.White.copy(alpha = 0.10f),
+                        0.46f to Color.White.copy(alpha = 0.02f),
+                        0.54f to Color.White.copy(alpha = 0.02f),
+                        0.78f to Color.White.copy(alpha = 0.10f),
+                        1.0f to Color.White.copy(alpha = 0.28f),
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        0.0f to Color(0xFF0F172A).copy(alpha = 0.12f),
+                        0.22f to Color(0xFF0F172A).copy(alpha = 0.04f),
+                        0.50f to Color(0xFF0F172A).copy(alpha = 0.02f),
+                        0.80f to Color(0xFF0F172A).copy(alpha = 0.05f),
+                        1.0f to Color(0xFF0F172A).copy(alpha = 0.14f),
+                    )
+                }
+
+                // Deterministic micro-grain points cached inside drawWithCache (zero per-frame alloc)
+                val grainColor = if (isDark) Color.White.copy(alpha = 0.032f) else Color(0xFF0F172A).copy(alpha = 0.024f)
+                val grainPoints = ArrayList<Offset>(48)
+                var seed = 0x5A3C9E17L
+                for (i in 0 until 48) {
+                    seed = (seed * 6364136223846793005L + 1442695040888963407L)
+                    val rx = ((seed ushr 33) and 0x7FFF).toFloat() / 32767f
+                    seed = (seed * 6364136223846793005L + 1442695040888963407L)
+                    val ry = ((seed ushr 33) and 0x7FFF).toFloat() / 32767f
+                    grainPoints.add(Offset(rx * size.width, ry * size.height))
+                }
+
+                onDrawWithContent {
+                    drawRect(brush = falloffBrush)
+                    drawContent()
+                    for (pt in grainPoints) {
+                        drawCircle(color = grainColor, radius = 0.9f, center = pt)
+                    }
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(
+                            (size.width - strokePx).coerceAtLeast(0f),
+                            (size.height - strokePx).coerceAtLeast(0f),
+                        ),
+                        cornerRadius = CornerRadius(
+                            (radiusPx - halfStroke).coerceAtLeast(0f),
+                            (radiusPx - halfStroke).coerceAtLeast(0f),
+                        ),
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            }
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun RecessedGlassIconTile(
+    icon: ImageVector,
+    accent: Color,
+    size: Dp = 44.dp,
+    iconSize: Dp = 20.dp,
+) {
+    val isDark = DawaTheme.palette.isDark
+    val tileShape = RoundedCornerShape(15.dp)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(tileShape)
+            .background(accent.copy(alpha = if (isDark) 0.16f else 0.11f))
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        if (isDark) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.34f),
+                        accent.copy(alpha = if (isDark) 0.22f else 0.16f),
+                    )
+                ),
+                shape = tileShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun CalibratedStockBar(
+    fraction: Float,
+    fillColor: Color,
+    label: String? = null,
+) {
+    val palette = DawaTheme.palette
+    val animated by animateFloatAsState(
+        targetValue = fraction.coerceIn(0f, 1f),
+        animationSpec = DawaMotion.editorialTween(600),
+        label = "calibratedBar",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(4.dp)
+                .clip(CircleShape),
+        ) {
+            drawRect(color = palette.secondary)
+            val fillW = (size.width * animated).let { w ->
+                if (animated > 0f) w.coerceAtLeast(4.dp.toPx()) else 0f
+            }
+            if (fillW > 0f) {
+                drawRoundRect(
+                    color = fillColor,
+                    size = Size(fillW.coerceAtMost(size.width), size.height),
+                    cornerRadius = CornerRadius(size.height, size.height),
+                )
+            }
+            val tickColor = palette.card.copy(alpha = 0.72f)
+            val tickW = 1.dp.toPx()
+            for (mark in listOf(0.25f, 0.50f, 0.75f)) {
+                drawRect(
+                    color = tickColor,
+                    topLeft = Offset(size.width * mark - tickW / 2f, 0f),
+                    size = Size(tickW, size.height),
+                )
+            }
+        }
+        if (label != null) {
+            Text(
+                text = label,
+                style = DawaTheme.typography.monoEyebrow.copy(
+                    fontSize = 8.5.sp,
+                    color = palette.mutedForeground,
+                ),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VaultTelemetryCell(
+    label: String,
+    value: String,
+    sublabel: String,
+    valueColor: Color,
+    large: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val typo = DawaTheme.typography
+    val palette = DawaTheme.palette
+    Column(
+        modifier = modifier.padding(horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = label,
+            style = typo.monoEyebrow.copy(
+                fontSize = 8.sp,
+                color = palette.mutedForeground.copy(alpha = 0.8f),
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = value,
+            style = typo.metricNumeral.copy(
+                fontSize = if (large) 24.sp else 20.sp,
+                lineHeight = 26.sp,
+                fontWeight = if (large) FontWeight.Light else FontWeight.Normal,
+                color = valueColor,
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = sublabel,
+            style = typo.monoEyebrow.copy(
+                fontSize = 8.sp,
+                color = palette.mutedForeground.copy(alpha = 0.72f),
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 @Composable
 fun StockRingCanvas(
     current: Float,
@@ -2080,25 +2344,52 @@ fun StockRingCanvas(
     accent: Color,
     critical: Boolean = false,
     warning: Boolean = false,
-    size: Dp = 74.dp,
+    size: Dp = 76.dp,
     centerIcon: ImageVector? = null,
 ) {
     val palette = DawaTheme.palette
     val ratio = if (total > 0f) (current / total).coerceIn(0f, 1f) else 0f
     val animRatio by animateFloatAsState(ratio, DawaMotion.editorialTween(700), label = "stockRing")
+    val rose = if (palette.isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+    val amber = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
     val strokeColor = when {
-        critical -> palette.destructive
-        warning -> palette.warning
+        critical -> rose
+        warning -> amber
         else -> accent
     }
 
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val sw = 5.5.dp.toPx()
-            val arcSize = Size(this.size.width - sw, this.size.height - sw)
-            val tl = Offset(sw / 2f, sw / 2f)
+            val sw = 4.5.dp.toPx()
+            val inset = 4.dp.toPx()
+            val cx = this.size.width / 2f
+            val cy = this.size.height / 2f
+            val tickOuter = this.size.minDimension / 2f - 0.5.dp.toPx()
+            val tickInner = tickOuter - 2.5.dp.toPx()
+            val tickColor = palette.mutedForeground.copy(alpha = 0.20f)
+            val tickW = 1.dp.toPx()
+
+            // 12 calibrated radial dial ticks
+            for (i in 0 until 12) {
+                val angle = (i * 30.0 * PI) / 180.0
+                val x1 = cx + (cos(angle) * tickInner).toFloat()
+                val y1 = cy + (sin(angle) * tickInner).toFloat()
+                val x2 = cx + (cos(angle) * tickOuter).toFloat()
+                val y2 = cy + (sin(angle) * tickOuter).toFloat()
+                drawLine(
+                    color = tickColor,
+                    start = Offset(x1, y1),
+                    end = Offset(x2, y2),
+                    strokeWidth = tickW,
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            val arcDiameter = this.size.minDimension - sw - inset * 2f
+            val arcSize = Size(arcDiameter, arcDiameter)
+            val tl = Offset(cx - arcDiameter / 2f, cy - arcDiameter / 2f)
             drawArc(
-                color = palette.muted,
+                color = palette.muted.copy(alpha = 0.45f),
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -2117,25 +2408,12 @@ fun StockRingCanvas(
             )
         }
         if (centerIcon != null) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(accent, accent.copy(alpha = 0.78f))
-                        )
-                    )
-                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(13.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = centerIcon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+            RecessedGlassIconTile(
+                icon = centerIcon,
+                accent = accent,
+                size = 40.dp,
+                iconSize = 18.dp,
+            )
         } else {
             Text(
                 text = "${(ratio * 100).toInt()}%",

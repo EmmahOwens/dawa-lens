@@ -11,12 +11,18 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.dawainnovation.lens.MainActivity
+import com.dawainnovation.lens.core.data.model.DoseLog
+import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -35,6 +41,85 @@ data class OemReliabilityInfo(
 class NativeAlarmManager @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    data class EngagementSlot(
+        val slotIdx: Int,
+        val hour: Int,
+        val minute: Int,
+        val type: String,
+        val title: String,
+        val body: String,
+    )
+
+    companion object {
+        private const val ENGAGEMENT_PREFS = "dawa_engagement_sched_prefs"
+        private const val WEEKLY_SUMMARY_SLOT_IDX = 15
+
+        fun engagementNotificationId(dayOfYear: Int, slotIdx: Int): Int =
+            910_000 + ((dayOfYear % 7) * 16) + slotIdx
+
+        fun buildEngagementSlotsForDay(
+            dayOfYear: Int,
+            dayTimeMillis: Long,
+            hasActiveReminders: Boolean,
+        ): List<EngagementSlot> {
+            val evenDay = dayOfYear % 2 == 0
+            val slots = mutableListOf(
+                EngagementSlot(0, 8, 0, "hydration", "💧 Morning Hydration", EngagementQuotesCatalog.getHydrationQuote(dayTimeMillis, 0)),
+                EngagementSlot(1, 9, 0, "daily_quote", "🌟 Daily Health Quote", EngagementQuotesCatalog.getDailyQuote(dayTimeMillis)),
+                EngagementSlot(
+                    2,
+                    10,
+                    0,
+                    if (evenDay) "movement" else "outdoor_reset",
+                    if (evenDay) "🚶 Posture & Movement Break" else "☀️ Daylight & Fresh Air Pause",
+                    if (evenDay) EngagementQuotesCatalog.getMovementQuote(dayTimeMillis)
+                    else EngagementQuotesCatalog.getOutdoorResetQuote(dayTimeMillis),
+                ),
+                EngagementSlot(3, 12, 0, "nutrition", "🥗 Balanced Fuel & Nutrition", EngagementQuotesCatalog.getNutritionQuote(dayTimeMillis)),
+                EngagementSlot(4, 14, 0, "eye_rest", "👁️ 20-20-20 Eye Rest Break", EngagementQuotesCatalog.getEyeRestQuote(dayTimeMillis)),
+                EngagementSlot(5, 16, 0, "mindfulness", "🧘 Mindful Breath & Stress Reset", EngagementQuotesCatalog.getMindfulnessQuote(dayTimeMillis)),
+                EngagementSlot(
+                    6,
+                    18,
+                    0,
+                    if (evenDay) "hydration" else "movement",
+                    if (evenDay) "💧 Evening Hydration" else "🚶 Movement & Posture Break",
+                    if (evenDay) EngagementQuotesCatalog.getHydrationQuote(dayTimeMillis, 5)
+                    else EngagementQuotesCatalog.getMovementQuote(dayTimeMillis),
+                ),
+                EngagementSlot(8, 21, 30, "wind_down", "🌙 Wind-Down & Sleep Preparation", EngagementQuotesCatalog.getWindDownQuote(dayTimeMillis)),
+            )
+            if (hasActiveReminders) {
+                slots += EngagementSlot(7, 20, 0, "evening_checkin", "🌙 Evening Check-In", EngagementQuotesCatalog.getEveningCheckInQuote(dayTimeMillis))
+            }
+            return slots
+        }
+
+        private fun engagementPrefs(context: Context) =
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                context.createDeviceProtectedStorageContext()
+            } else {
+                context
+            }).getSharedPreferences(ENGAGEMENT_PREFS, Context.MODE_PRIVATE)
+
+        fun isEngagementSlotFired(context: Context, dayKey: Int, slotIdx: Int): Boolean =
+            engagementPrefs(context).getBoolean("fired_${dayKey}_$slotIdx", false)
+
+        fun markEngagementSlotFired(context: Context, dayKey: Int, slotIdx: Int) {
+            val prefs = engagementPrefs(context)
+            val editor = prefs.edit()
+            val prefix = "fired_"
+            val currentDayPrefix = "fired_${dayKey}_"
+            prefs.all.keys
+                .filter { it.startsWith(prefix) && !it.startsWith(currentDayPrefix) }
+                .forEach { editor.remove(it) }
+            editor.putBoolean("fired_${dayKey}_$slotIdx", true).apply()
+        }
+
+        private fun safeNotificationId(seed: String, fallback: Int = 1): Int =
+            (seed.hashCode() and 0x7FFFFFFF).let { if (it == 0) fallback else it }
+    }
+
     private val alarmManager: AlarmManager?
         get() = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
 
@@ -106,9 +191,101 @@ class NativeAlarmManager @Inject constructor(
         )
     }
 
-    fun scheduleAllReminders(reminders: List<Reminder>) {
+    private fun isOutOfStockForReminder(rem: Reminder, medicines: List<Medicine>): Boolean {
+        if (medicines.isEmpty()) return false
+        val med = rem.medicineId?.takeIf { it.isNotBlank() }?.let { id ->
+            medicines.find { it.id == id }
+        } ?: medicines.find { it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true) }
+        return med?.currentQuantity != null && med.currentQuantity <= 0.0
+    }
+
+    /**
+     * Schedules one-time daily refill alert notifications for medicines that are out of stock,
+     * critically low (<= 2 days), or warning low (3 days).
+     * Mirrors `src/services/reminderService.ts#scheduleRefillNotifications`.
+     */
+    fun scheduleRefillNotifications(medicines: List<Medicine>, reminders: List<Reminder>) {
+        if (medicines.isEmpty()) return
+        if (!areNotificationsEnabled()) return
+        val am = alarmManager ?: return
+        AlarmReceiver.ensureChannels(context)
+
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val dedupePrefs = context.getSharedPreferences("dawa_refill_notif_dedupe", Context.MODE_PRIVATE)
+        val editor = dedupePrefs.edit()
+        // Prune dedupe entries from prior calendar days
+        dedupePrefs.all.keys
+            .filter { it.startsWith("medvault_refill_notif_") && !it.endsWith("_$todayKey") }
+            .forEach { editor.remove(it) }
+
+        val canExact = canScheduleExactAlarms()
         val now = System.currentTimeMillis()
-        val storedList = reminders.map { rem ->
+        var index = 0
+
+        for (med in medicines) {
+            val status = ScheduleLogic.calculateRefillStatus(med, reminders) ?: continue
+            if (!status.isLow && !status.isWarning) continue
+
+            val sentKey = "medvault_refill_notif_${med.id}_$todayKey"
+            if (dedupePrefs.getBoolean(sentKey, false)) continue
+
+            val unitLabel = med.unit?.takeIf { it.isNotBlank() } ?: "units"
+            val qtyStr = med.currentQuantity?.let { q ->
+                if (q % 1.0 == 0.0) q.toInt().toString() else q.toString()
+            } ?: "0"
+
+            val title = when {
+                status.isOutOfStock -> "⛔ Out of Stock: ${med.name}"
+                status.isLow -> "🚨 Critical Refill Alert: ${med.name}"
+                else -> "⚠️ Refill Soon: ${med.name}"
+            }
+            val body = if (status.isOutOfStock) {
+                "You have 0 $unitLabel of ${med.name} remaining. Open Med Vault to refill now."
+            } else {
+                "Only ~${status.daysRemaining} day${if (status.daysRemaining != 1) "s" else ""} of ${med.name} left ($qtyStr $unitLabel). Open Med Vault to refill."
+            }
+
+            val notifId = abs("${med.id}_low_stock_$todayKey".hashCode() % Int.MAX_VALUE).let { if (it == 0) 2 else it }
+            val extra = JSONObject().apply {
+                put("type", "low_stock")
+                put("medicineId", med.id)
+                if (med.patientId != null) put("patientId", med.patientId)
+                put("route", "/medvault")
+            }.toString()
+
+            scheduleNonClockAlarm(
+                am = am,
+                id = notifId,
+                triggerAtMillis = now + 3_000L + (index * 250L),
+                title = title,
+                body = body,
+                extra = extra,
+                canExact = canExact,
+            )
+            editor.putBoolean(sentKey, true)
+            index++
+        }
+        editor.apply()
+    }
+
+    fun scheduleAllReminders(
+        reminders: List<Reminder>,
+        medicines: List<Medicine> = emptyList(),
+        doseLogs: List<DoseLog> = emptyList(),
+    ) {
+        if (medicines.isNotEmpty()) {
+            scheduleRefillNotifications(medicines, reminders)
+        }
+
+        val now = System.currentTimeMillis()
+        val nowDate = Date(now)
+
+        // Exclude disabled reminders and reminders whose linked medicine is completely out of stock
+        val eligibleReminders = reminders.filter { rem ->
+            rem.enabled && !isOutOfStockForReminder(rem, medicines)
+        }
+
+        val storedList = eligibleReminders.map { rem ->
             val createdMs = ScheduleLogic.parseIsoToDate(rem.createdAt)?.time ?: now
             val genericTitle = when {
                 !rem.patientName.isNullOrBlank() -> "Time for ${rem.patientName}'s ${rem.medicineName}"
@@ -136,9 +313,9 @@ class NativeAlarmManager @Inject constructor(
             )
         }
 
-        // Cancel alarms that were removed or disabled
+        // Cancel alarms that were removed, disabled, or became out of stock
         val previous = NativeRecurrenceStore.getReminders(context)
-        val activeIds = storedList.filter { it.enabled }.map { it.id }.toSet()
+        val activeIds = storedList.map { it.id }.toSet()
         for (old in previous) {
             if (!activeIds.contains(old.id)) {
                 cancelReminderAlarm(old.id)
@@ -151,20 +328,23 @@ class NativeAlarmManager @Inject constructor(
         val canExact = canScheduleExactAlarms()
 
         var hasUpcomingActive = false
-        for (rem in reminders) {
-            if (!rem.enabled) continue
+        for (rem in eligibleReminders) {
             val createdMs = ScheduleLogic.parseIsoToDate(rem.createdAt)?.time ?: now
-            val nextTrigger = NativeRecurrenceEngine.computeNextOccurrence(
-                NativeRecurrenceEngine.ReminderSchedule(
-                    id = rem.id,
-                    time = rem.time,
-                    repeatSchedule = rem.repeatSchedule,
-                    repeatDays = rem.repeatDays,
-                    enabled = true,
-                    createdAt = createdMs,
-                ),
-                now,
-            ) ?: continue
+            val nextTrigger = if (doseLogs.isNotEmpty()) {
+                ScheduleLogic.getNextOccurrence(rem, nowDate, doseLogs, nowDate)?.time
+            } else {
+                NativeRecurrenceEngine.computeNextOccurrence(
+                    NativeRecurrenceEngine.ReminderSchedule(
+                        id = rem.id,
+                        time = rem.time,
+                        repeatSchedule = rem.repeatSchedule,
+                        repeatDays = rem.repeatDays,
+                        enabled = true,
+                        createdAt = createdMs,
+                    ),
+                    now,
+                )
+            } ?: continue
             hasUpcomingActive = true
 
             val numericId = deterministicId(rem.id)
@@ -196,12 +376,7 @@ class NativeAlarmManager @Inject constructor(
             if (!AdherenceGuardianService.isRunning) {
                 startGuardianService()
             } else {
-                runCatching {
-                    val refresh = Intent(context, AdherenceGuardianService::class.java).apply {
-                        action = AdherenceGuardianService.ACTION_REFRESH
-                    }
-                    context.startService(refresh)
-                }
+                AdherenceGuardianService.postCountdownNotificationFallback(context)
             }
         } else {
             stopGuardianService()
@@ -217,25 +392,55 @@ class NativeAlarmManager @Inject constructor(
      */
     fun scheduleDailyWellnessTouchpoints() = scheduleEngagementNotifications(hasActiveReminders = true)
 
-    private fun engagementPrefs() =
-        (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            context.createDeviceProtectedStorageContext()
-        } else {
-            context
-        }).getSharedPreferences("dawa_engagement_sched_prefs", Context.MODE_PRIVATE)
+    private fun postImmediateEventNotification(
+        id: Int,
+        type: String,
+        title: String,
+        body: String,
+        extra: String,
+        highPriority: Boolean = true,
+    ) {
+        if (!areNotificationsEnabled()) return
+        AlarmReceiver.ensureChannels(context)
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channelId = SoundPrefsReader.getChannelIdForNotificationType(context, type)
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("notification_extra", extra)
+            putExtra("notification_id", id)
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            id,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(if (highPriority) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(contentIntent)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(id, notif) }
+    }
 
     fun scheduleEngagementNotificationsIfStale(
         hasActiveReminders: Boolean,
         minIntervalMs: Long = 12L * 3_600_000L,
     ) {
-        val lastMs = engagementPrefs().getLong("last_scheduled_ms", 0L)
+        val lastMs = engagementPrefs(context).getLong("last_scheduled_ms", 0L)
         if (System.currentTimeMillis() - lastMs >= minIntervalMs) {
             scheduleEngagementNotifications(hasActiveReminders)
         }
     }
 
     /**
-     * Schedules the 7-day rolling window of evidence-informed engagement notifications matching
+     * Schedules a 3-day rolling window of evidence-informed engagement notifications matching
      * `src/services/quotesService.ts`:
      * - 08:00 Morning Hydration
      * - 09:00 Daily Health Quote
@@ -248,8 +453,8 @@ class NativeAlarmManager @Inject constructor(
      * - 21:30 Wind-Down & Sleep Preparation
      * - Sunday 20:00 Weekly Health Summary (next 2 Sundays)
      *
-     * Uses `setExactAndAllowWhileIdle` (when permitted) for Doze-safe delivery without showing
-     * the system alarm-clock status bar icon, falling back to `setAndAllowWhileIdle`.
+     * Uses date-deterministic notification IDs so rescheduling never cancels an earlier slot,
+     * paired with `deliverMissedEngagementNotifications` catch-up via `MissedDoseWorker`.
      */
     fun scheduleEngagementNotifications(hasActiveReminders: Boolean) {
         val am = alarmManager ?: return
@@ -257,16 +462,7 @@ class NativeAlarmManager @Inject constructor(
         val canExact = canScheduleExactAlarms()
         val now = System.currentTimeMillis()
 
-        data class SlotSpec(
-            val slotIdx: Int,
-            val hour: Int,
-            val minute: Int,
-            val type: String,
-            val title: String,
-            val body: String,
-        )
-
-        for (dayOffset in 0..6) {
+        for (dayOffset in 0..2) {
             val baseCal = java.util.Calendar.getInstance().apply {
                 add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
                 set(java.util.Calendar.SECOND, 0)
@@ -274,39 +470,10 @@ class NativeAlarmManager @Inject constructor(
             }
             val dayOfYear = baseCal.get(java.util.Calendar.DAY_OF_YEAR)
             val dayKey = baseCal.get(java.util.Calendar.YEAR) * 1000 + dayOfYear
-            val evenDay = dayOfYear % 2 == 0
+            val daySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders)
 
-            val daySlots = mutableListOf(
-                SlotSpec(0, 8, 0, "hydration", "💧 Morning Hydration", EngagementQuotesCatalog.getHydrationQuote(baseCal.timeInMillis, 0)),
-                SlotSpec(1, 9, 0, "daily_quote", "🌟 Daily Health Quote", EngagementQuotesCatalog.getDailyQuote(baseCal.timeInMillis)),
-                SlotSpec(
-                    2,
-                    10,
-                    0,
-                    if (evenDay) "movement" else "outdoor_reset",
-                    if (evenDay) "🚶 Posture & Movement Break" else "☀️ Daylight & Fresh Air Pause",
-                    if (evenDay) EngagementQuotesCatalog.getMovementQuote(baseCal.timeInMillis)
-                    else EngagementQuotesCatalog.getOutdoorResetQuote(baseCal.timeInMillis),
-                ),
-                SlotSpec(3, 12, 0, "nutrition", "🥗 Balanced Fuel & Nutrition", EngagementQuotesCatalog.getNutritionQuote(baseCal.timeInMillis)),
-                SlotSpec(4, 14, 0, "eye_rest", "👁️ 20-20-20 Eye Rest Break", EngagementQuotesCatalog.getEyeRestQuote(baseCal.timeInMillis)),
-                SlotSpec(5, 16, 0, "mindfulness", "🧘 Mindful Breath & Stress Reset", EngagementQuotesCatalog.getMindfulnessQuote(baseCal.timeInMillis)),
-                SlotSpec(
-                    6,
-                    18,
-                    0,
-                    if (evenDay) "hydration" else "movement",
-                    if (evenDay) "💧 Evening Hydration" else "🚶 Movement & Posture Break",
-                    if (evenDay) EngagementQuotesCatalog.getHydrationQuote(baseCal.timeInMillis, 5)
-                    else EngagementQuotesCatalog.getMovementQuote(baseCal.timeInMillis),
-                ),
-                SlotSpec(8, 21, 30, "wind_down", "🌙 Wind-Down & Sleep Preparation", EngagementQuotesCatalog.getWindDownQuote(baseCal.timeInMillis)),
-            )
-
-            val eveningCheckinId = 910_000 + (dayOffset * 16) + 7
-            if (hasActiveReminders) {
-                daySlots += SlotSpec(7, 20, 0, "evening_checkin", "🌙 Evening Check-In", EngagementQuotesCatalog.getEveningCheckInQuote(baseCal.timeInMillis))
-            } else {
+            val eveningCheckinId = engagementNotificationId(dayOfYear, 7)
+            if (!hasActiveReminders) {
                 cancelBroadcastId(am, eveningCheckinId)
             }
 
@@ -318,10 +485,11 @@ class NativeAlarmManager @Inject constructor(
                 val triggerAt = fireCal.timeInMillis
                 if (triggerAt <= now + 5_000L) continue
 
-                val id = 910_000 + (dayOffset * 16) + slot.slotIdx
+                val id = engagementNotificationId(dayOfYear, slot.slotIdx)
                 val extra = JSONObject().apply {
                     put("type", slot.type)
                     put("dayKey", dayKey)
+                    put("slotIdx", slot.slotIdx)
                 }.toString()
                 scheduleNonClockAlarm(am, id, triggerAt, slot.title, slot.body, extra, canExact)
             }
@@ -345,10 +513,13 @@ class NativeAlarmManager @Inject constructor(
             }
             val triggerAt = fireCal.timeInMillis
             if (triggerAt <= now + 5_000L) continue
+            val dayKey = fireCal.get(java.util.Calendar.YEAR) * 1000 + fireCal.get(java.util.Calendar.DAY_OF_YEAR)
             val id = 915_000 + weekIdx
             val extra = JSONObject().apply {
                 put("type", "weekly_summary")
                 put("weekIdx", weekIdx)
+                put("dayKey", dayKey)
+                put("slotIdx", WEEKLY_SUMMARY_SLOT_IDX)
             }.toString()
             scheduleNonClockAlarm(
                 am = am,
@@ -361,24 +532,112 @@ class NativeAlarmManager @Inject constructor(
             )
         }
 
-        engagementPrefs().edit().putLong("last_scheduled_ms", now).apply()
+        if (areNotificationsEnabled()) {
+            engagementPrefs(context).edit().putLong("last_scheduled_ms", now).apply()
+        }
+    }
+
+    /**
+     * WorkManager catch-up safety net: delivers any today's engagement notification whose
+     * scheduled time passed 5–45 minutes ago without firing (e.g. deferred by Doze/OEM killer).
+     */
+    fun deliverMissedEngagementNotifications(
+        hasActiveReminders: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+    ) {
+        if (!areNotificationsEnabled()) return
+        val baseCal = java.util.Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val dayOfYear = baseCal.get(java.util.Calendar.DAY_OF_YEAR)
+        val dayKey = baseCal.get(java.util.Calendar.YEAR) * 1000 + dayOfYear
+        val catchupMinMs = 5L * 60_000L
+        val catchupMaxMs = 45L * 60_000L
+
+        val todaySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders)
+        for (slot in todaySlots) {
+            val fireCal = (baseCal.clone() as java.util.Calendar).apply {
+                set(java.util.Calendar.HOUR_OF_DAY, slot.hour)
+                set(java.util.Calendar.MINUTE, slot.minute)
+            }
+            val elapsed = nowMillis - fireCal.timeInMillis
+            if (elapsed !in catchupMinMs..catchupMaxMs) continue
+            if (isEngagementSlotFired(context, dayKey, slot.slotIdx)) continue
+
+            val id = engagementNotificationId(dayOfYear, slot.slotIdx)
+            val extra = JSONObject().apply {
+                put("type", slot.type)
+                put("dayKey", dayKey)
+                put("slotIdx", slot.slotIdx)
+            }.toString()
+            postImmediateEventNotification(
+                id = id,
+                type = slot.type,
+                title = slot.title,
+                body = slot.body,
+                extra = extra,
+                highPriority = false,
+            )
+            markEngagementSlotFired(context, dayKey, slot.slotIdx)
+        }
+
+        // Catch-up for Sunday 20:00 Weekly Health Summary
+        if (baseCal.get(java.util.Calendar.DAY_OF_WEEK) == java.util.Calendar.SUNDAY) {
+            val sunCal = (baseCal.clone() as java.util.Calendar).apply {
+                set(java.util.Calendar.HOUR_OF_DAY, 20)
+                set(java.util.Calendar.MINUTE, 0)
+            }
+            val elapsed = nowMillis - sunCal.timeInMillis
+            if (elapsed in catchupMinMs..catchupMaxMs && !isEngagementSlotFired(context, dayKey, WEEKLY_SUMMARY_SLOT_IDX)) {
+                val extra = JSONObject().apply {
+                    put("type", "weekly_summary")
+                    put("dayKey", dayKey)
+                    put("slotIdx", WEEKLY_SUMMARY_SLOT_IDX)
+                }.toString()
+                postImmediateEventNotification(
+                    id = 915_000,
+                    type = "weekly_summary",
+                    title = "📊 Your Weekly Health Summary",
+                    body = EngagementQuotesCatalog.getWeeklySummaryQuote(sunCal.timeInMillis),
+                    extra = extra,
+                    highPriority = false,
+                )
+                markEngagementSlotFired(context, dayKey, WEEKLY_SUMMARY_SLOT_IDX)
+            }
+        }
     }
 
     fun firePostDoseEncouragement(medicineName: String) {
-        val am = alarmManager ?: return
-        val id = abs("enc_${medicineName}_${System.currentTimeMillis()}".hashCode())
+        val id = safeNotificationId("enc_${medicineName}_${System.currentTimeMillis()}", fallback = 930_001)
         val extra = JSONObject().apply {
             put("type", "encouragement")
             put("medicineName", medicineName)
         }.toString()
-        scheduleNonClockAlarm(
-            am = am,
+        postImmediateEventNotification(
             id = id,
-            triggerAtMillis = System.currentTimeMillis() + 800L,
+            type = "encouragement",
             title = "💊 $medicineName — Logged!",
             body = EngagementQuotesCatalog.getEncouragementQuote(),
             extra = extra,
-            canExact = canScheduleExactAlarms(),
+            highPriority = true,
+        )
+    }
+
+    fun fireSkipDoseMotivation(medicineName: String) {
+        val id = safeNotificationId("skip_${medicineName}_${System.currentTimeMillis()}", fallback = 930_002)
+        val extra = JSONObject().apply {
+            put("type", "skip_encouragement")
+            put("medicineName", medicineName)
+        }.toString()
+        postImmediateEventNotification(
+            id = id,
+            type = "skip_encouragement",
+            title = "⏭️ $medicineName — Dose Skipped",
+            body = EngagementQuotesCatalog.getSkipEncouragementQuote(),
+            extra = extra,
+            highPriority = false,
         )
     }
 
@@ -403,13 +662,20 @@ class NativeAlarmManager @Inject constructor(
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        runCatching {
-            if (canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val scheduledExact = if (canExact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
                 am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
-            } else {
-                am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                true
+            }.getOrDefault(false)
+        } else false
+
+        if (!scheduledExact) {
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+                }
             }
         }
     }
@@ -428,20 +694,18 @@ class NativeAlarmManager @Inject constructor(
     }
 
     fun fireStreakNotification(streakDays: Int, title: String, body: String) {
-        val am = alarmManager ?: return
         val id = 920_000 + streakDays
         val extra = JSONObject().apply {
             put("type", "streak")
             put("streak", streakDays)
         }.toString()
-        scheduleAlarmInternal(
-            am = am,
+        postImmediateEventNotification(
             id = id,
-            triggerAtMillis = System.currentTimeMillis() + 800L,
+            type = "streak",
             title = title,
             body = body,
             extra = extra,
-            canExact = false,
+            highPriority = true,
         )
     }
 
@@ -472,8 +736,7 @@ class NativeAlarmManager @Inject constructor(
         direction: String,
         hasSubsequentSlots: Boolean,
     ) {
-        val am = alarmManager ?: return
-        val id = abs("adj_${medicineName}_${System.currentTimeMillis()}".hashCode())
+        val id = safeNotificationId("adj_${medicineName}_${System.currentTimeMillis()}", fallback = 930_003)
         val extra = JSONObject().apply {
             put("type", "schedule_adjusted")
             put("medicineName", medicineName)
@@ -483,14 +746,13 @@ class NativeAlarmManager @Inject constructor(
         } else {
             "$medicineName schedule updated (${absDiffMinutes}m $direction)."
         }
-        scheduleAlarmInternal(
-            am = am,
+        postImmediateEventNotification(
             id = id,
-            triggerAtMillis = System.currentTimeMillis() + 1500L,
+            type = "schedule_adjusted",
             title = "Schedule Adjusted",
             body = body,
             extra = extra,
-            canExact = canScheduleExactAlarms(),
+            highPriority = false,
         )
     }
 
@@ -567,6 +829,7 @@ class NativeAlarmManager @Inject constructor(
     }
 
     fun startGuardianService() {
+        if (!areNotificationsEnabled()) return
         val intent = Intent(context, AdherenceGuardianService::class.java).apply {
             action = AdherenceGuardianService.ACTION_START
         }
@@ -576,6 +839,8 @@ class NativeAlarmManager @Inject constructor(
             } else {
                 context.startService(intent)
             }
+        }.onFailure {
+            AdherenceGuardianService.postCountdownNotificationFallback(context)
         }
     }
 

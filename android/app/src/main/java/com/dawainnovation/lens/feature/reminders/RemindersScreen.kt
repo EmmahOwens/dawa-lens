@@ -49,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -934,8 +938,8 @@ private fun ReminderCardItem(
         }
     }
 
-    val shiftInfo = remember(reminder, todayLogs, baseTimes) {
-        computeDisplayTimesAndShift(baseTimes, todayLogs)
+    val shiftInfo = remember(reminder, doseLogs, baseTimes) {
+        computeDisplayTimesAndShift(reminder, baseTimes, doseLogs)
     }
 
     val repeatText = remember(reminder.repeatSchedule, reminder.repeatDays, baseTimes.size) {
@@ -953,28 +957,31 @@ private fun ReminderCardItem(
 
     var menuOpen by remember { mutableStateOf(false) }
 
+    val accentBarColor = if (reminder.enabled) accent else palette.mutedForeground.copy(alpha = 0.3f)
+
     EditorialCard(
         modifier = Modifier.graphicsLayer { alpha = if (reminder.enabled) 1f else 0.65f },
         cornerRadius = 22.dp,
         borderColor = if (reminder.enabled) accent.copy(alpha = 0.28f) else palette.border.copy(alpha = 0.6f),
         contentPadding = PaddingValues(0.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 14.dp)
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-                    .background(if (reminder.enabled) accent else palette.mutedForeground.copy(alpha = 0.3f)),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val barW = 4.dp.toPx()
+                    val insetY = 14.dp.toPx()
+                    val barH = (size.height - insetY * 2f).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = accentBarColor,
+                        topLeft = Offset(0f, insetY),
+                        size = Size(barW, barH),
+                        cornerRadius = CornerRadius(barW, barW),
+                    )
+                }
+                .padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(13.dp),
@@ -1154,7 +1161,11 @@ private fun ReminderCardItem(
                                     },
                                     onClick = {
                                         menuOpen = false
-                                        onLogAction("taken", ScheduleLogic.nowIso())
+                                        val nextPendingIso = baseTimes.indices
+                                            .firstOrNull { matchSlotLog(baseTimes, it, todayLogs) == null }
+                                            ?.let { todaySlotIso(baseTimes[it]) }
+                                            ?: ScheduleLogic.nowIso()
+                                        onLogAction("taken", nextPendingIso)
                                     },
                                 )
                                 DropdownMenuItem(
@@ -1164,7 +1175,11 @@ private fun ReminderCardItem(
                                     },
                                     onClick = {
                                         menuOpen = false
-                                        onLogAction("skipped", ScheduleLogic.nowIso())
+                                        val nextPendingIso = baseTimes.indices
+                                            .firstOrNull { matchSlotLog(baseTimes, it, todayLogs) == null }
+                                            ?.let { todaySlotIso(baseTimes[it]) }
+                                            ?: ScheduleLogic.nowIso()
+                                        onLogAction("skipped", nextPendingIso)
                                     },
                                 )
                                 DropdownMenuItem(
@@ -1280,7 +1295,6 @@ private fun ReminderCardItem(
                         style = typo.caption.copy(fontSize = 12.sp, color = palette.mutedForeground),
                     )
                 }
-            }
         }
     }
 }
@@ -1319,49 +1333,76 @@ private fun circularDiffMins(a: Int, b: Int): Int {
 
 private fun matchSlotLog(baseTimes: List<String>, slotIdx: Int, todayLogs: List<DoseLog>): DoseLog? {
     if (todayLogs.isEmpty()) return null
+    val prioritized = todayLogs.sortedWith(
+        compareByDescending<DoseLog> { if (it.action in listOf("taken", "skipped", "missed")) 1 else 0 }
+            .thenByDescending { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
+    )
     if (baseTimes.size <= 1) {
-        return todayLogs.maxByOrNull { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
+        return prioritized.firstOrNull()
     }
     val slotTime = baseTimes[slotIdx]
-    val slotMins = timeStrToMins(slotTime)
-    return todayLogs.firstOrNull { log ->
+    val slotMins = ScheduleLogic.timeStrToMinutes(slotTime)
+    return prioritized.firstOrNull { log ->
         val rawSch = log.scheduledTime.trim()
         val logMins = if (rawSch.matches(Regex("^\\d{1,2}:\\d{2}$"))) {
-            timeStrToMins(rawSch)
+            ScheduleLogic.timeStrToMinutes(rawSch)
         } else {
             val dt = ScheduleLogic.parseIsoToDate(rawSch.ifBlank { log.actionTime }) ?: return@firstOrNull false
             val cal = Calendar.getInstance().apply { time = dt }
             cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
         }
-        val thisDiff = circularDiffMins(slotMins, logMins)
+        val thisDiff = ScheduleLogic.getCircularDiffMinutes(slotMins, logMins)
         baseTimes.indices.all { otherIdx ->
-            otherIdx == slotIdx || thisDiff <= circularDiffMins(timeStrToMins(baseTimes[otherIdx]), logMins)
+            otherIdx == slotIdx || thisDiff <= ScheduleLogic.getCircularDiffMinutes(ScheduleLogic.timeStrToMinutes(baseTimes[otherIdx]), logMins)
         }
     }
 }
 
-private fun computeDisplayTimesAndShift(baseTimes: List<String>, todayLogs: List<DoseLog>): Pair<List<String>, Int> {
+private fun computeDisplayTimesAndShift(
+    reminder: Reminder,
+    baseTimes: List<String>,
+    doseLogs: List<DoseLog>,
+): Pair<List<String>, Int> {
     if (baseTimes.isEmpty()) return emptyList<String>() to 0
-    val latestTaken = todayLogs
-        .filter { it.action == "taken" }
+    val now = Date()
+    val todayCal = Calendar.getInstance().apply { time = now }
+    val offsetMinutes = ScheduleLogic.computeShiftOffset(reminder, doseLogs, now)
+
+    val todayTakenLog = doseLogs
+        .filter { l ->
+            if (l.reminderId != reminder.id || l.action != "taken") return@filter false
+            val actDate = ScheduleLogic.parseIsoToDate(l.actionTime) ?: return@filter false
+            val actCal = Calendar.getInstance().apply { time = actDate }
+            actCal.get(Calendar.ERA) == todayCal.get(Calendar.ERA) &&
+                actCal.get(Calendar.YEAR) == todayCal.get(Calendar.YEAR) &&
+                actCal.get(Calendar.DAY_OF_YEAR) == todayCal.get(Calendar.DAY_OF_YEAR)
+        }
         .maxByOrNull { ScheduleLogic.parseIsoToDate(it.actionTime)?.time ?: 0L }
         ?: return baseTimes to 0
 
-    val schDate = ScheduleLogic.parseIsoToDate(latestTaken.scheduledTime.ifBlank { latestTaken.actionTime }) ?: return baseTimes to 0
-    val actDate = ScheduleLogic.parseIsoToDate(latestTaken.actionTime) ?: return baseTimes to 0
-    val slotIdx = ScheduleLogic.findSlotIndexForTime(baseTimes, schDate)
-    if (slotIdx < 0) return baseTimes to 0
+    val schDate = ScheduleLogic.parseIsoToDate(todayTakenLog.scheduledTime.ifBlank { todayTakenLog.actionTime })
+        ?: return baseTimes to 0
+    val actDate = ScheduleLogic.parseIsoToDate(todayTakenLog.actionTime) ?: return baseTimes to 0
+    val takenSlotIndex = ScheduleLogic.findSlotIndexForTime(baseTimes, schDate)
+    if (takenSlotIndex == -1) return baseTimes to 0
 
-    val slotMins = timeStrToMins(baseTimes[slotIdx])
     val actCal = Calendar.getInstance().apply { time = actDate }
     val actMins = actCal.get(Calendar.HOUR_OF_DAY) * 60 + actCal.get(Calendar.MINUTE)
-    var offset = actMins - slotMins
-    if (offset > 720) offset -= 1440
-    if (offset < -720) offset += 1440
-    if (abs(offset) < 5) return baseTimes to 0
 
-    val dyn = ScheduleLogic.calculateDynamicSchedule(baseTimes, slotIdx, actDate)
-    return dyn.newTimes to offset
+    val displayTimes = baseTimes.mapIndexed { idx, t ->
+        if (idx > takenSlotIndex) {
+            var cumulativeInterval = 0
+            for (s in takenSlotIndex until idx) {
+                cumulativeInterval += ScheduleLogic.getInterSlotInterval(baseTimes, s, s + 1)
+            }
+            ScheduleLogic.minutesToTimeStr(actMins + cumulativeInterval)
+        } else {
+            t
+        }
+    }
+
+    val effectiveOffset = if (offsetMinutes != 0) offsetMinutes else 0
+    return displayTimes to effectiveOffset
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -2349,7 +2390,7 @@ fun AddReminderScreen(
                             medicineId = resolvedMedId,
                             medicineName = medicineName.trim(),
                             dose = dose.trim(),
-                            time = timeSlots.joinToString(", "),
+                            time = timeSlots.joinToString(","),
                             repeatSchedule = repeatSchedule,
                             repeatDays = if (repeatSchedule in listOf("weekly", "custom")) repeatDays else null,
                             notes = notes.trim().ifBlank { null },

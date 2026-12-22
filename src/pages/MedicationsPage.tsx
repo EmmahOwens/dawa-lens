@@ -22,6 +22,7 @@ import {
   MoreVertical,
   Clock,
   Search,
+  ArrowRight,
 } from "@/lib/icons";
 import { useApp, Medicine } from "@/contexts/AppContext";
 import { usePatientScope } from "@/hooks/usePatientScope";
@@ -965,32 +966,38 @@ export default function MedicationsPage() {
           )}
         </motion.div>
       ) : (
-        <div className="space-y-3.5">
-          {filteredMedicines.map((med) => {
+        <div className="space-y-4">
+          {filteredMedicines.map((med, idx) => {
             const theme = getMedicineTheme(med);
             const IconComp = iconMap[med.icon || "pill"] || Pill;
 
             const isTracked = med.currentQuantity !== undefined;
             const refillStatus = calculateRefillStatus(med, scopedReminders);
             const isOutOfStock = med.currentQuantity === 0;
+            const isCritical = isTracked && (isOutOfStock || Boolean(refillStatus?.isLow));
+            const isWarning = isTracked && !isCritical && Boolean(refillStatus?.isWarning);
 
             const stockCountText = isTracked
-              ? `${med.currentQuantity} ${med.unit || "units"} left`
-              : "Not tracked";
+              ? `${med.currentQuantity}`
+              : "—";
+
+            const stockUnitText = isTracked
+              ? `${med.unit || "units"} left`
+              : "untracked";
 
             const badgeCls = !isTracked
-              ? "bg-secondary text-muted-foreground border-border/70"
-              : isOutOfStock || refillStatus?.isLow
+              ? "bg-secondary/75 text-muted-foreground border-border/70"
+              : isCritical
                 ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
-                : refillStatus?.isWarning
+                : isWarning
                   ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
                   : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25";
 
             const badgeDotCls = !isTracked
               ? "bg-muted-foreground/50"
-              : isOutOfStock || refillStatus?.isLow
+              : isCritical
                 ? "bg-rose-500"
-                : refillStatus?.isWarning
+                : isWarning
                   ? "bg-amber-500"
                   : "bg-emerald-500";
 
@@ -1012,187 +1019,243 @@ export default function MedicationsPage() {
                   )
                 : null;
 
+            const cardStateCls = isCritical
+              ? "ms-med-card--critical"
+              : isWarning
+                ? "ms-med-card--warning"
+                : "";
+
+            const falloffColor = isCritical
+              ? "rgba(225, 29, 72, 0.08)"
+              : isWarning
+                ? "rgba(217, 119, 6, 0.08)"
+                : "rgba(0, 102, 204, 0.06)";
+
             return (
-              <motion.div
+              <motion.article
                 key={med.id}
                 layout
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.98 }}
-                className="editorial-card group relative overflow-hidden p-5 sm:p-6"
+                transition={{
+                  duration: 0.42,
+                  delay: Math.min(idx * 0.045, 0.28),
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={`ms-med-card ${cardStateCls} group p-5 sm:p-6`}
               >
-                {/* Hairline semantic color indicator */}
+                {/* Subtle corner light falloff */}
                 <div
-                  className={`absolute left-0 top-5 bottom-5 w-[3px] rounded-r-full ${theme.accentBar}`}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -top-20 -left-20 h-56 w-56 rounded-full"
+                  style={{
+                    background: `radial-gradient(circle, ${falloffColor} 0%, transparent 72%)`,
+                  }}
                 />
 
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                    <div
-                      className={`flex-shrink-0 w-11 h-11 rounded-2xl flex items-center justify-center ${theme.bgLight} ${theme.text} border ${theme.border}`}
-                    >
-                      <IconComp className="size-5" />
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-[16.5px] font-medium tracking-[-0.02em] text-foreground leading-tight truncate">
-                          {med.name}
-                        </h3>
-                        <span className="editorial-mono text-[9.5px] px-2.5 py-0.5 rounded-full bg-secondary border border-border/75 text-foreground/80">
+                <div className="relative z-[3]">
+                  {/* Row 0: Precision Index Strip */}
+                  <div className="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-border/50">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="editorial-mono text-[10px] text-muted-foreground/75 shrink-0">
+                        {String(idx + 1).padStart(2, "0")} // RX
+                      </span>
+                      {med.dosage && (
+                        <span className="editorial-mono text-[9.5px] px-2.5 py-0.5 rounded-full bg-secondary/80 border border-border/70 text-foreground/80 truncate max-w-[140px]">
                           {med.dosage}
                         </span>
-                      </div>
-
-                      {med.genericName && (
-                        <p className="text-[12.5px] text-muted-foreground truncate mt-0.5">
-                          {med.genericName}
-                        </p>
-                      )}
-
-                      {med.notes && (
-                        <div className="mt-2.5 text-[12px] text-muted-foreground bg-secondary/65 px-3 py-1.5 rounded-xl border border-border/60 w-fit flex items-center gap-1.5">
-                          <Info size={13} className="text-primary shrink-0" />
-                          <span className="truncate max-w-[200px] sm:max-w-[360px]">
-                            {med.notes}
-                          </span>
-                        </div>
                       )}
                     </div>
-                  </div>
 
-                  {/* Right Status & Count */}
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
                     <span
-                      className={`editorial-mono text-[9px] px-2.5 py-1 rounded-full border ${badgeCls} inline-flex items-center gap-1.5`}
+                      className={`editorial-mono text-[9px] px-2.5 py-1 rounded-full border ${badgeCls} inline-flex items-center gap-1.5 shrink-0`}
                     >
                       <span className={`size-1.5 rounded-full ${badgeDotCls}`} />
                       {badgeText}
                     </span>
-                    <span className="editorial-tabular text-[12px] font-medium text-foreground">
-                      {stockCountText}
-                    </span>
                   </div>
-                </div>
 
-                {/* Precision Hairline Stock Progress Bar */}
-                {stockPercentage !== null && (
-                  <div className="mt-4">
-                    <div className="h-[3px] w-full bg-secondary rounded-full overflow-hidden">
+                  {/* Row 1: Core Identity + Sculptural Tabular Stock Readout */}
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          isOutOfStock || refillStatus?.isLow
-                            ? "bg-rose-500"
-                            : refillStatus?.isWarning
-                              ? "bg-amber-500"
-                              : "bg-emerald-500"
+                        className={`ms-med-tile flex-shrink-0 w-[46px] h-[46px] flex items-center justify-center ${theme.bgLight} ${theme.text} border ${theme.border}`}
+                      >
+                        <IconComp className="size-5" />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[19px] font-medium tracking-[-0.028em] leading-[1.15] text-foreground truncate">
+                          {med.name}
+                        </h3>
+                        {med.genericName && (
+                          <p className="editorial-serif text-[14.5px] text-muted-foreground truncate mt-0.5">
+                            {med.genericName}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end shrink-0 text-right">
+                      <span
+                        className={`editorial-tabular text-[30px] font-light tracking-[-0.035em] leading-none ${
+                          !isTracked
+                            ? "text-muted-foreground/60"
+                            : isCritical
+                              ? "text-rose-600 dark:text-rose-400"
+                              : isWarning
+                                ? "text-amber-600 dark:text-amber-400"
+                                : "text-foreground"
                         }`}
-                        style={{ width: `${Math.max(4, stockPercentage)}%` }}
-                      />
+                      >
+                        {stockCountText}
+                      </span>
+                      <span className="editorial-mono text-[9.5px] tracking-[0.14em] text-muted-foreground mt-1">
+                        {stockUnitText}
+                      </span>
                     </div>
                   </div>
-                )}
 
-                {/* Bottom Row Actions */}
-                <div className="mt-4 pt-3.5 border-t border-border/60 flex justify-between items-center">
-                  <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
-                    {!isTracked ? (
+                  {/* Row 2: Clinical Note */}
+                  {med.notes && (
+                    <div className="mt-3.5 border-l-2 border-primary/55 bg-secondary/45 px-3 py-1.5 rounded-r-xl flex items-center gap-2 text-[12px] text-muted-foreground">
+                      <Info size={13} className="text-primary shrink-0" />
+                      <span className="truncate">{med.notes}</span>
+                    </div>
+                  )}
+
+                  {/* Row 3: Calibrated Supply Bar */}
+                  {stockPercentage !== null && (
+                    <div className="mt-4 flex items-center gap-3">
+                      <div className="relative h-1 flex-1 bg-secondary rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-[width] duration-600 ease-out ${
+                            isCritical
+                              ? "bg-rose-500"
+                              : isWarning
+                                ? "bg-amber-500"
+                                : "bg-emerald-500"
+                          }`}
+                          style={{ width: `${Math.max(4, stockPercentage)}%` }}
+                        />
+                        <span aria-hidden="true" className="absolute left-1/4 top-0 h-full w-px bg-background/70" />
+                        <span aria-hidden="true" className="absolute left-1/2 top-0 h-full w-px bg-background/70" />
+                        <span aria-hidden="true" className="absolute left-3/4 top-0 h-full w-px bg-background/70" />
+                      </div>
+                      <span className="editorial-mono editorial-tabular text-[9.5px] text-muted-foreground shrink-0">
+                        {stockPercentage}%
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Row 4: Hairline Footer */}
+                  <div className="mt-4 pt-3.5 border-t border-border/55 flex justify-between items-center gap-3">
+                    <div className="flex items-center gap-1.5 text-[12px] text-muted-foreground min-w-0">
+                      {!isTracked ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedMed(med);
+                            setIsSheetOpen(true);
+                          }}
+                          className="group/track inline-flex items-center gap-1.5 text-[12px] font-medium text-primary hover:underline"
+                        >
+                          <Package2 size={13} />
+                          <span>Enable Stock Tracker</span>
+                          <ArrowRight
+                            size={12}
+                            className="transition-transform duration-200 group-hover/track:translate-x-0.5"
+                          />
+                        </button>
+                      ) : refillStatus?.daysRemaining !== null ? (
+                        <div className="flex items-center gap-1.5 editorial-tabular text-muted-foreground truncate">
+                          <Clock size={12} className="shrink-0" />
+                          <span className="truncate">
+                            {refillStatus.dosesRemaining !== null
+                              ? `${refillStatus.dosesRemaining} doses · `
+                              : ""}
+                            ~{refillStatus.daysRemaining} days left
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-[11.5px] text-muted-foreground">No active schedule</span>
+                      )}
+                    </div>
+
+                    {/* Desktop actions */}
+                    <div className="hidden sm:flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedMed(med);
                           setIsSheetOpen(true);
                         }}
-                        className="inline-flex items-center gap-1.5 text-[12px] font-medium text-primary hover:underline"
+                        className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-secondary/80 border border-border/70 transition-colors active:scale-95"
+                        title="Edit"
+                        aria-label={`Edit ${med.name}`}
                       >
-                        <Package2 size={13} />
-                        <span>Enable Stock Tracker</span>
+                        <Edit2 size={13} />
                       </button>
-                    ) : refillStatus?.daysRemaining !== null ? (
-                      <div className="flex items-center gap-1.5 editorial-tabular text-muted-foreground">
-                        <Clock size={12} />
-                        <span>
-                          {refillStatus.dosesRemaining !== null
-                            ? `${refillStatus.dosesRemaining} doses · `
-                            : ""}
-                          ~{refillStatus.daysRemaining} days remaining
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-[11.5px] text-muted-foreground">No active schedule</span>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(med)}
+                        className="h-9 w-9 rounded-full flex items-center justify-center text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 border border-border/70 transition-colors active:scale-95"
+                        title="Delete"
+                        aria-label={`Delete ${med.name}`}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
 
-                  {/* Desktop actions */}
-                  <div className="hidden sm:flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedMed(med);
-                        setIsSheetOpen(true);
-                      }}
-                      className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary border border-border/70 transition-colors active:scale-95"
-                      title="Edit"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(med)}
-                      className="p-2 rounded-full text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 border border-border/70 transition-colors active:scale-95"
-                      title="Delete"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-
-                  {/* Mobile Menu */}
-                  <div className="sm:hidden">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button
-                          type="button"
-                          className="p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary border border-border/70 transition-colors active:scale-95 min-h-[36px] min-w-[36px] flex items-center justify-center"
-                          aria-label="Medication options"
-                        >
-                          <MoreVertical size={15} />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-48">
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setSelectedMed(med);
-                            setIsSheetOpen(true);
-                          }}
-                          className="text-xs font-medium gap-2 py-2"
-                        >
-                          <Edit2 size={14} />
-                          <span>Edit Details</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setSelectedMed(med);
-                            setIsSheetOpen(true);
-                          }}
-                          className="text-xs font-medium gap-2 py-2"
-                        >
-                          <Package2 size={14} />
-                          <span>
-                            {isTracked ? "Adjust Stock Tracking" : "Enable Stock Tracker"}
-                          </span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => setDeleteTarget(med)}
-                          className="text-xs font-medium gap-2 py-2 text-destructive focus:text-destructive"
-                        >
-                          <Trash2 size={14} />
-                          <span>Delete Medication</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    {/* Mobile Menu */}
+                    <div className="sm:hidden shrink-0">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="h-[38px] w-[38px] rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/80 border border-border/70 transition-colors active:scale-95 flex items-center justify-center"
+                            aria-label="Medication options"
+                          >
+                            <MoreVertical size={15} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48">
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setSelectedMed(med);
+                              setIsSheetOpen(true);
+                            }}
+                            className="text-xs font-medium gap-2 py-2"
+                          >
+                            <Edit2 size={14} />
+                            <span>Edit Details</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => {
+                              setSelectedMed(med);
+                              setIsSheetOpen(true);
+                            }}
+                            className="text-xs font-medium gap-2 py-2"
+                          >
+                            <Package2 size={14} />
+                            <span>
+                              {isTracked ? "Adjust Stock Tracking" : "Enable Stock Tracker"}
+                            </span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => setDeleteTarget(med)}
+                            className="text-xs font-medium gap-2 py-2 text-destructive focus:text-destructive"
+                          >
+                            <Trash2 size={14} />
+                            <span>Delete Medication</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                   </div>
                 </div>
-              </motion.div>
+              </motion.article>
             );
           })}
         </div>

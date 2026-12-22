@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -368,7 +368,38 @@ export default function ReportPage() {
 
   const [showPreview, setShowPreview] = useState(false);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(6);
+  const previewContainerRef = useRef<HTMLDivElement | null>(null);
+  const [previewScale, setPreviewScale] = useState(1);
+  const [previewContentHeight, setPreviewContentHeight] = useState(2280);
+  const previewContentRef = useRef<HTMLDivElement | null>(null);
   const isNative = Capacitor.isNativePlatform();
+
+  useEffect(() => {
+    if (!showPreview) return;
+    const updateScale = () => {
+      const containerEl = previewContainerRef.current;
+      const contentEl = previewContentRef.current;
+      if (containerEl) {
+        const availableW = containerEl.clientWidth - 32;
+        if (availableW > 0) {
+          setPreviewScale(Math.min(1, availableW / 800));
+        }
+      }
+      if (contentEl) {
+        setPreviewContentHeight(contentEl.scrollHeight || 2280);
+      }
+    };
+    const rafId = requestAnimationFrame(updateScale);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateScale) : null;
+    if (observer && previewContainerRef.current) observer.observe(previewContainerRef.current);
+    if (observer && previewContentRef.current) observer.observe(previewContentRef.current);
+    window.addEventListener("resize", updateScale);
+    return () => {
+      cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener("resize", updateScale);
+    };
+  }, [showPreview, insights, scopedDoseLogs.length, scopedWellnessLogs.length]);
 
   // Stable clinical dossier reference code (matches MedicalReportContent)
   const dossierRefCode = useMemo(() => {
@@ -1512,61 +1543,86 @@ export default function ReportPage() {
 
       {/* -------------------- PREVIEW DIALOG -------------------- */}
       <Dialog open={showPreview} onOpenChange={setShowPreview}>
-        <DialogContent className="max-w-[96vw] sm:max-w-4xl w-full h-[90dvh] max-h-[92dvh] p-0 overflow-hidden flex flex-col gap-0 rounded-[20px] border border-border shadow-2xl">
-          <DialogHeader className="p-3 sm:p-4 border-b border-border bg-background flex-row items-center justify-between space-y-0">
-            <DialogTitle className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate mr-2">
-              Report Preview
-            </DialogTitle>
-            <div className="flex gap-1.5 sm:gap-2 pr-8">
-              <Button
-                variant="outline"
-                size="sm"
+        <DialogContent className="max-w-[96vw] sm:max-w-5xl w-full h-[92dvh] max-h-[94dvh] p-0 overflow-hidden flex flex-col gap-0 rounded-[24px] border border-border/80 bg-[#ECEAE4] dark:bg-[#0D1117] shadow-2xl">
+          <DialogHeader className="px-4 sm:px-6 py-3.5 border-b border-black/[0.08] dark:border-white/[0.08] bg-white/85 dark:bg-[#0B1220]/85 backdrop-blur-xl flex-row items-center justify-between space-y-0 shrink-0">
+            <div className="min-w-0 mr-3">
+              <p className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-muted-foreground leading-none">
+                01 / Dossier Preview
+              </p>
+              <DialogTitle className="font-mono text-[11px] font-medium tracking-[0.12em] text-foreground truncate mt-1.5 uppercase">
+                {dossierRefCode} · A4 · 2 Pages
+              </DialogTitle>
+            </div>
+            <div className="flex items-center gap-2 pr-8 shrink-0">
+              <button
+                type="button"
                 onClick={handleDownloadPDF}
                 disabled={downloading}
-                className="h-8 sm:h-9 px-3 gap-1.5 sm:gap-2 rounded-full border-border text-primary active:scale-95 transition-transform"
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full bg-[#0B1220] text-white dark:bg-white dark:text-[#0B1220] text-[12px] font-medium tracking-[-0.01em] hover:opacity-90 active:scale-[0.97] transition-[opacity,transform] disabled:opacity-60"
               >
                 {downloading ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
                   <Download size={14} />
                 )}
-                <span className="hidden xs:inline text-[10px] sm:text-xs">
-                  Download
-                </span>
-              </Button>
+                <span className="hidden sm:inline">Download PDF</span>
+              </button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleShare}
-                className="h-8 sm:h-9 px-3 gap-1.5 sm:gap-2 rounded-full border-border active:scale-95 transition-transform"
+                className="h-9 px-3.5 gap-1.5 rounded-full bg-white/70 dark:bg-white/[0.06] border-black/10 dark:border-white/15 backdrop-blur-md active:scale-[0.97] transition-transform"
               >
                 <Share2 size={14} />
-                <span className="hidden xs:inline text-[10px] sm:text-xs font-semibold">
-                  Share
-                </span>
+                <span className="hidden sm:inline text-[12px] font-medium">Share</span>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handlePrint}
-                className="h-8 sm:h-9 px-3 gap-1.5 sm:gap-2 rounded-full border-border hidden sm:flex active:scale-95 transition-transform"
+                className="h-9 px-3.5 gap-1.5 rounded-full bg-white/70 dark:bg-white/[0.06] border-black/10 dark:border-white/15 backdrop-blur-md hidden sm:flex active:scale-[0.97] transition-transform"
               >
                 <Printer size={14} />
-                <span className="text-[10px] sm:text-xs font-semibold">Print</span>
+                <span className="text-[12px] font-medium">Print</span>
               </Button>
             </div>
           </DialogHeader>
-          <ScrollArea className="flex-1 bg-white">
-            <MedicalReportContent
-              patientName={patientName}
-              patientGender={patientGender}
-              patientAge={patientAge}
-              adherenceScore={adherenceScore}
-              doseLogs={scopedDoseLogs}
-              medicines={medicinesLast7Days}
-              insights={insights}
-              wellnessLogs={scopedWellnessLogs}
-            />
+          <ScrollArea className="flex-1 bg-[#ECEAE4] dark:bg-[#0D1117]">
+            <div
+              ref={previewContainerRef}
+              className="w-full py-6 sm:py-8 px-4 flex justify-center overflow-x-hidden"
+            >
+              <motion.div
+                initial={{ opacity: 0, y: 16, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  width: `${Math.round(800 * previewScale)}px`,
+                  height: `${Math.round(previewContentHeight * previewScale)}px`,
+                  position: "relative",
+                }}
+              >
+                <div
+                  ref={previewContentRef}
+                  style={{
+                    width: "800px",
+                    transform: `scale(${previewScale})`,
+                    transformOrigin: "top left",
+                  }}
+                >
+                  <MedicalReportContent
+                    patientName={patientName}
+                    patientGender={patientGender}
+                    patientAge={patientAge}
+                    adherenceScore={adherenceScore}
+                    doseLogs={scopedDoseLogs}
+                    medicines={medicinesLast7Days}
+                    insights={insights}
+                    wellnessLogs={scopedWellnessLogs}
+                  />
+                </div>
+              </motion.div>
+            </div>
           </ScrollArea>
         </DialogContent>
       </Dialog>

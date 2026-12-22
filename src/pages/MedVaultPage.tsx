@@ -22,6 +22,7 @@ import {
   Clock,
   Search,
   X,
+  ArrowRight,
 } from "@/lib/icons";
 import { useApp, Medicine } from "@/contexts/AppContext";
 import { usePatientScope } from "@/hooks/usePatientScope";
@@ -72,12 +73,12 @@ const colorMap: Record<string, { ring: string; bg: string; text: string; border:
   ])
 );
 
-/** Animated circular SVG progress ring */
+/** Animated circular SVG progress ring with calibrated dial ticks */
 function StockRing({
   current,
   total,
-  size = 80,
-  strokeWidth = 6,
+  size = 76,
+  strokeWidth = 4.5,
   color = "#3b82f6",
   critical = false,
   warning = false,
@@ -90,29 +91,53 @@ function StockRing({
   critical?: boolean;
   warning?: boolean;
 }) {
-  const radius = (size - strokeWidth) / 2;
+  const center = size / 2;
+  const radius = (size - strokeWidth) / 2 - 4;
+  const tickOuter = size / 2 - 0.5;
+  const tickInner = tickOuter - 2.5;
   const circumference = 2 * Math.PI * radius;
   const pct = total > 0 ? Math.min(current / total, 1) : 0;
   const dashoffset = circumference * (1 - pct);
 
-  const ringColor = critical ? "#ef4444" : warning ? "#f59e0b" : color;
+  const ringColor = critical ? "#e11d48" : warning ? "#d97706" : color;
 
   return (
-    <svg width={size} height={size} className="rotate-[-90deg]">
+    <svg width={size} height={size} className="rotate-[-90deg]" aria-hidden="true">
+      {/* 12 subtle radial dial ticks */}
+      {Array.from({ length: 12 }).map((_, i) => {
+        const angle = (i * 30 * Math.PI) / 180;
+        const x1 = center + Math.cos(angle) * tickInner;
+        const y1 = center + Math.sin(angle) * tickInner;
+        const x2 = center + Math.cos(angle) * tickOuter;
+        const y2 = center + Math.sin(angle) * tickOuter;
+        return (
+          <line
+            key={i}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke="currentColor"
+            strokeWidth={1}
+            strokeOpacity={0.18}
+            strokeLinecap="round"
+          />
+        );
+      })}
       {/* Track */}
       <circle
-        cx={size / 2}
-        cy={size / 2}
+        cx={center}
+        cy={center}
         r={radius}
         fill="none"
         stroke="currentColor"
         strokeWidth={strokeWidth}
-        className="text-muted/30"
+        className="text-muted/35"
       />
       {/* Progress */}
       <motion.circle
-        cx={size / 2}
-        cy={size / 2}
+        cx={center}
+        cy={center}
         r={radius}
         fill="none"
         stroke={ringColor}
@@ -121,7 +146,7 @@ function StockRing({
         strokeDasharray={circumference}
         initial={{ strokeDashoffset: circumference }}
         animate={{ strokeDashoffset: dashoffset }}
-        transition={{ duration: 1.2, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
+        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1], delay: 0.08 }}
       />
     </svg>
   );
@@ -378,6 +403,7 @@ function RefillSheet({ medicine, pharmacy, onClose, onSave }: RefillSheetProps) 
 // ─── Stock Card ───────────────────────────────────────────────────────────────
 
 interface StockCardProps {
+  index: number;
   medicine: Medicine;
   daysRemaining: number | null;
   dosesRemaining: number | null;
@@ -389,220 +415,313 @@ interface StockCardProps {
   onFindPharmacy: () => void;
 }
 
-function StockCard({ medicine, daysRemaining, dosesRemaining, dailyDoseTotal, isLow, isWarning, isOutOfStock, onRefill, onFindPharmacy }: StockCardProps) {
+function StockCard({
+  index,
+  medicine,
+  daysRemaining,
+  dosesRemaining,
+  dailyDoseTotal,
+  isLow,
+  isWarning,
+  isOutOfStock,
+  onRefill,
+  onFindPharmacy,
+}: StockCardProps) {
   const theme = getMedicineTheme(medicine);
   const IconComp = iconMap[medicine.icon || "pill"] || Pill;
   const total = medicine.totalQuantity || medicine.currentQuantity || 1;
   const current = medicine.currentQuantity ?? 0;
-  const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+  const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((current / total) * 100))) : 0;
+  const isCritical = isLow || isOutOfStock;
 
   const statusLabel = isOutOfStock
-    ? { text: "Out of Stock", cls: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30", dot: "bg-rose-500", pulse: false }
+    ? { text: "Out of Stock", cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25", dot: "bg-rose-500" }
     : isLow
-    ? { text: "Critical Supply", cls: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30", dot: "bg-rose-500", pulse: true }
+    ? { text: "Critical Supply", cls: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25", dot: "bg-rose-500" }
     : isWarning
-    ? { text: "Running Low", cls: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30", dot: "bg-amber-500", pulse: true }
-    : { text: "In Stock", cls: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30", dot: "bg-emerald-500", pulse: false };
+    ? { text: "Running Low", cls: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25", dot: "bg-amber-500" }
+    : { text: "In Stock", cls: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25", dot: "bg-emerald-500" };
+
+  const cardStateCls = isCritical
+    ? "ms-med-card--critical"
+    : isWarning
+    ? "ms-med-card--warning"
+    : "";
+
+  const falloffColor = isCritical
+    ? "rgba(225, 29, 72, 0.09)"
+    : isWarning
+    ? "rgba(217, 119, 6, 0.09)"
+    : "rgba(13, 148, 136, 0.07)";
+
+  const dailyLabel =
+    dailyDoseTotal && dailyDoseTotal > 0
+      ? `${Number.isInteger(dailyDoseTotal) ? dailyDoseTotal : dailyDoseTotal.toFixed(1)}/day`
+      : "schedule";
 
   return (
-    <motion.div
+    <motion.article
       layout
-      initial={{ opacity: 0, y: 16 }}
+      initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      className={`group relative overflow-hidden rounded-[24px] border ${
-        isLow || isOutOfStock
-          ? "border-rose-500/40 shadow-rose-500/10"
-          : isWarning
-          ? "border-amber-500/40 shadow-amber-500/10"
-          : `${theme.border} ${theme.borderHover} shadow-black/5`
-      } bg-card p-5 sm:p-5.5 shadow-sm transition-all duration-200 hover:shadow-lg`}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={{
+        duration: 0.42,
+        delay: Math.min(index * 0.045, 0.28),
+        ease: [0.22, 1, 0.36, 1],
+      }}
+      className={`ms-med-card ${cardStateCls} group p-5 sm:p-6`}
     >
-      {/* Soft ambient theme glow */}
-      <div className={`absolute inset-0 bg-gradient-to-br ${theme.bgGlow} pointer-events-none opacity-80 group-hover:opacity-100 transition-opacity`} />
-
-      {/* Vertical accent indicator bar */}
+      {/* Subtle corner light falloff */}
       <div
-        className={`absolute left-0 top-3.5 bottom-3.5 w-1.25 rounded-r-full ${
-          isLow || isOutOfStock ? "bg-rose-500" : isWarning ? "bg-amber-500" : theme.accentBar
-        } opacity-90`}
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -left-20 h-60 w-60 rounded-full"
+        style={{
+          background: `radial-gradient(circle, ${falloffColor} 0%, transparent 72%)`,
+        }}
       />
 
-      <div className="relative z-10 flex items-start gap-4">
-        {/* Progress Ring with elevated Gradient Icon Avatar */}
-        <div className="relative flex-shrink-0">
-          <StockRing
-            current={current}
-            total={total}
-            size={76}
-            strokeWidth={6}
-            color={isLow || isOutOfStock ? "#ef4444" : isWarning ? "#f59e0b" : theme.ring}
-            critical={isLow || isOutOfStock}
-            warning={isWarning}
-          />
-          {/* Center icon */}
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center bg-gradient-to-br ${theme.gradient} text-white shadow-md shadow-black/10 border border-white/20 group-hover:scale-105 transition-transform duration-200`}
-            >
-              <IconComp className="size-5 text-white" />
-            </div>
-          </div>
-        </div>
-
-        {/* Info */}
-        <div className="flex-1 min-w-0 pt-0.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="text-[17px] font-bold tracking-tight text-foreground leading-tight truncate">
-                  {medicine.name}
-                </h3>
-                {medicine.dosage && (
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${theme.bgLight} ${theme.text} border ${theme.border}`}>
-                    {medicine.dosage}
-                  </span>
-                )}
-              </div>
-              {medicine.genericName && (
-                <p className="text-[11px] text-muted-foreground/80 italic truncate mt-0.5">{medicine.genericName}</p>
-              )}
-            </div>
-            <span className={`flex-shrink-0 text-[9px] font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-full border ${statusLabel.cls} flex items-center gap-1.5 shadow-xs`}>
-              <span className={`size-1.5 rounded-full ${statusLabel.dot} ${statusLabel.pulse ? "animate-pulse" : ""}`} />
-              {statusLabel.text}
+      <div className="relative z-[3]">
+        {/* Row 0: Precision Index Strip */}
+        <div className="flex items-center justify-between gap-3 pb-3.5 mb-4 border-b border-border/50">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="editorial-mono text-[10px] text-muted-foreground/75 shrink-0">
+              {String(index + 1).padStart(2, "0")} // VAULT
             </span>
-          </div>
-
-          {/* Pill & Dose count */}
-          <div className="mt-2.5 flex items-baseline gap-2 flex-wrap">
-            <span className={`text-3xl font-black leading-none ${
-              isLow || isOutOfStock ? "text-rose-500" : isWarning ? "text-amber-500" : "text-foreground"
-            }`}>
-              {current}
-            </span>
-            <span className="text-xs font-bold text-muted-foreground">
-              {medicine.unit || "units"} left
-            </span>
-            {dosesRemaining !== null && (
-              <span className={`text-[11px] font-bold ${theme.text} ${theme.bgLight} border ${theme.border} px-2.5 py-0.5 rounded-lg`}>
-                {dosesRemaining} {dosesRemaining === 1 ? "dose" : "doses"}
+            {medicine.dosage && (
+              <span className="editorial-mono text-[9.5px] px-2.5 py-0.5 rounded-full bg-secondary/80 border border-border/70 text-foreground/80 truncate max-w-[140px]">
+                {medicine.dosage}
               </span>
             )}
-            <span className="text-xs text-muted-foreground/60 font-medium">({pct}%)</span>
           </div>
 
-          {/* Linear Stock Progress Bar */}
-          <div className="mt-2.5">
-            <div className="h-1.5 w-full bg-muted/40 rounded-full overflow-hidden">
+          <span
+            className={`editorial-mono text-[9px] px-2.5 py-1 rounded-full border ${statusLabel.cls} inline-flex items-center gap-1.5 shrink-0`}
+          >
+            <span className={`size-1.5 rounded-full ${statusLabel.dot}`} />
+            {statusLabel.text}
+          </span>
+        </div>
+
+        {/* Row 1: Orbital Ring + Identity */}
+        <div className="flex items-center gap-4">
+          <div className="relative flex-shrink-0">
+            <StockRing
+              current={current}
+              total={total}
+              size={76}
+              strokeWidth={4.5}
+              color={isCritical ? "#e11d48" : isWarning ? "#d97706" : theme.ring}
+              critical={isCritical}
+              warning={isWarning}
+            />
+            <div className="absolute inset-0 flex items-center justify-center">
               <div
-                className={`h-full rounded-full transition-all duration-500 ${
-                  isLow || isOutOfStock ? "bg-rose-500" : isWarning ? "bg-amber-500" : theme.accentBar
-                }`}
-                style={{ width: `${Math.min(100, Math.max(3, pct))}%` }}
-              />
+                className={`ms-med-tile w-10 h-10 flex items-center justify-center ${theme.bgLight} ${theme.text} border ${theme.border}`}
+              >
+                <IconComp className="size-[18px]" />
+              </div>
             </div>
           </div>
 
-          {/* Days remaining and frequency subtitle */}
-          {daysRemaining !== null && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-              <div className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                isLow || isOutOfStock ? "text-rose-600 dark:text-rose-400" : isWarning ? "text-amber-600 dark:text-amber-400" : "text-foreground/80"
-              }`}>
-                <Clock size={12} className="shrink-0" />
-                <span>
-                  {isOutOfStock
-                    ? "⛔ No doses left"
-                    : `~${daysRemaining} day${daysRemaining !== 1 ? "s" : ""} of supply`}
-                </span>
-              </div>
-              <span className="text-[10px] text-muted-foreground/75">
-                · {medicine.frequencyPerDay || 1} dose{(medicine.frequencyPerDay || 1) !== 1 ? "s" : ""}/day ({medicine.dosagePerDose || 1} {medicine.unit || "unit"}/dose
-                {dailyDoseTotal && dailyDoseTotal > 0 ? ` · ${dailyDoseTotal}/day` : ""})
-              </span>
-            </div>
-          )}
+          <div className="flex-1 min-w-0">
+            <h3 className="text-[19.5px] font-medium tracking-[-0.03em] leading-[1.15] text-foreground truncate">
+              {medicine.name}
+            </h3>
+            {medicine.genericName && (
+              <p className="editorial-serif text-[14.5px] text-muted-foreground truncate mt-0.5">
+                {medicine.genericName}
+              </p>
+            )}
+            <p className="text-[11.5px] text-muted-foreground/80 mt-1 editorial-tabular truncate">
+              {isOutOfStock
+                ? "Depleted · refill required"
+                : `${medicine.frequencyPerDay || 1} dose${(medicine.frequencyPerDay || 1) !== 1 ? "s" : ""}/day · ${medicine.dosagePerDose || 1} ${medicine.unit || "unit"}/dose`}
+            </p>
+          </div>
         </div>
-      </div>
 
-      {/* Desktop Card Actions */}
-      <div className="hidden sm:flex mt-4 items-center justify-between pt-2.5 border-t border-border/40 gap-2 flex-wrap">
-        <a
-          href={`/medicine/${encodeURIComponent(medicine.name)}`}
-          className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground hover:text-primary transition-colors"
-        >
-          <Info className="size-3.5 text-primary" /> FDA Safety & Storage
-        </a>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onFindPharmacy}
-            title="Find nearest NDA-licensed pharmacies to refill"
-            className="flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 min-h-[38px] rounded-xl border border-teal-500/30 bg-teal-500/10 hover:bg-teal-500/20 text-teal-700 dark:text-teal-300 transition-all active:scale-95 shadow-xs"
-          >
-            <Compass className="size-3.5 text-teal-600 dark:text-teal-400" />
-            <span>Find NDA Pharmacy</span>
-          </button>
-
-          <button
-            onClick={onRefill}
-            className={`flex items-center gap-1.5 text-[12px] font-bold px-4 py-2 min-h-[38px] rounded-xl border transition-all active:scale-95 ${
-              isLow || isOutOfStock
-                ? "bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/25 hover:bg-rose-600"
-                : "bg-primary text-primary-foreground border-primary shadow-xs hover:bg-primary/90"
-            }`}
-          >
-            <RefreshCw className="size-3.5" />
-            <span>Refill Stock</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Card Actions */}
-      <div className="sm:hidden mt-4 flex items-center gap-2.5 pt-3 border-t border-border/40">
-        <button
-          onClick={onRefill}
-          className={`flex-1 flex items-center justify-center gap-2 text-[13px] font-bold uppercase tracking-wider px-4 py-2.5 rounded-xl border transition-all active:scale-95 min-h-[46px] ${
-            isLow || isOutOfStock
-              ? "bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/20"
-              : "bg-primary text-primary-foreground border-primary shadow-sm"
-          }`}
-        >
-          <RefreshCw className="size-4" />
-          <span>Refill Stock</span>
-        </button>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              className="rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/50 border border-border/50 transition-all active:scale-90 h-[46px] w-[46px] shrink-0 flex items-center justify-center"
-              aria-label="Stock options"
+        {/* Row 2: 3-Column Hairline-Divided Tabular Telemetry Strip */}
+        <div className="mt-4 grid grid-cols-3 divide-x divide-border/60 rounded-2xl bg-secondary/35 border border-border/50 py-3">
+          <div className="px-3 text-center">
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/80 tracking-[0.16em]">
+              Supply
+            </p>
+            <p
+              className={`editorial-tabular text-[26px] font-light tracking-[-0.03em] leading-tight mt-0.5 ${
+                isCritical
+                  ? "text-rose-600 dark:text-rose-400"
+                  : isWarning
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-foreground"
+              }`}
             >
-              <MoreVertical size={20} />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuItem
+              {current}
+            </p>
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/75 truncate">
+              {medicine.unit || "units"}
+            </p>
+          </div>
+
+          <div className="px-3 text-center">
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/80 tracking-[0.16em]">
+              Doses
+            </p>
+            <p className="editorial-tabular text-[22px] font-normal tracking-[-0.025em] leading-[31px] text-foreground mt-0.5">
+              {dosesRemaining ?? "—"}
+            </p>
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/75">
+              Remaining
+            </p>
+          </div>
+
+          <div className="px-3 text-center">
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/80 tracking-[0.16em]">
+              Runway
+            </p>
+            <p
+              className={`editorial-tabular text-[22px] font-normal tracking-[-0.025em] leading-[31px] mt-0.5 ${
+                isCritical
+                  ? "text-rose-600 dark:text-rose-400"
+                  : isWarning
+                    ? "text-amber-600 dark:text-amber-400"
+                    : "text-foreground"
+              }`}
+            >
+              {isOutOfStock ? "0d" : daysRemaining !== null ? `~${daysRemaining}d` : "—"}
+            </p>
+            <p className="editorial-mono text-[8.5px] text-muted-foreground/75 truncate">
+              {dailyLabel}
+            </p>
+          </div>
+        </div>
+
+        {/* Row 3: Calibrated Supply Track */}
+        <div className="mt-4 flex items-center gap-3">
+          <div className="relative h-1 flex-1 bg-secondary rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-[width] duration-600 ease-out ${
+                isCritical ? "bg-rose-500" : isWarning ? "bg-amber-500" : "bg-emerald-500"
+              }`}
+              style={{ width: `${Math.min(100, Math.max(3, pct))}%` }}
+            />
+            <span aria-hidden="true" className="absolute left-1/4 top-0 h-full w-px bg-background/70" />
+            <span aria-hidden="true" className="absolute left-1/2 top-0 h-full w-px bg-background/70" />
+            <span aria-hidden="true" className="absolute left-3/4 top-0 h-full w-px bg-background/70" />
+          </div>
+          <span className="editorial-mono editorial-tabular text-[9.5px] text-muted-foreground shrink-0">
+            {pct}%
+          </span>
+        </div>
+
+        {/* Row 4: Desktop Actions */}
+        <div className="hidden sm:flex mt-4 items-center justify-between pt-3.5 border-t border-border/55 gap-3 flex-wrap">
+          <a
+            href={`/medicine/${encodeURIComponent(medicine.name)}`}
+            className="group/link inline-flex items-center gap-1.5 text-[12px] font-medium text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <Info className="size-3.5 text-primary" />
+            <span>FDA Safety & Storage</span>
+            <ArrowRight className="size-3 transition-transform duration-200 group-hover/link:translate-x-0.5" />
+          </a>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
               onClick={onFindPharmacy}
-              className="text-xs font-semibold gap-2 py-2 text-teal-700 dark:text-teal-300 focus:text-teal-700"
+              title="Find nearest NDA-licensed pharmacies to refill"
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium px-4 min-h-[40px] rounded-full border border-border/75 bg-secondary/50 hover:bg-secondary text-foreground transition-colors active:scale-[0.97]"
             >
               <Compass className="size-3.5 text-teal-600 dark:text-teal-400" />
               <span>Find NDA Pharmacy</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem asChild className="text-xs font-semibold gap-2 py-2">
-              <a
-                href={`/medicine/${encodeURIComponent(medicine.name)}`}
-                className="flex items-center gap-2 w-full"
+            </button>
+
+            <button
+              type="button"
+              onClick={onRefill}
+              className={`ms-roll-pill min-h-[40px] ${
+                isCritical
+                  ? "bg-rose-500 text-white hover:bg-rose-600"
+                  : "bg-foreground text-background hover:brightness-105"
+              }`}
+            >
+              <span className="ms-roll-pill__window">
+                <span className="ms-roll-pill__track">
+                  <span>Refill Stock</span>
+                  <span aria-hidden="true">Refill Stock</span>
+                </span>
+              </span>
+              <span
+                className={`ms-roll-pill__chip ${
+                  isCritical ? "bg-white text-rose-500" : "bg-background text-foreground"
+                }`}
+                aria-hidden="true"
               >
-                <Info className="size-3.5 text-primary" />
-                <span>FDA Safety & Storage</span>
-              </a>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <ArrowRight size={13} />
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Row 4: Mobile Actions */}
+        <div className="sm:hidden mt-4 flex items-center gap-2.5 pt-3.5 border-t border-border/55">
+          <button
+            type="button"
+            onClick={onRefill}
+            className={`ms-roll-pill flex-1 min-h-[46px] ${
+              isCritical
+                ? "bg-rose-500 text-white"
+                : "bg-foreground text-background"
+            }`}
+          >
+            <span className="ms-roll-pill__window">
+              <span className="ms-roll-pill__track">
+                <span>Refill Stock</span>
+                <span aria-hidden="true">Refill Stock</span>
+              </span>
+            </span>
+            <span
+              className={`ms-roll-pill__chip ${
+                isCritical ? "bg-white text-rose-500" : "bg-background text-foreground"
+              }`}
+              aria-hidden="true"
+            >
+              <ArrowRight size={13} />
+            </span>
+          </button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="rounded-full text-muted-foreground hover:text-foreground hover:bg-secondary/80 border border-border/70 transition-colors active:scale-95 h-[46px] w-[46px] shrink-0 flex items-center justify-center"
+                aria-label="Stock options"
+              >
+                <MoreVertical size={18} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem
+                onClick={onFindPharmacy}
+                className="text-xs font-medium gap-2 py-2 text-teal-700 dark:text-teal-300 focus:text-teal-700"
+              >
+                <Compass className="size-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Find NDA Pharmacy</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild className="text-xs font-medium gap-2 py-2">
+                <a
+                  href={`/medicine/${encodeURIComponent(medicine.name)}`}
+                  className="flex items-center gap-2 w-full"
+                >
+                  <Info className="size-3.5 text-primary" />
+                  <span>FDA Safety & Storage</span>
+                </a>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
-    </motion.div>
+    </motion.article>
   );
 }
 
@@ -613,35 +732,44 @@ function UntrackedCard({ medicine, onSetup }: { medicine: Medicine; onSetup: () 
   const IconComp = iconMap[medicine.icon || "pill"] || Pill;
 
   return (
-    <motion.div
+    <motion.article
       layout
-      initial={{ opacity: 0, y: 8 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      className={`group relative overflow-hidden flex items-center gap-3.5 p-4 rounded-2xl border ${theme.border} bg-card transition-all hover:shadow-md ${theme.borderHover}`}
+      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+      className="ms-med-card group rounded-[20px] p-4"
     >
-      <div className={`absolute left-0 top-2.5 bottom-2.5 w-1 rounded-r-full ${theme.accentBar} opacity-80`} />
-      <div className={`flex-shrink-0 w-11 h-11 rounded-2xl flex items-center justify-center bg-gradient-to-br ${theme.gradient} text-white shadow-sm border border-white/20`}>
-        <IconComp className="size-5 text-white" />
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2 flex-wrap">
-          <p className="text-sm font-bold text-foreground truncate">{medicine.name}</p>
-          {medicine.dosage && (
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${theme.bgLight} ${theme.text} border ${theme.border}`}>
-              {medicine.dosage}
-            </span>
-          )}
+      <div className="relative z-[3] flex items-center gap-3.5">
+        <div
+          className={`ms-med-tile flex-shrink-0 w-[42px] h-[42px] flex items-center justify-center ${theme.bgLight} ${theme.text} border ${theme.border}`}
+        >
+          <IconComp className="size-[18px]" />
         </div>
-        <p className="text-[11px] text-muted-foreground mt-0.5">Stock not tracked in Med Vault</p>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-[15px] font-medium tracking-[-0.02em] text-foreground truncate">
+              {medicine.name}
+            </p>
+            {medicine.dosage && (
+              <span className="editorial-mono text-[9px] px-2 py-0.5 rounded-full bg-secondary/80 border border-border/70 text-foreground/75">
+                {medicine.dosage}
+              </span>
+            )}
+          </div>
+          <p className="text-[11.5px] text-muted-foreground mt-0.5">
+            Not calibrated in Med Vault
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onSetup}
+          className="group/setup inline-flex items-center gap-1.5 text-[11.5px] font-medium text-teal-700 dark:text-teal-300 bg-teal-500/10 border border-teal-500/25 hover:bg-teal-500/18 px-3.5 min-h-[38px] rounded-full flex-shrink-0 transition-colors active:scale-[0.97]"
+        >
+          <span>Track Stock</span>
+          <ArrowRight className="size-3 transition-transform duration-200 group-hover/setup:translate-x-0.5" />
+        </button>
       </div>
-      <button
-        onClick={onSetup}
-        className="flex items-center gap-1.5 text-[11px] font-bold text-teal-700 dark:text-teal-300 bg-teal-500/10 border border-teal-500/25 hover:bg-teal-500/20 px-3 py-1.5 rounded-xl flex-shrink-0 transition-all active:scale-95 shadow-xs"
-      >
-        <span>Track Stock</span>
-        <ChevronRight className="size-3.5" />
-      </button>
-    </motion.div>
+    </motion.article>
   );
 }
 
@@ -1030,7 +1158,7 @@ export default function MedVaultPage() {
                       if (orderA !== orderB) return orderA - orderB;
                       return (a.medicine.currentQuantity ?? 0) - (b.medicine.currentQuantity ?? 0);
                     })
-                    .map(({ medicine, status }) => {
+                    .map(({ medicine, status }, idx) => {
                       const days = status?.daysRemaining ?? null;
                       const isCritical = (medicine.currentQuantity ?? 0) === 0 || (status?.isLow ?? false);
                       const isWarn = status?.isWarning ?? false;
@@ -1038,6 +1166,7 @@ export default function MedVaultPage() {
                       return (
                         <StockCard
                           key={medicine.id}
+                          index={idx}
                           medicine={medicine}
                           daysRemaining={days}
                           dosesRemaining={status?.dosesRemaining ?? null}

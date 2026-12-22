@@ -8,11 +8,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.os.UserManager
-import androidx.core.content.ContextCompat
-import androidx.work.BackoffPolicy
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.dawainnovation.lens.MainActivity
 import com.dawainnovation.lens.core.data.db.DawaDatabase
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 class BootReceiver : BroadcastReceiver() {
@@ -79,6 +73,8 @@ class BootReceiver : BroadcastReceiver() {
                         genericBody = if (e.dose.isNotBlank()) "Dose: ${e.dose}" else "You have a scheduled medication dose.",
                         patientId = e.patientId,
                         patientName = e.patientName,
+                        medicineName = e.medicineName,
+                        dose = e.dose,
                     )
                 }
                 NativeRecurrenceStore.saveReminders(context, activeReminders)
@@ -120,28 +116,9 @@ class BootReceiver : BroadcastReceiver() {
         )
 
         if (stored.any { it.enabled }) {
-            runCatching {
-                val gi = Intent(context, AdherenceGuardianService::class.java).apply {
-                    action = AdherenceGuardianService.ACTION_START
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    ContextCompat.startForegroundService(context, gi)
-                } else {
-                    context.startService(gi)
-                }
-            }
+            NativeAlarmManager(context).startGuardianService()
         }
 
-        runCatching {
-            val req = PeriodicWorkRequestBuilder<MissedDoseWorker>(15, TimeUnit.MINUTES)
-                .addTag("missed_dose_check")
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
-                .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                "missed_dose_check",
-                ExistingPeriodicWorkPolicy.KEEP,
-                req,
-            )
-        }
+        MissedDoseWorker.enqueuePeriodic(context)
     }
 }

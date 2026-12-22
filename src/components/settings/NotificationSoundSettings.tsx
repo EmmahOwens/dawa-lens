@@ -16,7 +16,9 @@ import {
   SkipForward,
   Music2,
   Sliders,
-  Check,
+  Bell,
+  BellOff,
+  ChevronDown,
   LucideIcon,
 } from "@/lib/icons";
 import { Switch } from "@/components/ui/switch";
@@ -32,6 +34,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   soundService,
   AVAILABLE_SOUNDS,
@@ -51,14 +60,52 @@ const categoryIconMap: Record<SoundCategoryKey, LucideIcon> = {
   refill: Package,
 };
 
-const categoryColorMap: Record<SoundCategoryKey, { bg: string; text: string; border: string }> = {
-  medication: { bg: "bg-primary/10", text: "text-primary", border: "border-primary/20" },
-  hydration: { bg: "bg-cyan-500/10", text: "text-cyan-500", border: "border-cyan-500/20" },
-  quotes: { bg: "bg-amber-500/10", text: "text-amber-500", border: "border-amber-500/20" },
-  taken: { bg: "bg-emerald-500/10", text: "text-emerald-500", border: "border-emerald-500/20" },
-  skipped: { bg: "bg-slate-500/10", text: "text-slate-400", border: "border-slate-500/20" },
-  missed: { bg: "bg-rose-500/10", text: "text-rose-500", border: "border-rose-500/20" },
-  refill: { bg: "bg-violet-500/10", text: "text-violet-500", border: "border-violet-500/20" },
+const categoryToneMap: Record<SoundCategoryKey, { bg: string; text: string; border: string }> = {
+  medication: {
+    bg: "bg-primary/10",
+    text: "text-primary",
+    border: "border-primary/20",
+  },
+  hydration: {
+    bg: "bg-teal-500/10",
+    text: "text-teal-600 dark:text-teal-400",
+    border: "border-teal-500/20",
+  },
+  quotes: {
+    bg: "bg-amber-500/10",
+    text: "text-amber-600 dark:text-amber-400",
+    border: "border-amber-500/20",
+  },
+  taken: {
+    bg: "bg-emerald-500/10",
+    text: "text-emerald-600 dark:text-emerald-400",
+    border: "border-emerald-500/20",
+  },
+  skipped: {
+    bg: "bg-slate-500/10",
+    text: "text-slate-600 dark:text-slate-400",
+    border: "border-slate-500/20",
+  },
+  missed: {
+    bg: "bg-rose-500/10",
+    text: "text-rose-600 dark:text-rose-400",
+    border: "border-rose-500/20",
+  },
+  refill: {
+    bg: "bg-indigo-500/10",
+    text: "text-indigo-600 dark:text-indigo-400",
+    border: "border-indigo-500/20",
+  },
+};
+
+const GENTLE_PRESET: Record<SoundCategoryKey, string> = {
+  medication: "bell",
+  hydration: "long-pop",
+  quotes: "uplifting-flute",
+  taken: "positive",
+  skipped: "silent",
+  missed: "bell",
+  refill: "guitar",
 };
 
 export const NotificationSoundSettings: React.FC = () => {
@@ -101,8 +148,7 @@ export const NotificationSoundSettings: React.FC = () => {
   };
 
   const handleVolumeChange = (values: number[]) => {
-    const vol = values[0];
-    soundService.setVolume(vol);
+    soundService.setVolume(values[0]);
   };
 
   const handleSoundSelect = (category: SoundCategoryKey, soundId: string) => {
@@ -143,8 +189,21 @@ export const NotificationSoundSettings: React.FC = () => {
     });
   };
 
+  const handleApplyGentlePreset = () => {
+    soundService.setEnabled(true);
+    (Object.keys(GENTLE_PRESET) as SoundCategoryKey[]).forEach((key) => {
+      soundService.setCategorySound(key, GENTLE_PRESET[key]);
+    });
+    soundService.stopSound();
+    setActivePreview(null);
+    toast({
+      title: "Gentle & Minimal Preset Applied",
+      description: "Soft chimes enabled for reminders; skipped-dose cues silenced.",
+    });
+  };
+
   const getSoundLabel = (soundId: string) => {
-    if (soundId === "silent") return "Silent (No Sound)";
+    if (soundId === "silent") return "Silent";
     if (soundId === "default") return "System Default";
     const found = AVAILABLE_SOUNDS.find((s) => s.id === soundId);
     return found ? found.name : "Custom Tone";
@@ -152,131 +211,193 @@ export const NotificationSoundSettings: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-primary/10 text-primary">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="ms-med-tile w-10 h-10 bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
             <Music2 size={18} />
           </div>
-          <div>
-            <h3 className="font-bold text-foreground">Notification Sounds & Audio Alerts</h3>
-            <p className="text-[11px] text-muted-foreground">
-              Customize audio chimes for medication doses, hydration, wellness habits, and alerts
+          <div className="min-w-0">
+            <h3 className="editorial-display text-[20px] sm:text-[22px] font-medium text-foreground leading-tight">
+              Notification Sounds &amp; Audio Alerts
+            </h3>
+            <p className="text-[12.5px] text-muted-foreground mt-0.5">
+              Customize chimes for reminders, hydration, wellness nudges, and dose confirmations.
             </p>
           </div>
         </div>
 
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={handleResetDefaults}
-          className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground rounded-xl flex items-center gap-1.5"
-          title="Reset to recommended sounds"
-        >
-          <RotateCcw size={12} />
-          <span className="hidden sm:inline">Reset Defaults</span>
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="rounded-full h-9 px-3.5 text-[12px] font-medium border-border/80 bg-secondary/40 hover:bg-secondary shrink-0 gap-1.5"
+              aria-label="Audio presets"
+            >
+              <Sliders size={13} className="text-primary" />
+              <span className="hidden sm:inline">Presets</span>
+              <ChevronDown size={13} className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56 rounded-2xl p-1.5">
+            <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-2.5 py-1.5">
+              Chime Profiles
+            </div>
+            <DropdownMenuItem
+              onClick={handleResetDefaults}
+              className="rounded-xl text-[12.5px] gap-2.5 cursor-pointer py-2"
+            >
+              <Bell size={14} className="text-primary" />
+              <div className="min-w-0">
+                <p className="font-medium leading-none">Recommended Clinical</p>
+                <p className="text-[10.5px] text-muted-foreground mt-0.5">Balanced default chimes</p>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={handleApplyGentlePreset}
+              className="rounded-xl text-[12.5px] gap-2.5 cursor-pointer py-2"
+            >
+              <Sparkles size={14} className="text-emerald-600 dark:text-emerald-400" />
+              <div className="min-w-0">
+                <p className="font-medium leading-none">Gentle &amp; Minimal</p>
+                <p className="text-[10.5px] text-muted-foreground mt-0.5">Soft tones, skips silenced</p>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => handleToggleEnabled(false)}
+              className="rounded-xl text-[12.5px] gap-2.5 cursor-pointer py-2"
+            >
+              <BellOff size={14} className="text-muted-foreground" />
+              <div className="min-w-0">
+                <p className="font-medium leading-none">Mute All Alerts</p>
+                <p className="text-[10.5px] text-muted-foreground mt-0.5">Silence every notification</p>
+              </div>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={handleResetDefaults}
+              className="rounded-xl text-[12.5px] gap-2.5 cursor-pointer py-2 text-muted-foreground focus:text-foreground"
+            >
+              <RotateCcw size={14} />
+              <span>Reset to Defaults</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
-      {/* Master Enable / Disable Banner */}
-      <div className="p-4 rounded-2xl bg-muted/30 border border-border/50 flex items-center justify-between gap-3 transition-all hover:bg-muted/50">
-        <div className="flex items-center gap-3 min-w-0">
-          <div
-            className={`p-2 rounded-xl shrink-0 transition-colors ${
-              preferences.enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"
-            }`}
-          >
-            {preferences.enabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <p className="text-sm font-bold text-foreground">Audio Notifications</p>
-              <span
-                className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                  preferences.enabled
-                    ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                    : "bg-muted text-muted-foreground border border-border"
-                }`}
-              >
-                {preferences.enabled ? "Active" : "Muted"}
-              </span>
+      {/* Master Audio Enable + Volume Tray */}
+      <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden">
+        <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`ms-med-tile w-9 h-9 border shrink-0 flex items-center justify-center transition-colors ${
+                preferences.enabled
+                  ? "bg-primary/10 border-primary/20 text-primary"
+                  : "bg-muted border-border text-muted-foreground"
+              }`}
+            >
+              {preferences.enabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
             </div>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              {preferences.enabled
-                ? "Plays distinct audio chimes for scheduled alarms and in-app dose actions"
-                : "All reminder and feedback sounds are silenced"}
-            </p>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <p className="text-[14px] font-medium text-foreground">Audio Notifications</p>
+                <span
+                  className={`inline-flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                    preferences.enabled
+                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20"
+                      : "bg-muted text-muted-foreground border-border"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      preferences.enabled ? "bg-emerald-500" : "bg-muted-foreground/60"
+                    }`}
+                  />
+                  {preferences.enabled ? "Active" : "Muted"}
+                </span>
+              </div>
+              <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                {preferences.enabled
+                  ? "Distinct chimes play for scheduled alarms and dose actions."
+                  : "All reminder and confirmation sounds are silenced."}
+              </p>
+            </div>
           </div>
+          <Switch
+            checked={preferences.enabled}
+            onCheckedChange={handleToggleEnabled}
+            aria-label="Toggle notification sounds"
+          />
         </div>
-        <Switch
-          checked={preferences.enabled}
-          onCheckedChange={handleToggleEnabled}
-          aria-label="Toggle notification sounds"
-        />
+
+        <AnimatePresence initial={false}>
+          {preferences.enabled && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              className="px-4 py-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="editorial-mono text-[9.5px] text-muted-foreground">
+                  Notification Volume
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono tabular-nums text-[12px] text-foreground font-medium">
+                    {Math.round(preferences.volume * 100)}%
+                  </span>
+                  {(() => {
+                    const primarySoundId =
+                      preferences.categories.medication !== "silent" &&
+                      preferences.categories.medication !== "default"
+                        ? preferences.categories.medication
+                        : "positive";
+                    const isVolumeTesting = activePreview?.category === "volume_test";
+                    return (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handlePreviewToggle("volume_test", primarySoundId)}
+                        className="h-7 px-2.5 text-[11px] font-medium rounded-full border-border/80 bg-background/80 hover:bg-background"
+                      >
+                        {isVolumeTesting ? (
+                          <Square size={10} className="mr-1.5 fill-current text-primary" />
+                        ) : (
+                          <Play size={10} className="mr-1.5 fill-current text-primary" />
+                        )}
+                        {isVolumeTesting ? "Stop" : "Test"}
+                      </Button>
+                    );
+                  })()}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <Volume1 size={15} className="text-muted-foreground shrink-0" />
+                <Slider
+                  value={[preferences.volume]}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  onValueChange={handleVolumeChange}
+                  className="flex-1"
+                  aria-label="Notification volume"
+                />
+                <Volume2 size={15} className="text-foreground shrink-0" />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
-      {/* Volume Slider Control */}
-      {preferences.enabled && (
-        <motion.div
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: "auto" }}
-          exit={{ opacity: 0, height: 0 }}
-          className="p-4 rounded-2xl bg-muted/20 border border-border/50 space-y-3"
-        >
-          <div className="flex items-center justify-between text-xs">
-            <div className="flex items-center gap-2 text-foreground font-semibold">
-              <Sliders size={14} className="text-primary" />
-              <span>Notification Volume</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-xs text-muted-foreground font-medium">
-                {Math.round(preferences.volume * 100)}%
-              </span>
-              {(() => {
-                const primarySoundId =
-                  preferences.categories.medication !== "silent" && preferences.categories.medication !== "default"
-                    ? preferences.categories.medication
-                    : "mixkit-positive-notification-951";
-                const isVolumeTesting = activePreview?.category === "volume_test";
-                return (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handlePreviewToggle("volume_test", primarySoundId)}
-                    className="h-7 px-2 text-[11px] font-bold rounded-lg"
-                  >
-                    {isVolumeTesting ? (
-                      <Square size={11} className="mr-1 fill-current text-primary" />
-                    ) : (
-                      <Play size={11} className="mr-1 fill-current text-primary" />
-                    )}
-                    Test
-                  </Button>
-                );
-              })()}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <Volume1 size={16} className="text-muted-foreground shrink-0" />
-            <Slider
-              value={[preferences.volume]}
-              min={0}
-              max={1}
-              step={0.05}
-              onValueChange={handleVolumeChange}
-              className="flex-1"
-              aria-label="Notification volume"
-            />
-            <Volume2 size={16} className="text-foreground shrink-0" />
-          </div>
-        </motion.div>
-      )}
-
-      {/* Categories Sound Selectors */}
-      <div className="space-y-2.5">
+      {/* Hairline-Divided Sound Category Studio */}
+      <div className="rounded-2xl border border-border/60 bg-secondary/20 divide-y divide-border/50 overflow-hidden">
         {SOUND_CATEGORIES.map((cat) => {
           const Icon = categoryIconMap[cat.key];
-          const color = categoryColorMap[cat.key];
+          const tone = categoryToneMap[cat.key];
           const selectedSoundId = preferences.categories[cat.key] || cat.defaultSoundId;
           const isPlaying =
             activePreview?.category === cat.key &&
@@ -286,72 +407,79 @@ export const NotificationSoundSettings: React.FC = () => {
           return (
             <div
               key={cat.key}
-              className={`p-3.5 rounded-2xl border transition-all ${
-                isPlaying
-                  ? "bg-primary/5 border-primary/40 shadow-sm"
-                  : "bg-muted/20 border-border/50 hover:bg-muted/30"
+              className={`px-4 py-3.5 transition-colors ${
+                isPlaying ? "bg-primary/[0.06]" : "hover:bg-secondary/35"
               }`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {/* Category Info */}
-                <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <div className={`p-2.5 rounded-xl shrink-0 border ${color.bg} ${color.text} ${color.border}`}>
-                    <Icon size={16} />
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`ms-med-tile w-9 h-9 shrink-0 border flex items-center justify-center ${tone.bg} ${tone.text} ${tone.border}`}
+                  >
+                    <Icon size={15} />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <h4 className="text-sm font-bold text-foreground tracking-tight">
+                      <h4 className="text-[13.5px] font-medium text-foreground tracking-tight">
                         {cat.label}
                       </h4>
                       {selectedSoundId === "silent" && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground uppercase">
+                        <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground border border-border/60">
                           Silent
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-muted-foreground line-clamp-1 mt-0.5">
+                    <p className="text-[11.5px] text-muted-foreground line-clamp-1 mt-0.5">
                       {cat.description}
                     </p>
                   </div>
                 </div>
 
-                {/* Sound Dropdown & Play Preview Button */}
-                <div className="flex items-center gap-2 self-end sm:self-center shrink-0 w-full sm:w-auto">
-                  <div className="flex-1 sm:w-56">
+                <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                  <div className="flex-1 sm:w-52">
                     <Select
                       value={selectedSoundId}
                       onValueChange={(val) => handleSoundSelect(cat.key, val)}
                       disabled={!preferences.enabled}
                     >
-                      <SelectTrigger className="h-9 rounded-xl text-xs font-semibold bg-background border-border/80">
+                      <SelectTrigger className="h-9 rounded-full text-[12px] font-medium bg-background/90 border-border/75 px-3.5">
                         <SelectValue placeholder="Select tone">
                           {getSoundLabel(selectedSoundId)}
                         </SelectValue>
                       </SelectTrigger>
-                      <SelectContent className="max-h-72 rounded-xl">
+                      <SelectContent className="max-h-72 rounded-2xl">
                         <SelectGroup>
-                          <SelectLabel className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
+                          <SelectLabel className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">
                             Standard Options
                           </SelectLabel>
-                          <SelectItem value="default" className="text-xs font-medium">
-                            🔔 System Default Tone
+                          <SelectItem value="default" className="text-[12px] font-medium rounded-xl">
+                            <span className="inline-flex items-center gap-2">
+                              <Bell size={13} className="text-primary" />
+                              System Default Tone
+                            </span>
                           </SelectItem>
-                          <SelectItem value="silent" className="text-xs font-medium text-muted-foreground">
-                            🔕 Silent (No Sound)
+                          <SelectItem
+                            value="silent"
+                            className="text-[12px] font-medium text-muted-foreground rounded-xl"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <BellOff size={13} />
+                              Silent (No Sound)
+                            </span>
                           </SelectItem>
                         </SelectGroup>
 
                         <SelectSeparator />
 
                         <SelectGroup>
-                          <SelectLabel className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">
+                          <SelectLabel className="text-[10px] uppercase font-semibold text-muted-foreground tracking-wider">
                             Custom Tones ({AVAILABLE_SOUNDS.length})
                           </SelectLabel>
                           {AVAILABLE_SOUNDS.map((sound) => (
-                            <SelectItem key={sound.id} value={sound.id} className="text-xs">
-                              <div className="flex items-center justify-between w-full gap-2">
-                                <span className="font-semibold">{sound.name}</span>
-                                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                            <SelectItem key={sound.id} value={sound.id} className="text-[12px] rounded-xl">
+                              <div className="flex items-center justify-between w-full gap-3">
+                                <span className="font-medium">{sound.name}</span>
+                                <span className="text-[9.5px] px-2 py-0.5 rounded-full bg-secondary text-muted-foreground">
                                   {sound.categoryTag}
                                 </span>
                               </div>
@@ -362,25 +490,28 @@ export const NotificationSoundSettings: React.FC = () => {
                     </Select>
                   </div>
 
-                  {/* Preview Play/Stop Button */}
                   <Button
                     type="button"
                     variant={isPlaying ? "default" : "outline"}
                     size="icon"
                     disabled={!preferences.enabled || selectedSoundId === "silent"}
                     onClick={() => handlePreviewToggle(cat.key, selectedSoundId)}
-                    className={`h-9 w-9 rounded-xl shrink-0 transition-all ${
+                    className={`h-9 w-9 rounded-full shrink-0 transition-transform active:scale-95 ${
                       isPlaying
-                        ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 scale-105"
-                        : "border-border/80 hover:bg-muted text-muted-foreground hover:text-foreground"
+                        ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
+                        : "border-border/75 bg-background/90 hover:bg-secondary text-muted-foreground hover:text-foreground"
                     }`}
                     title={isPlaying ? "Stop audio preview" : "Listen to audio preview"}
-                    aria-label={isPlaying ? `Stop ${getSoundLabel(selectedSoundId)}` : `Play ${getSoundLabel(selectedSoundId)}`}
+                    aria-label={
+                      isPlaying
+                        ? `Stop ${getSoundLabel(selectedSoundId)}`
+                        : `Play ${getSoundLabel(selectedSoundId)}`
+                    }
                   >
                     {isPlaying ? (
-                      <Square size={13} className="fill-current" />
+                      <Square size={12} className="fill-current" />
                     ) : (
-                      <Play size={13} className="fill-current ml-0.5" />
+                      <Play size={12} className="fill-current ml-0.5" />
                     )}
                   </Button>
                 </div>

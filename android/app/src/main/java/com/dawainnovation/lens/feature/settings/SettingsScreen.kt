@@ -2,13 +2,17 @@ package com.dawainnovation.lens.feature.settings
 
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +45,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,13 +52,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -76,20 +90,18 @@ import com.dawainnovation.lens.core.util.HapticNotifyType
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
 import com.dawainnovation.lens.ui.components.DropdownOption
-import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
 import com.dawainnovation.lens.ui.components.EditorialIconActionButton
-import com.dawainnovation.lens.ui.components.HorizonThemeSwitch
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
-import com.dawainnovation.lens.ui.components.EditorialSegmentRail
-import com.dawainnovation.lens.ui.components.ScreenHeroImage
-import com.dawainnovation.lens.ui.components.ScreenHeroMetric
+import com.dawainnovation.lens.ui.components.EditorialPillButton
+import com.dawainnovation.lens.ui.components.JewelTone
 import com.dawainnovation.lens.ui.icons.DawaIcons
-import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
+import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.dawainnovation.lens.ui.theme.ThemeMode
+import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -103,6 +115,183 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import javax.inject.Inject
+
+private data class SettingsTones(
+    val canvas: Color,
+    val surface: Color,
+    val inset: Color,
+    val sapphire: Color,
+    val sage: Color,
+    val teal: Color,
+    val ochre: Color,
+    val crimson: Color,
+    val slate: Color,
+)
+
+@Composable
+private fun rememberSettingsTones(): SettingsTones {
+    val palette = DawaTheme.palette
+    val isDark = palette.isDark
+    val hasMood = palette.moodLevel != null
+    return remember(isDark, hasMood, palette.background, palette.card, palette.primary) {
+        SettingsTones(
+            canvas = if (hasMood) palette.background else if (isDark) Color(0xFF0B0D12) else Color(0xFFF3F5F9),
+            surface = if (hasMood) palette.card else if (isDark) Color(0xFF171A21) else Color(0xFFFDFEFF),
+            inset = if (isDark) Color(0xFF101319) else Color(0xFFEAEEF5),
+            sapphire = palette.primary,
+            sage = if (isDark) Color(0xFF34D399) else Color(0xFF0F8A65),
+            teal = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0E7C86),
+            ochre = if (isDark) Color(0xFFFBBF24) else Color(0xFFC97A12),
+            crimson = if (isDark) Color(0xFFFB7185) else Color(0xFFC82847),
+            slate = if (isDark) Color(0xFF94A3B8) else Color(0xFF475569),
+        )
+    }
+}
+
+@Composable
+private fun SettingsGlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 24.dp,
+    accentTint: Color? = null,
+    rimOverride: Color? = null,
+    contentPadding: PaddingValues = PaddingValues(18.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val isDark = palette.isDark
+    val tones = rememberSettingsTones()
+    val shape = RoundedCornerShape(cornerRadius)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(tones.surface)
+            .drawWithCache {
+                val rPx = cornerRadius.toPx()
+                val cr = CornerRadius(rPx, rPx)
+                val rimStroke = 1.25.dp.toPx()
+                val halfStroke = rimStroke / 2f
+                val rimColors = when {
+                    rimOverride != null -> listOf(
+                        rimOverride.copy(alpha = 0.48f),
+                        rimOverride.copy(alpha = 0.14f),
+                        rimOverride.copy(alpha = 0.05f),
+                        rimOverride.copy(alpha = 0.14f),
+                        rimOverride.copy(alpha = 0.42f),
+                    )
+                    isDark -> listOf(
+                        Color.White.copy(alpha = 0.28f),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.02f),
+                        Color.White.copy(alpha = 0.08f),
+                        Color.White.copy(alpha = 0.22f),
+                    )
+                    else -> listOf(
+                        Color.White.copy(alpha = 0.96f),
+                        Color(0xFFCBD5E1).copy(alpha = 0.55f),
+                        Color(0xFFCBD5E1).copy(alpha = 0.28f),
+                        Color(0xFFCBD5E1).copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.90f),
+                    )
+                }
+                val rimBrush = Brush.verticalGradient(colors = rimColors)
+                val cornerBrush = accentTint?.let { tint ->
+                    Brush.radialGradient(
+                        colors = listOf(
+                            tint.copy(alpha = if (isDark) 0.10f else 0.055f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.92f, size.height * 0.06f),
+                        radius = size.maxDimension * 0.65f,
+                    )
+                }
+                // Deterministic subtle micro-grain positions
+                val grainPoints = ArrayList<Offset>(28)
+                var seed = 1337
+                for (i in 0 until 28) {
+                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                    val gx = (seed % 1000) / 1000f * size.width
+                    seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                    val gy = (seed % 1000) / 1000f * size.height
+                    grainPoints.add(Offset(gx, gy))
+                }
+                val grainColor = (if (isDark) Color.White else Color.Black).copy(alpha = if (isDark) 0.025f else 0.015f)
+
+                onDrawBehind {
+                    if (cornerBrush != null) {
+                        drawRoundRect(brush = cornerBrush, cornerRadius = cr)
+                    }
+                    grainPoints.forEach { pt ->
+                        drawCircle(color = grainColor, radius = 0.9f, center = pt)
+                    }
+                    drawRoundRect(
+                        brush = rimBrush,
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(size.width - rimStroke, size.height - rimStroke),
+                        cornerRadius = cr,
+                        style = Stroke(width = rimStroke),
+                    )
+                }
+            },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsInsetWell(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 16.dp,
+    containerColor: Color? = null,
+    borderColor: Color? = null,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val tones = rememberSettingsTones()
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(containerColor ?: tones.inset)
+            .border(1.dp, borderColor ?: palette.border.copy(alpha = if (palette.isDark) 0.45f else 0.65f), shape),
+        contentAlignment = contentAlignment,
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingsIconTile(
+    icon: ImageVector,
+    accent: Color,
+    size: Dp = 38.dp,
+    iconSize: Dp = 17.dp,
+    cornerRadius: Dp = 12.dp,
+) {
+    val palette = DawaTheme.palette
+    val shape = RoundedCornerShape(cornerRadius)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .background(accent.copy(alpha = if (palette.isDark) 0.16f else 0.10f))
+            .border(1.dp, accent.copy(alpha = if (palette.isDark) 0.28f else 0.20f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
 
 data class SoundCategoryMeta(
     val key: String,
@@ -128,7 +317,7 @@ private val SOUND_CATEGORIES_META = listOf(
         description = "Morning and evening water intake dissolution prompts",
         defaultSoundId = "mixkit_long_pop_2358",
         icon = DawaIcons.Droplets,
-        accent = Color(0xFF0891B2),
+        accent = Color(0xFF0E7C86),
     ),
     SoundCategoryMeta(
         key = "quotes",
@@ -136,7 +325,7 @@ private val SOUND_CATEGORIES_META = listOf(
         description = "Posture, eye rest, nutrition, and wind-down wellness touchpoints",
         defaultSoundId = "mixkit_uplifting_flute_notification_2317",
         icon = DawaIcons.Sparkles,
-        accent = Color(0xFFD97706),
+        accent = Color(0xFFC97A12),
     ),
     SoundCategoryMeta(
         key = "taken",
@@ -144,7 +333,7 @@ private val SOUND_CATEGORIES_META = listOf(
         description = "Positive chime when marking a scheduled dose as taken",
         defaultSoundId = "mixkit_positive_notification_951",
         icon = DawaIcons.CheckCircle,
-        accent = Color(0xFF059669),
+        accent = Color(0xFF0F8A65),
     ),
     SoundCategoryMeta(
         key = "skipped",
@@ -160,54 +349,149 @@ private val SOUND_CATEGORIES_META = listOf(
         description = "Alert tone when a scheduled medication window is missed",
         defaultSoundId = "mixkit_urgent_simple_tone_loop_2976",
         icon = DawaIcons.Danger,
-        accent = Color(0xFFE11D48),
+        accent = Color(0xFFC82847),
     ),
     SoundCategoryMeta(
         key = "refill",
         label = "Med Vault Low-Stock Alert",
-        description = "Refill reminder when pill inventory drops below 5 days",
+        description = "Refill reminder when pill inventory drops below threshold",
         defaultSoundId = "mixkit_guitar_notification_alert_2320",
         icon = DawaIcons.Package,
-        accent = Color(0xFF7C3AED),
+        accent = Color(0xFF6366F1),
     ),
 )
 
-private data class WellnessSamplePreview(
+private val GENTLE_SOUND_PRESET = mapOf(
+    "medication" to "mixkit_bell_notification_933",
+    "hydration" to "mixkit_long_pop_2358",
+    "quotes" to "mixkit_uplifting_flute_notification_2317",
+    "taken" to "mixkit_positive_notification_951",
+    "skipped" to "silent",
+    "missed" to "mixkit_bell_notification_933",
+    "refill" to "mixkit_guitar_notification_alert_2320",
+)
+
+private data class OemGuideProfile(
+    val key: String,
+    val label: String,
+    val intro: String,
+    val steps: List<String>,
+)
+
+private val OEM_GUIDE_PROFILES = listOf(
+    OemGuideProfile(
+        key = "transsion",
+        label = "Infinix / Tecno (XOS)",
+        intro = "Keep offline dose alarms reliable inside Phone Master and Power Marathon:",
+        steps = listOf(
+            "Open Auto-Start Settings and switch Dawa Lens ON inside Phone Master > Auto-start management.",
+            "Open Recent Apps, swipe up and hold, then tap the Padlock above Dawa Lens to keep it pinned.",
+            "In Settings > Battery Lab > Advanced Settings, turn OFF Screen off push block.",
+        ),
+    ),
+    OemGuideProfile(
+        key = "xiaomi",
+        label = "Xiaomi / Redmi (HyperOS)",
+        intro = "Prevent MIUI/HyperOS battery savers from delaying scheduled doses:",
+        steps = listOf(
+            "Set Battery Saver to No restrictions under App info > Dawa Lens.",
+            "Enable Autostart inside Security > Permissions > Autostart.",
+            "Lock Dawa Lens in Recent Apps using the padlock icon.",
+        ),
+    ),
+    OemGuideProfile(
+        key = "samsung",
+        label = "Samsung (One UI)",
+        intro = "Exclude Dawa Lens from adaptive sleeping apps:",
+        steps = listOf(
+            "Open Device care > Battery > Background usage limits > Never sleeping apps and add Dawa Lens.",
+            "Set App info > Battery to Unrestricted.",
+            "Confirm Alarms & reminders permission is allowed.",
+        ),
+    ),
+    OemGuideProfile(
+        key = "standard",
+        label = "Standard Android",
+        intro = "Keep scheduled medication reminders punctual during deep sleep:",
+        steps = listOf(
+            "Select Unrestricted or No restrictions under App info > Battery.",
+            "Verify exact Alarms & reminders permission is enabled.",
+            "Keep Dawa Lens notification channels unmuted.",
+        ),
+    ),
+)
+
+private data class WellnessTouchpointItem(
+    val key: String,
+    val window: String,
     val title: String,
-    val body: String,
+    val detail: String,
+    val previewBody: String,
     val category: String,
+    val icon: ImageVector,
+    val accent: Color,
 )
 
-private val WELLNESS_PREVIEWS = listOf(
-    WellnessSamplePreview(
-        title = "Posture & Movement Break",
-        body = "Roll your shoulders back and stand for 60 seconds — gentle circulation supports steady drug absorption.",
-        category = "quotes",
-    ),
-    WellnessSamplePreview(
-        title = "Mindful Breath & Stress Reset",
-        body = "Inhale 4s, hold 7s, exhale 8s. Calming cortisol helps stabilize blood pressure alongside your regimen.",
-        category = "quotes",
-    ),
-    WellnessSamplePreview(
-        title = "Balanced Fuel & Nutrition",
-        body = "Pair midday medications with balanced whole foods to protect your stomach lining and sustain energy.",
-        category = "quotes",
-    ),
-    WellnessSamplePreview(
-        title = "20-20-20 Eye Rest Break",
-        body = "Look at something 20 feet away for 20 seconds to relax ciliary eye muscles and ease screen fatigue.",
-        category = "quotes",
-    ),
-    WellnessSamplePreview(
+private val WELLNESS_TOUCHPOINTS = listOf(
+    WellnessTouchpointItem(
+        key = "hydration",
+        window = "08:00 & 18:00",
         title = "Hydration & Metabolism",
-        body = "Drink a full glass of clean water now to assist tablet dissolution and kidney clearance.",
+        detail = "Assists tablet dissolution and kidney clearance twice daily.",
+        previewBody = "Drink a full glass of clean water now to assist tablet dissolution and kidney clearance.",
         category = "hydration",
+        icon = DawaIcons.Droplets,
+        accent = Color(0xFF0E7C86),
     ),
-    WellnessSamplePreview(
-        title = "Wind-Down & Sleep Preparation",
-        body = "Dim bright screens 30 minutes before sleep and confirm your nightly doses are logged.",
+    WellnessTouchpointItem(
+        key = "movement",
+        window = "10:00",
+        title = "Movement & Posture",
+        detail = "Spinal decompression and gentle circulation reset mid-morning.",
+        previewBody = "Roll your shoulders back and stand for 60 seconds — gentle circulation supports steady absorption.",
         category = "quotes",
+        icon = DawaIcons.Bolt,
+        accent = Color(0xFF0F8A65),
+    ),
+    WellnessTouchpointItem(
+        key = "nutrition",
+        window = "12:00",
+        title = "Balanced Nutrition",
+        detail = "GI lining protection and steady midday stamina alongside doses.",
+        previewBody = "Pair midday medications with balanced whole foods to protect your stomach lining and sustain energy.",
+        category = "quotes",
+        icon = DawaIcons.Sparkles,
+        accent = Color(0xFFC97A12),
+    ),
+    WellnessTouchpointItem(
+        key = "eyerest",
+        window = "14:00",
+        title = "20-20-20 Eye Rest",
+        detail = "Relaxes ciliary eye muscles and eases afternoon screen strain.",
+        previewBody = "Look at something 20 feet away for 20 seconds to relax ciliary eye muscles and ease screen fatigue.",
+        category = "quotes",
+        icon = DawaIcons.Eye,
+        accent = Color(0xFF0066CC),
+    ),
+    WellnessTouchpointItem(
+        key = "mindfulness",
+        window = "16:00",
+        title = "Mindful Breath & Reset",
+        detail = "4-7-8 breathing cue and daylight pause to regulate daily stress.",
+        previewBody = "Inhale 4s, hold 7s, exhale 8s. Calming cortisol helps stabilize blood pressure alongside your regimen.",
+        category = "quotes",
+        icon = DawaIcons.Heart,
+        accent = Color(0xFF6366F1),
+    ),
+    WellnessTouchpointItem(
+        key = "winddown",
+        window = "21:30",
+        title = "Wind-Down & Sleep",
+        detail = "Gentle screen dimming and overnight cellular recovery cue.",
+        previewBody = "Dim bright screens 30 minutes before sleep and confirm your nightly doses are logged.",
+        category = "quotes",
+        icon = DawaIcons.Moon,
+        accent = Color(0xFF475569),
     ),
 )
 
@@ -340,6 +624,9 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    val tones = rememberSettingsTones()
+    val reducedMotion = rememberReducedMotion()
     val context = LocalContext.current
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -357,11 +644,21 @@ fun SettingsScreen(
     val testCountdown by viewModel.testCountdown.collectAsState()
     val bannerMessage by viewModel.bannerMessage.collectAsState()
 
+    val detectedOemKey = remember(reliability.brand) {
+        val b = reliability.brand.lowercase(Locale.ROOT)
+        when {
+            b.contains("infinix") || b.contains("tecno") || b.contains("itel") -> "transsion"
+            b.contains("xiaomi") || b.contains("redmi") || b.contains("poco") -> "xiaomi"
+            b.contains("samsung") -> "samsung"
+            else -> "standard"
+        }
+    }
+    var selectedOemGuideKey by remember(detectedOemKey) { mutableStateOf(detectedOemKey) }
     var showOemGuide by remember { mutableStateOf(false) }
-    var clearDialogOpen by remember { mutableStateOf(false) }
-    var wellnessPreviewIdx by remember { mutableIntStateOf(0) }
-    var showWellnessSchedule by remember { mutableStateOf(false) }
+    var selectedTouchpointKey by remember { mutableStateOf(WELLNESS_TOUCHPOINTS.first().key) }
     var selectedSoundCategoryKey by remember { mutableStateOf(SOUND_CATEGORIES_META.first().key) }
+    var soundPresetsMenuOpen by remember { mutableStateOf(false) }
+    var clearDialogOpen by remember { mutableStateOf(false) }
 
     // Sound Preferences state mirrored to SoundPrefsReader
     var soundEnabled by remember { mutableStateOf(SoundPrefsReader.isSoundEnabled(context)) }
@@ -383,7 +680,6 @@ fun SettingsScreen(
         map["medication"]?.let { medSound ->
             scope.launch { viewModel.repository.setSoundId(medSound) }
         }
-        // Re-schedule active reminders from persisted Room DB so updated notification channels apply immediately
         scope.launch { viewModel.repository.rescheduleAllPersistedAlarms() }
     }
 
@@ -402,54 +698,77 @@ fun SettingsScreen(
 
     val isLoggedIn = !userId.isNullOrBlank()
     val calculatedAge = remember(profile?.dateOfBirth) { calculateAgeFromIso(profile?.dateOfBirth) }
+    val guideChevronRotation by animateFloatAsState(
+        targetValue = if (showOemGuide) 180f else 0f,
+        animationSpec = if (reducedMotion) tween(0) else DawaMotion.editorialTween(220),
+        label = "oem_guide_chevron",
+    )
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tones.canvas),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 128.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Editorial Header matching SettingsPage.tsx
+        // Editorial Header (single calm hero flow — no redundant image banner)
         item {
-            ScreenHeroImage(
-                assetPath = "images/screens/family-hub.webp",
-                alt = "System Preferences",
-                indexLabel = "01",
-                eyebrow = "System Preferences",
-                title = "Personalize your lens.",
-                accentWord = "lens.",
-                subtitle = "Manage your profile, adaptive visual theme, audio chimes, and alarm reliability.",
-                metrics = listOf(
-                    ScreenHeroMetric("GUARDIAN", if (guardianRunning) "Active" else "Always On"),
-                    ScreenHeroMetric("ALARMS", if (reliability.canExactAlarms) "Exact" else "Standard"),
-                ),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                EditorialEyebrow(
+                    index = "00",
+                    label = "System Preferences",
+                    dotColor = tones.sapphire,
+                )
+                Text(
+                    text = buildAnnotatedString {
+                        append("Personalize your ")
+                        withStyle(
+                            SpanStyle(
+                                fontFamily = typo.serifAccent.fontFamily,
+                                fontStyle = typo.serifAccent.fontStyle,
+                                color = palette.mutedForeground,
+                            )
+                        ) {
+                            append("lens.")
+                        }
+                    },
+                    style = typo.displayLarge.copy(
+                        fontSize = 34.sp,
+                        lineHeight = 38.sp,
+                        letterSpacing = (-0.9).sp,
+                        color = palette.foreground,
+                    ),
+                )
+                Text(
+                    text = "Tailor your profile, visual mood theme, audio chimes, and alarm reliability.",
+                    style = typo.bodySmall.copy(color = palette.mutedForeground, lineHeight = 18.sp),
+                )
+            }
         }
 
-        // Transient feedback toast banner
+        // Transient feedback banner
         if (bannerMessage != null) {
             item {
-                Surface(
-                    shape = DawaShapes.md,
-                    color = palette.primary.copy(alpha = 0.12f),
-                    border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.30f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { viewModel.dismissBanner() },
+                SettingsGlassCard(
+                    accentTint = tones.sapphire,
+                    rimOverride = tones.sapphire.copy(alpha = 0.55f),
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.clickable { viewModel.dismissBanner() },
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(
                             imageVector = DawaIcons.CheckCircle,
                             contentDescription = null,
-                            tint = palette.primary,
+                            tint = tones.sapphire,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
                             text = bannerMessage.orEmpty(),
-                            style = DawaTheme.typography.bodySmall,
+                            style = typo.bodySmall,
                             color = palette.foreground,
                             modifier = Modifier.weight(1f),
                         )
@@ -458,9 +777,12 @@ fun SettingsScreen(
             }
         }
 
-        // 1. Luminous Clinical Sapphire Profile Spotlight Card
+        // Luminous Clinical Sapphire Profile Spotlight Card
         item {
-            EditorialPanelCard(brush = DawaJewelBrushes.heroSapphire) {
+            EditorialPanelCard(
+                tone = JewelTone.ADAPTIVE_HERO,
+                cornerRadius = 26.dp,
+            ) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -484,13 +806,11 @@ fun SettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "ACTIVE HEALTH PROFILE",
-                                style = DawaTheme.typography.eyebrow,
-                                color = Color(0xFFBAE6FD),
+                                style = typo.monoEyebrow.copy(fontSize = 9.sp, color = Color(0xFFBAE6FD)),
                             )
                             Text(
                                 text = profile?.name?.takeIf { it.isNotBlank() } ?: "Anonymous User",
-                                style = DawaTheme.typography.headlineMedium,
-                                color = Color.White,
+                                style = typo.headlineMedium.copy(color = Color.White),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -501,8 +821,7 @@ fun SettingsScreen(
                             ) {
                                 Text(
                                     text = if (calculatedAge != null) "$calculatedAge years old" else "Age not set",
-                                    style = DawaTheme.typography.monoSmall,
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    style = typo.monoSmall.copy(color = Color.White.copy(alpha = 0.78f)),
                                 )
                                 profile?.gender?.takeIf { it.isNotBlank() }?.let { gender ->
                                     val honorificLabel = if (gender.equals("female", ignoreCase = true)) {
@@ -519,8 +838,7 @@ fun SettingsScreen(
                                     ) {
                                         Text(
                                             text = honorificLabel,
-                                            style = DawaTheme.typography.labelSmall,
-                                            color = Color(0xFFE0F2FE),
+                                            style = typo.labelSmall.copy(color = Color(0xFFE0F2FE)),
                                         )
                                     }
                                 }
@@ -537,16 +855,21 @@ fun SettingsScreen(
                         ProfileSpotlightPill(
                             label = "GENDER",
                             value = when (profile?.gender?.lowercase(Locale.ROOT)) {
-                                "female" -> "Female (Nyabo)"
-                                "male" -> "Male (Ssebo)"
+                                "female" -> "Female · Nyabo"
+                                "male" -> "Male · Ssebo"
                                 else -> "Not set"
                             },
                             modifier = Modifier.weight(1f),
                         )
                         ProfileSpotlightPill(
                             label = "ACCOUNT",
-                            value = if (isLoggedIn) "Signed In" else "Guest",
+                            value = if (isLoggedIn) "Cloud Synced" else "Guest",
                             valueColor = if (isLoggedIn) Color(0xFFA7F3D0) else Color.White,
+                            modifier = Modifier.weight(1f),
+                        )
+                        ProfileSpotlightPill(
+                            label = "GUARDIAN",
+                            value = if (guardianRunning) "Active" else "Standby",
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -554,68 +877,64 @@ fun SettingsScreen(
             }
         }
 
-        // 2. Appearance, Adaptive Mood Theme & CHW Mode Bento
+        // 01 / Appearance & Theme (single cohesive dropdown replaces duplicate switch + rail)
         item {
-            EditorialCard {
+            SettingsGlassCard(accentTint = tones.ochre) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFF59E0B).copy(alpha = 0.15f))
-                                .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.28f), RoundedCornerShape(12.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = DawaIcons.Moon,
-                                contentDescription = null,
-                                tint = Color(0xFFD97706),
-                                modifier = Modifier.size(19.dp),
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Appearance",
-                                style = DawaTheme.typography.titleMedium,
-                                color = palette.foreground,
-                            )
-                            Text(
-                                text = "THEME MODE",
-                                style = DawaTheme.typography.eyebrow,
-                                color = palette.mutedForeground,
-                            )
-                        }
-                        HorizonThemeSwitch(
-                            isDark = palette.isDark,
-                            onToggle = { nextDark ->
-                                viewModel.haptics.selection(view)
-                                viewModel.setThemeMode(if (nextDark) ThemeMode.DARK else ThemeMode.LIGHT)
-                            },
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        EditorialEyebrow(index = "01", label = "Appearance", dotColor = tones.sapphire)
+                        Text(
+                            text = "Theme & Mood Palette",
+                            style = typo.headlineSmall,
+                            color = palette.foreground,
                         )
                     }
 
-                    EditorialSegmentRail(
-                        options = listOf(
-                            ThemeMode.LIGHT to "Light",
-                            ThemeMode.DARK to "Dark",
-                            ThemeMode.SYSTEM to "System",
-                        ),
-                        selected = prefs.themeMode,
-                        onSelect = { mode ->
-                            viewModel.haptics.selection(view)
-                            viewModel.setThemeMode(mode)
-                        },
-                    )
+                    val themeOptions = remember(tones) {
+                        listOf(
+                            DropdownOption("LIGHT", "Light Mode", dotColor = tones.ochre),
+                            DropdownOption("DARK", "Dark Mode", dotColor = tones.slate),
+                            DropdownOption("SYSTEM", "Match System", dotColor = tones.sapphire),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SettingsIconTile(
+                            icon = if (palette.isDark) DawaIcons.Moon else DawaIcons.Sun,
+                            accent = tones.ochre,
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Theme Mode",
+                                style = typo.titleSmall,
+                                color = palette.foreground,
+                            )
+                            Text(
+                                text = "Surface brightness preference",
+                                style = typo.bodySmall,
+                                color = palette.mutedForeground,
+                            )
+                        }
+                        EditorialFilterDropdown(
+                            options = themeOptions,
+                            selected = prefs.themeMode.name,
+                            onSelect = { key ->
+                                viewModel.haptics.selection(view)
+                                viewModel.setThemeMode(ThemeMode.valueOf(key))
+                            },
+                            prefixLabel = null,
+                            leadingIcon = if (palette.isDark) DawaIcons.Moon else DawaIcons.Sun,
+                        )
+                    }
 
-                    HorizontalDivider(color = palette.border)
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.65f))
 
-                    // Adaptive Mood Theme
                     AdaptiveMoodThemeSection(
                         prefs = prefs,
+                        tones = tones,
                         onToggle = { enabled ->
                             viewModel.haptics.selection(view)
                             viewModel.setAdaptiveMood(enabled)
@@ -625,65 +944,87 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Notification & Background Reliability Center
+        // 02 / Reliability Telemetry, OEM Setup Dropdown & Wellness Touchpoints Dropdown
         item {
-            EditorialCard {
+            SettingsGlassCard(accentTint = tones.sapphire) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        EditorialEyebrow(index = "02", label = "Reliability Telemetry", dotColor = palette.primary)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        EditorialEyebrow(
+                            index = "02",
+                            label = "Reliability Telemetry",
+                            dotColor = tones.sapphire,
+                        )
                         Text(
                             text = "Notification & Reliability Center",
-                            style = DawaTheme.typography.headlineSmall,
+                            style = typo.headlineSmall,
                             color = palette.foreground,
                         )
                         Text(
-                            text = "Ensure alarms fire on time when Dawa Lens is closed, locked, or offline.",
-                            style = DawaTheme.typography.bodySmall,
+                            text = "Keep alarms punctual when Dawa Lens is closed, locked, or offline.",
+                            style = typo.bodySmall,
                             color = palette.mutedForeground,
                         )
                     }
 
-                    // 2x2 Reliability Status Bento Matrix
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReliabilityCell(
-                                title = "EXACT ALARMS",
-                                value = if (reliability.canExactAlarms) "Exact Timing" else "Approximate",
-                                accent = if (reliability.canExactAlarms) palette.success else palette.warning,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable {
-                                        if (!reliability.canExactAlarms) {
-                                            viewModel.alarmManager.openExactAlarmSettings()
-                                        }
-                                    },
-                            )
-                            ReliabilityCell(
-                                title = "BATTERY DOZE",
-                                value = if (reliability.batteryOptimizationExempt) "Unrestricted" else "Optimized",
-                                accent = if (reliability.batteryOptimizationExempt) Color(0xFF0D9488) else palette.warning,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { viewModel.alarmManager.requestBatteryOptimizationExemption() },
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ReliabilityCell(
-                                title = "GUARDIAN MODE",
-                                value = if (guardianRunning) "Active" else "Always On",
-                                accent = palette.primary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ReliabilityCell(
-                                title = "OFFLINE ENGINE",
-                                value = "Authoritative",
-                                accent = Color(0xFF4F46E5),
-                                modifier = Modifier.weight(1f),
-                            )
+                    // Calm recessed 2x2 tabular telemetry grid with status dots
+                    SettingsInsetWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ReliabilityTelemetryCell(
+                                    title = "EXACT ALARMS",
+                                    value = if (reliability.canExactAlarms) "Exact Timing" else "Approximate",
+                                    dotColor = if (reliability.canExactAlarms) tones.sage else tones.ochre,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            if (!reliability.canExactAlarms) {
+                                                viewModel.alarmManager.openExactAlarmSettings()
+                                            }
+                                        },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(56.dp)
+                                        .background(palette.border.copy(alpha = 0.6f)),
+                                )
+                                ReliabilityTelemetryCell(
+                                    title = "BATTERY DOZE",
+                                    value = if (reliability.batteryOptimizationExempt) "Unrestricted" else "Optimized",
+                                    dotColor = if (reliability.batteryOptimizationExempt) tones.teal else tones.ochre,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { viewModel.alarmManager.requestBatteryOptimizationExemption() },
+                                )
+                            }
+                            HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                ReliabilityTelemetryCell(
+                                    title = "GUARDIAN MODE",
+                                    value = if (guardianRunning) "Active" else "Always On",
+                                    dotColor = tones.sapphire,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(56.dp)
+                                        .background(palette.border.copy(alpha = 0.6f)),
+                                )
+                                ReliabilityTelemetryCell(
+                                    title = "OFFLINE ENGINE",
+                                    value = "Authoritative",
+                                    dotColor = Color(0xFF6366F1),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
 
-                    // Action Buttons: Battery & OEM Autostart
+                    // Battery & Auto-Start Action Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -692,13 +1033,18 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = { viewModel.alarmManager.requestBatteryOptimizationExemption() },
                             shape = DawaShapes.pill,
+                            border = BorderStroke(
+                                1.dp,
+                                if (reliability.batteryOptimizationExempt) tones.sage.copy(alpha = 0.4f) else tones.ochre.copy(alpha = 0.45f),
+                            ),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(44.dp),
+                                .height(42.dp),
                         ) {
                             Text(
-                                text = if (reliability.batteryOptimizationExempt) "Battery: Unrestricted ✓" else "Unrestrict Battery",
-                                style = DawaTheme.typography.labelMedium,
+                                text = if (reliability.batteryOptimizationExempt) "Battery: Unrestricted" else "Unrestrict Battery",
+                                style = typo.labelMedium,
+                                color = if (reliability.batteryOptimizationExempt) tones.sage else tones.ochre,
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
@@ -708,24 +1054,114 @@ fun SettingsScreen(
                             icon = DawaIcons.ExternalLink,
                             contentDescription = "Open Auto-Start Settings",
                             onClick = { viewModel.alarmManager.openAutostartSettings() },
-                            size = 44.dp,
+                            size = 42.dp,
                             iconSize = 18.dp,
-                            containerColor = palette.card,
-                            contentColor = palette.warning,
-                            borderColor = palette.warning.copy(alpha = 0.45f),
+                            containerColor = tones.inset,
+                            contentColor = tones.ochre,
+                            borderColor = tones.ochre.copy(alpha = 0.4f),
                         )
                     }
 
-                    // Expandable OEM Guidance
-                    Surface(
-                        shape = DawaShapes.md,
-                        color = palette.secondary.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showOemGuide = !showOemGuide },
+                    // OEM Setup Guide Dropdown + Collapsible Instructions
+                    val oemOptions = remember {
+                        OEM_GUIDE_PROFILES.map {
+                            DropdownOption(value = it.key, label = it.label)
+                        }
+                    }
+                    val activeOemGuide = remember(selectedOemGuideKey) {
+                        OEM_GUIDE_PROFILES.find { it.key == selectedOemGuideKey } ?: OEM_GUIDE_PROFILES.last()
+                    }
+                    SettingsInsetWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        contentAlignment = Alignment.TopStart,
                     ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(13.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    EditorialFilterDropdown(
+                                        options = oemOptions,
+                                        selected = selectedOemGuideKey,
+                                        onSelect = {
+                                            selectedOemGuideKey = it
+                                            showOemGuide = true
+                                        },
+                                        prefixLabel = "Guide",
+                                        leadingIcon = DawaIcons.Smartphone,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                SettingsInsetWell(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clickable { showOemGuide = !showOemGuide },
+                                    cornerRadius = 19.dp,
+                                    containerColor = tones.surface,
+                                ) {
+                                    Icon(
+                                        imageVector = DawaIcons.ChevronDown,
+                                        contentDescription = "Toggle OEM guide",
+                                        tint = palette.mutedForeground,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .graphicsLayer { rotationZ = guideChevronRotation },
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(visible = showOemGuide) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+                                    Text(
+                                        text = activeOemGuide.intro,
+                                        style = typo.labelMedium,
+                                        color = palette.foreground,
+                                    )
+                                    activeOemGuide.steps.forEachIndexed { idx, step ->
+                                        Text(
+                                            text = "${idx + 1}. $step",
+                                            style = typo.bodySmall.copy(lineHeight = 17.sp),
+                                            color = palette.mutedForeground,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Daily Wellness Touchpoints — Dropdown Previewer
+                    val touchpointOptions = remember {
+                        WELLNESS_TOUCHPOINTS.map { tp ->
+                            DropdownOption(
+                                value = tp.key,
+                                label = "${tp.window} · ${tp.title}",
+                                dotColor = tp.accent,
+                            )
+                        }
+                    }
+                    val activeTouchpoint = remember(selectedTouchpointKey) {
+                        WELLNESS_TOUCHPOINTS.find { it.key == selectedTouchpointKey } ?: WELLNESS_TOUCHPOINTS.first()
+                    }
+                    SettingsInsetWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        contentAlignment = Alignment.TopStart,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(13.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -734,146 +1170,80 @@ fun SettingsScreen(
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f),
                                 ) {
                                     Icon(
-                                        imageVector = DawaIcons.Smartphone,
+                                        imageVector = DawaIcons.Heart,
                                         contentDescription = null,
-                                        tint = palette.warning,
+                                        tint = tones.crimson,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "${reliability.brand.ifBlank { "Device" }} Background Reliability Guide",
-                                        style = DawaTheme.typography.labelLarge,
-                                        color = palette.foreground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Icon(
-                                    imageVector = DawaIcons.ChevronDown,
-                                    contentDescription = null,
-                                    tint = palette.mutedForeground,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            AnimatedVisibility(visible = showOemGuide) {
-                                Column(
-                                    modifier = Modifier.padding(top = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    HorizontalDivider(color = palette.border)
-                                    Text(
-                                        text = reliability.guidanceText,
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.foreground,
-                                    )
-                                    Text(
-                                        text = "1. Set Battery Saver to 'Unrestricted / No restrictions'.\n" +
-                                            "2. Enable Auto-start / Secondary launch for Dawa Lens.\n" +
-                                            "3. Lock Dawa Lens with the padlock icon in Recent Apps.",
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.mutedForeground,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Active Daily Wellness Reminders (Collapsible 7 Daily Touchpoints)
-                    Surface(
-                        shape = DawaShapes.md,
-                        color = palette.secondary.copy(alpha = 0.35f),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { showWellnessSchedule = !showWellnessSchedule },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Icon(
-                                    imageVector = DawaIcons.Heart,
-                                    contentDescription = null,
-                                    tint = Color(0xFFE11D48),
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
                                         text = "Daily Wellness Reminders",
-                                        style = DawaTheme.typography.titleSmall,
+                                        style = typo.titleSmall,
                                         color = palette.foreground,
                                     )
-                                    Text(
-                                        text = "7 touchpoints · 08:00–21:30",
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.mutedForeground,
+                                }
+                                Text(
+                                    text = "7 TOUCHPOINTS",
+                                    style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = tones.sage),
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    EditorialFilterDropdown(
+                                        options = touchpointOptions,
+                                        selected = selectedTouchpointKey,
+                                        onSelect = { selectedTouchpointKey = it },
+                                        prefixLabel = null,
+                                        leadingIcon = activeTouchpoint.icon,
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                                 EditorialIconActionButton(
                                     icon = DawaIcons.Play,
-                                    contentDescription = "Preview wellness chime",
+                                    contentDescription = "Preview wellness touchpoint",
                                     onClick = {
-                                        val sample = WELLNESS_PREVIEWS[wellnessPreviewIdx % WELLNESS_PREVIEWS.size]
-                                        wellnessPreviewIdx++
-                                        val resName = categorySounds[sample.category] ?: "mixkit_uplifting_flute_notification_2317"
+                                        val resName = categorySounds[activeTouchpoint.category]
+                                            ?: "mixkit_uplifting_flute_notification_2317"
                                         if (soundEnabled && resName != "silent" && resName != "default") {
                                             viewModel.soundManager.play(resName, soundVolume)
                                         }
-                                        viewModel.showBanner("${sample.title}: ${sample.body}")
+                                        viewModel.showBanner("${activeTouchpoint.title}: ${activeTouchpoint.previewBody}")
                                     },
                                     size = 40.dp,
-                                    iconSize = 17.dp,
-                                    containerColor = palette.primary.copy(alpha = 0.12f),
-                                    contentColor = palette.primary,
-                                    borderColor = palette.primary.copy(alpha = 0.28f),
-                                )
-                                Icon(
-                                    imageVector = if (showWellnessSchedule) DawaIcons.ChevronUp else DawaIcons.ChevronDown,
-                                    contentDescription = "Toggle schedule",
-                                    tint = palette.mutedForeground,
-                                    modifier = Modifier.size(16.dp),
+                                    iconSize = 16.dp,
+                                    containerColor = activeTouchpoint.accent.copy(alpha = 0.12f),
+                                    contentColor = activeTouchpoint.accent,
+                                    borderColor = activeTouchpoint.accent.copy(alpha = 0.30f),
                                 )
                             }
 
-                            AnimatedVisibility(visible = showWellnessSchedule) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    HorizontalDivider(color = palette.border)
-                                    WellnessTouchpointRow(
-                                        icon = DawaIcons.Droplets,
-                                        accent = Color(0xFF0891B2),
-                                        title = "Hydration & Metabolism",
-                                        detail = "08:00 & 18:00 · Assists tablet dissolution & clearance",
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                SettingsIconTile(
+                                    icon = activeTouchpoint.icon,
+                                    accent = activeTouchpoint.accent,
+                                    size = 30.dp,
+                                    iconSize = 14.dp,
+                                    cornerRadius = 9.dp,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = "${activeTouchpoint.window} · ${activeTouchpoint.title}",
+                                        style = typo.labelMedium,
+                                        color = palette.foreground,
                                     )
-                                    WellnessTouchpointRow(
-                                        icon = DawaIcons.Bolt,
-                                        accent = Color(0xFF059669),
-                                        title = "Movement & Posture Break",
-                                        detail = "10:00 · Spinal decompression & circulation boost",
-                                    )
-                                    WellnessTouchpointRow(
-                                        icon = DawaIcons.Sparkles,
-                                        accent = Color(0xFFD97706),
-                                        title = "Balanced Fuel & Nutrition",
-                                        detail = "12:00 · GI protection & midday stamina",
-                                    )
-                                    WellnessTouchpointRow(
-                                        icon = DawaIcons.Eye,
-                                        accent = Color(0xFF2563EB),
-                                        title = "20-20-20 Eye Rest",
-                                        detail = "14:00 · Relaxes ciliary muscles & screen strain",
-                                    )
-                                    WellnessTouchpointRow(
-                                        icon = DawaIcons.Moon,
-                                        accent = Color(0xFF4F46E5),
-                                        title = "Wind-Down & Sleep Hygiene",
-                                        detail = "16:00 Breath Reset & 21:30 Overnight Repair",
+                                    Text(
+                                        text = activeTouchpoint.detail,
+                                        style = typo.bodySmall.copy(lineHeight = 16.sp),
+                                        color = palette.mutedForeground,
                                     )
                                 }
                             }
@@ -881,14 +1251,16 @@ fun SettingsScreen(
                     }
 
                     // 10-Second Diagnostic Test Alarm
-                    Surface(
-                        shape = DawaShapes.md,
-                        color = palette.primary.copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.24f)),
+                    SettingsInsetWell(
                         modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                        containerColor = tones.sapphire.copy(alpha = if (palette.isDark) 0.12f else 0.07f),
+                        borderColor = tones.sapphire.copy(alpha = 0.24f),
                     ) {
                         Row(
-                            modifier = Modifier.padding(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -900,12 +1272,12 @@ fun SettingsScreen(
                                     Icon(
                                         imageVector = DawaIcons.Clock,
                                         contentDescription = null,
-                                        tint = palette.primary,
+                                        tint = tones.sapphire,
                                         modifier = Modifier.size(15.dp),
                                     )
                                     Text(
                                         text = "Alarm Diagnostic Tool",
-                                        style = DawaTheme.typography.titleSmall,
+                                        style = typo.titleSmall,
                                         color = palette.foreground,
                                     )
                                 }
@@ -913,40 +1285,42 @@ fun SettingsScreen(
                                     text = if (testCountdown != null) {
                                         "Test alarm rings in ${testCountdown}s — lock your device now."
                                     } else {
-                                        "Schedule an authoritative native alarm in 10s to verify lock-screen delivery."
+                                        "Schedule a native alarm in 10s to verify lock-screen delivery."
                                     },
-                                    style = DawaTheme.typography.bodySmall,
+                                    style = typo.bodySmall,
                                     color = palette.mutedForeground,
                                 )
                             }
                             if (testCountdown != null) {
                                 Surface(
                                     shape = DawaShapes.pill,
-                                    color = palette.warning.copy(alpha = 0.14f),
-                                    border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.35f)),
+                                    color = tones.ochre.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, tones.ochre.copy(alpha = 0.35f)),
                                 ) {
                                     Text(
                                         text = "${testCountdown}s",
-                                        style = DawaTheme.typography.monoSmall,
-                                        color = palette.warning,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        style = typo.monoSmall,
+                                        color = tones.ochre,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
                                     )
                                 }
                             } else {
-                                EditorialIconActionButton(
-                                    icon = DawaIcons.Bell,
-                                    contentDescription = "Run 10-second test alarm",
+                                EditorialPillButton(
+                                    text = "Test 10s",
                                     onClick = {
                                         viewModel.haptics.notify(HapticNotifyType.SUCCESS, view)
                                         viewModel.triggerTenSecondTestAlarm()
                                     },
-                                    size = 44.dp,
-                                    iconSize = 19.dp,
-                                    containerColor = palette.primary,
+                                    containerColor = tones.sapphire,
                                     contentColor = Color.White,
-                                    borderColor = palette.primary,
+                                    trailingChip = {
+                                        Icon(
+                                            imageVector = DawaIcons.Bell,
+                                            contentDescription = null,
+                                            tint = tones.sapphire,
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -955,9 +1329,9 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Notification Sounds & Audio Studio
+        // 03 / Notification Sound Studio with Presets Dropdown & Dual Filter Dropdowns
         item {
-            EditorialCard {
+            SettingsGlassCard(accentTint = tones.teal) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -968,103 +1342,202 @@ fun SettingsScreen(
                             modifier = Modifier.weight(1f).padding(end = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            EditorialEyebrow(index = "03", label = "Audio & Chimes", dotColor = Color(0xFF0EA5E9))
+                            EditorialEyebrow(index = "03", label = "Audio & Chimes", dotColor = tones.teal)
                             Text(
                                 text = "Notification Sound Studio",
-                                style = DawaTheme.typography.headlineSmall,
+                                style = typo.headlineSmall,
                                 color = palette.foreground,
                             )
                         }
-                        EditorialIconActionButton(
-                            icon = DawaIcons.RefreshCw,
-                            contentDescription = "Reset notification sounds to defaults",
-                            onClick = {
-                                soundEnabled = true
-                                categorySounds = SoundPrefsReader.DEFAULTS
-                                persistSoundPrefs(true, SoundPrefsReader.DEFAULTS)
-                                viewModel.soundManager.stop()
-                                activePlayingCategory = null
-                                viewModel.showBanner("Restored recommended notification chimes.")
-                            },
-                            size = 40.dp,
-                            iconSize = 17.dp,
-                        )
-                    }
 
-                    // Master Sound Enable
-                    Surface(
-                        shape = DawaShapes.md,
-                        color = palette.secondary.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Icon(
-                                imageVector = if (soundEnabled) DawaIcons.VolumeUp else DawaIcons.VolumeOff,
-                                contentDescription = null,
-                                tint = if (soundEnabled) palette.primary else palette.mutedForeground,
-                                modifier = Modifier.size(22.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Audio Notifications",
-                                    style = DawaTheme.typography.titleSmall,
-                                    color = palette.foreground,
-                                )
-                                Text(
-                                    text = if (soundEnabled) "Bundled offline Mixkit chimes active" else "All reminder & feedback chimes muted",
-                                    style = DawaTheme.typography.bodySmall,
-                                    color = palette.mutedForeground,
-                                )
+                        Box {
+                            Surface(
+                                shape = DawaShapes.pill,
+                                color = tones.inset,
+                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.75f)),
+                                modifier = Modifier
+                                    .height(38.dp)
+                                    .clip(DawaShapes.pill)
+                                    .clickable { soundPresetsMenuOpen = true },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = DawaIcons.Sliders,
+                                        contentDescription = null,
+                                        tint = tones.sapphire,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Text(
+                                        text = "Presets",
+                                        style = typo.labelMedium,
+                                        color = palette.foreground,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Icon(
+                                        imageVector = DawaIcons.ChevronDown,
+                                        contentDescription = null,
+                                        tint = palette.mutedForeground,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
                             }
-                            Switch(
-                                checked = soundEnabled,
-                                onCheckedChange = { enabled ->
-                                    soundEnabled = enabled
-                                    if (!enabled) {
+
+                            DropdownMenu(
+                                expanded = soundPresetsMenuOpen,
+                                onDismissRequest = { soundPresetsMenuOpen = false },
+                                containerColor = palette.card,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Recommended Clinical", style = typo.bodySmall) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.Bell, null, tint = tones.sapphire, modifier = Modifier.size(16.dp))
+                                    },
+                                    onClick = {
+                                        soundPresetsMenuOpen = false
+                                        soundEnabled = true
+                                        categorySounds = SoundPrefsReader.DEFAULTS
+                                        persistSoundPrefs(true, SoundPrefsReader.DEFAULTS)
                                         viewModel.soundManager.stop()
                                         activePlayingCategory = null
+                                        viewModel.showBanner("Restored recommended clinical chimes.")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Gentle & Minimal", style = typo.bodySmall) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.Sparkles, null, tint = tones.sage, modifier = Modifier.size(16.dp))
+                                    },
+                                    onClick = {
+                                        soundPresetsMenuOpen = false
+                                        soundEnabled = true
+                                        categorySounds = GENTLE_SOUND_PRESET
+                                        persistSoundPrefs(true, GENTLE_SOUND_PRESET)
+                                        viewModel.soundManager.stop()
+                                        activePlayingCategory = null
+                                        viewModel.showBanner("Applied Gentle & Minimal chime profile.")
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Mute All Alerts", style = typo.bodySmall) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.BellOff, null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                                    },
+                                    onClick = {
+                                        soundPresetsMenuOpen = false
+                                        soundEnabled = false
+                                        viewModel.soundManager.stop()
+                                        activePlayingCategory = null
+                                        persistSoundPrefs(false, categorySounds)
+                                        viewModel.showBanner("All notification sounds muted.")
+                                    },
+                                )
+                                HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                                DropdownMenuItem(
+                                    text = { Text("Reset to Defaults", style = typo.bodySmall) },
+                                    leadingIcon = {
+                                        Icon(DawaIcons.RefreshCw, null, tint = palette.mutedForeground, modifier = Modifier.size(16.dp))
+                                    },
+                                    onClick = {
+                                        soundPresetsMenuOpen = false
+                                        soundEnabled = true
+                                        categorySounds = SoundPrefsReader.DEFAULTS
+                                        persistSoundPrefs(true, SoundPrefsReader.DEFAULTS)
+                                        viewModel.soundManager.stop()
+                                        activePlayingCategory = null
+                                        viewModel.showBanner("Restored recommended notification chimes.")
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // Master Sound Enable Tray
+                    SettingsInsetWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = 18.dp,
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                SettingsIconTile(
+                                    icon = if (soundEnabled) DawaIcons.VolumeUp else DawaIcons.VolumeOff,
+                                    accent = if (soundEnabled) tones.sapphire else tones.slate,
+                                    size = 36.dp,
+                                    iconSize = 16.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Audio Notifications",
+                                        style = typo.titleSmall,
+                                        color = palette.foreground,
+                                    )
+                                    Text(
+                                        text = if (soundEnabled) "Bundled offline chimes active" else "All reminder chimes muted",
+                                        style = typo.bodySmall,
+                                        color = palette.mutedForeground,
+                                    )
+                                }
+                                Switch(
+                                    checked = soundEnabled,
+                                    onCheckedChange = { enabled ->
+                                        soundEnabled = enabled
+                                        if (!enabled) {
+                                            viewModel.soundManager.stop()
+                                            activePlayingCategory = null
+                                        }
+                                        persistSoundPrefs(enabled, categorySounds)
+                                    },
+                                    colors = SwitchDefaults.colors(checkedTrackColor = tones.sapphire),
+                                )
+                            }
+
+                            AnimatedVisibility(visible = soundEnabled) {
+                                Column {
+                                    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = "PREVIEW VOLUME",
+                                                style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground),
+                                            )
+                                            Text(
+                                                text = "${(soundVolume * 100).toInt()}%",
+                                                style = typo.monoSmall.copy(color = palette.foreground),
+                                            )
+                                        }
+                                        Slider(
+                                            value = soundVolume,
+                                            onValueChange = { soundVolume = it },
+                                            valueRange = 0.1f..1.0f,
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = tones.sapphire,
+                                                activeTrackColor = tones.sapphire,
+                                            ),
+                                        )
                                     }
-                                    persistSoundPrefs(enabled, categorySounds)
-                                },
-                                colors = SwitchDefaults.colors(checkedTrackColor = palette.primary),
-                            )
+                                }
+                            }
                         }
                     }
 
                     if (soundEnabled) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "Preview Volume",
-                                    style = DawaTheme.typography.labelMedium,
-                                    color = palette.foreground,
-                                )
-                                Text(
-                                    text = "${(soundVolume * 100).toInt()}%",
-                                    style = DawaTheme.typography.monoSmall,
-                                    color = palette.mutedForeground,
-                                )
-                            }
-                            Slider(
-                                value = soundVolume,
-                                onValueChange = { soundVolume = it },
-                                valueRange = 0.1f..1.0f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = palette.primary,
-                                    activeTrackColor = palette.primary,
-                                ),
-                            )
-                        }
-
                         val categoryOptions = remember(categorySounds) {
                             SOUND_CATEGORIES_META.map { cat ->
                                 val sId = categorySounds[cat.key] ?: cat.defaultSoundId
@@ -1088,7 +1561,7 @@ fun SettingsScreen(
                         val activeCat = SOUND_CATEGORIES_META.find { it.key == selectedSoundCategoryKey }
                             ?: SOUND_CATEGORIES_META.first()
                         val selectedId = categorySounds[activeCat.key] ?: activeCat.defaultSoundId
-                        SoundCategorySelectorRow(
+                        SoundCategoryDropdownCard(
                             meta = activeCat,
                             selectedSoundId = selectedId,
                             isPlaying = activePlayingCategory == activeCat.key,
@@ -1119,234 +1592,231 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Session / Account Management
+        // 04 / Session, Cloud Sync & Account
         item {
-            EditorialCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EditorialEyebrow(index = "04", label = "Session", dotColor = Color(0xFF6366F1))
-                    Text(
-                        text = "Account",
-                        style = DawaTheme.typography.headlineSmall,
-                        color = palette.foreground,
-                    )
+            SettingsGlassCard(accentTint = Color(0xFF6366F1)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        EditorialEyebrow(index = "04", label = "Session & Sync", dotColor = Color(0xFF6366F1))
+                        Text(
+                            text = "Account",
+                            style = typo.headlineSmall,
+                            color = palette.foreground,
+                        )
+                    }
 
                     if (isLoggedIn) {
-                        Surface(
-                            shape = DawaShapes.md,
-                            color = palette.secondary.copy(alpha = 0.5f),
-                            border = BorderStroke(1.dp, palette.border),
+                        SettingsInsetWell(
                             modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 18.dp,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = profile?.name?.takeIf { it.isNotBlank() } ?: "Signed-In User",
-                                        style = DawaTheme.typography.titleSmall,
-                                        color = palette.foreground,
-                                    )
-                                    Text(
-                                        text = profile?.email ?: "Authenticated with Firebase",
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.mutedForeground,
-                                    )
-                                }
-                                EditorialIconActionButton(
-                                    icon = DawaIcons.LogOut,
-                                    contentDescription = "Sign Out",
-                                    onClick = {
-                                        viewModel.haptics.impact(HapticImpactStyle.MEDIUM, view)
-                                        viewModel.signOut { onNavigate("dashboard") }
-                                    },
-                                    size = 42.dp,
-                                    iconSize = 18.dp,
-                                    containerColor = palette.destructive.copy(alpha = 0.10f),
-                                    contentColor = palette.destructive,
-                                    borderColor = palette.destructive.copy(alpha = 0.35f),
-                                )
-                            }
-                        }
-
-                        // Cloud Sync Status & Manual Refresh
-                        Surface(
-                            shape = DawaShapes.md,
-                            color = palette.secondary.copy(alpha = 0.45f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (lastSyncError != null) palette.destructive.copy(alpha = 0.35f) else palette.border
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Cloud Sync · ${if (isOnline) "Online" else "Offline"}",
-                                            style = DawaTheme.typography.titleSmall,
+                                            text = profile?.name?.takeIf { it.isNotBlank() } ?: "Signed-In User",
+                                            style = typo.titleSmall,
                                             color = palette.foreground,
                                         )
                                         Text(
-                                            text = buildString {
-                                                append(
-                                                    prefs.lastSyncTimestamp?.take(16)?.replace("T", " ")
-                                                        ?.let { "Last sync: $it UTC" }
-                                                        ?: "Waiting for first sync"
+                                            text = profile?.email ?: "Authenticated with Firebase",
+                                            style = typo.bodySmall,
+                                            color = palette.mutedForeground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    EditorialIconActionButton(
+                                        icon = DawaIcons.LogOut,
+                                        contentDescription = "Sign Out",
+                                        onClick = {
+                                            viewModel.haptics.impact(HapticImpactStyle.MEDIUM, view)
+                                            viewModel.signOut { onNavigate("dashboard") }
+                                        },
+                                        size = 40.dp,
+                                        iconSize = 17.dp,
+                                        containerColor = tones.crimson.copy(alpha = 0.10f),
+                                        contentColor = tones.crimson,
+                                        borderColor = tones.crimson.copy(alpha = 0.30f),
+                                    )
+                                }
+
+                                HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(7.dp)
+                                                        .clip(CircleShape)
+                                                        .background(if (isOnline) tones.sage else tones.ochre),
                                                 )
-                                                if (pendingOpsCount > 0) append(" · $pendingOpsCount pending")
-                                            },
-                                            style = DawaTheme.typography.bodySmall,
+                                                Text(
+                                                    text = "Cloud Sync · ${if (isOnline) "Online" else "Offline"}",
+                                                    style = typo.titleSmall,
+                                                    color = palette.foreground,
+                                                )
+                                            }
+                                            Text(
+                                                text = buildString {
+                                                    append(
+                                                        prefs.lastSyncTimestamp?.take(16)?.replace("T", " ")
+                                                            ?.let { "Last sync: $it UTC" }
+                                                            ?: "Waiting for first sync"
+                                                    )
+                                                    if (pendingOpsCount > 0) append(" · $pendingOpsCount pending")
+                                                },
+                                                style = typo.bodySmall,
+                                                color = palette.mutedForeground,
+                                            )
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.syncNow() },
+                                            enabled = isOnline && !isSyncing,
+                                            shape = DawaShapes.pill,
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            modifier = Modifier.height(36.dp),
+                                        ) {
+                                            Text(
+                                                text = if (isSyncing) "Syncing…" else "Sync Now",
+                                                style = typo.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                    if (lastSyncError != null) {
+                                        Text(
+                                            text = lastSyncError.orEmpty(),
+                                            style = typo.bodySmall,
+                                            color = tones.crimson,
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    SettingsIconTile(
+                                        icon = DawaIcons.Lock,
+                                        accent = tones.sapphire,
+                                        size = 36.dp,
+                                        iconSize = 16.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Remember Account",
+                                            style = typo.titleSmall,
+                                            color = palette.foreground,
+                                        )
+                                        Text(
+                                            text = "Stay signed in across app restarts",
+                                            style = typo.bodySmall,
                                             color = palette.mutedForeground,
                                         )
                                     }
-                                    OutlinedButton(
-                                        onClick = { viewModel.syncNow() },
-                                        enabled = isOnline && !isSyncing,
-                                        shape = DawaShapes.pill,
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                        modifier = Modifier.height(38.dp),
-                                    ) {
-                                        Text(
-                                            text = if (isSyncing) "Syncing…" else "Sync Now",
-                                            style = DawaTheme.typography.labelMedium,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
-                                    }
-                                }
-                                if (lastSyncError != null) {
-                                    Text(
-                                        text = lastSyncError.orEmpty(),
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.destructive,
+                                    Switch(
+                                        checked = prefs.rememberMe,
+                                        onCheckedChange = {
+                                            viewModel.haptics.selection(view)
+                                            viewModel.setRememberMe(it)
+                                        },
+                                        colors = SwitchDefaults.colors(checkedTrackColor = tones.sapphire),
                                     )
                                 }
-                            }
-                        }
-
-                        // Remember Account Toggle
-                        Surface(
-                            shape = DawaShapes.md,
-                            color = palette.secondary.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, palette.border),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.primary.copy(alpha = 0.12f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = DawaIcons.Lock,
-                                        contentDescription = null,
-                                        tint = palette.primary,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Remember Account",
-                                        style = DawaTheme.typography.titleSmall,
-                                        color = palette.foreground,
-                                    )
-                                    Text(
-                                        text = "Stay signed in across app restarts",
-                                        style = DawaTheme.typography.bodySmall,
-                                        color = palette.mutedForeground,
-                                    )
-                                }
-                                Switch(
-                                    checked = prefs.rememberMe,
-                                    onCheckedChange = {
-                                        viewModel.haptics.selection(view)
-                                        viewModel.setRememberMe(it)
-                                    },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = palette.primary),
-                                )
                             }
                         }
                     } else {
-                        Button(
+                        EditorialPillButton(
+                            text = "Sign In to Dawa Lens",
                             onClick = { onNavigate("auth") },
-                            shape = DawaShapes.pill,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(46.dp),
-                        ) {
-                            Text("Sign In to Dawa Lens", style = DawaTheme.typography.labelLarge)
-                        }
+                            containerColor = tones.sapphire,
+                            contentColor = Color.White,
+                            trailingChip = {
+                                Icon(
+                                    imageVector = DawaIcons.ArrowRight,
+                                    contentDescription = null,
+                                    tint = tones.sapphire,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
         }
 
-        // 8. Danger Zone
+        // Danger Zone — Quiet Crimson-Rimmed Refractive Card
         item {
-            Surface(
-                shape = DawaShapes.xl,
-                color = palette.destructive.copy(alpha = 0.06f),
-                border = BorderStroke(1.dp, palette.destructive.copy(alpha = 0.28f)),
-                modifier = Modifier.fillMaxWidth(),
+            SettingsGlassCard(
+                accentTint = tones.crimson,
+                rimOverride = tones.crimson,
             ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.destructive.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = DawaIcons.Delete,
-                                contentDescription = null,
-                                tint = palette.destructive,
-                                modifier = Modifier.size(20.dp),
+                        SettingsIconTile(
+                            icon = DawaIcons.Delete,
+                            accent = tones.crimson,
+                            size = 40.dp,
+                            iconSize = 18.dp,
+                        )
+                        Column {
+                            Text(
+                                text = "IRREVERSIBLE ACTION",
+                                style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = tones.crimson),
+                            )
+                            Text(
+                                text = "Danger Zone",
+                                style = typo.headlineSmall,
+                                color = tones.crimson,
                             )
                         }
-                        Text(
-                            text = "Danger Zone",
-                            style = DawaTheme.typography.headlineSmall,
-                            color = palette.destructive,
-                        )
                     }
 
                     Text(
                         text = "Deleting your data is permanent. All medications, reminders, dose logs, and profile information stored on this device will be erased.",
-                        style = DawaTheme.typography.bodySmall,
+                        style = typo.bodySmall.copy(lineHeight = 18.sp),
                         color = palette.mutedForeground,
                     )
 
                     Button(
                         onClick = { clearDialogOpen = true },
                         shape = DawaShapes.pill,
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.destructive),
+                        colors = ButtonDefaults.buttonColors(containerColor = tones.crimson),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(46.dp),
                     ) {
-                        Text("Clear All Data", style = DawaTheme.typography.labelLarge, color = Color.White)
+                        Text("Clear All Data", style = typo.labelLarge, color = Color.White)
                     }
                 }
             }
@@ -1354,8 +1824,8 @@ fun SettingsScreen(
 
         item {
             Text(
-                text = "DAWA LENS • SECURE HEALTH DATA",
-                style = DawaTheme.typography.eyebrow,
+                text = "DAWA LENS · SECURE HEALTH DATA",
+                style = typo.monoEyebrow.copy(fontSize = 9.sp),
                 color = palette.mutedForeground.copy(alpha = 0.45f),
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -1368,17 +1838,17 @@ fun SettingsScreen(
     if (clearDialogOpen) {
         AlertDialog(
             onDismissRequest = { clearDialogOpen = false },
-            title = { Text("Delete All Data", style = DawaTheme.typography.headlineSmall) },
+            title = { Text("Delete All Data", style = typo.headlineSmall) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "All medications, reminders, dose logs, wellness entries, and profile information will be permanently deleted from this encrypted SQLCipher database. This cannot be undone.",
-                        style = DawaTheme.typography.bodyMedium,
+                        style = typo.bodyMedium,
                     )
                     Text(
                         text = "• All medications & Med Vault stock\n• All scheduled alarms & dose logs\n• Profile & Family Hub records",
-                        style = DawaTheme.typography.bodySmall,
-                        color = palette.destructive,
+                        style = typo.bodySmall,
+                        color = tones.crimson,
                     )
                 }
             },
@@ -1389,7 +1859,7 @@ fun SettingsScreen(
                         viewModel.haptics.notify(HapticNotifyType.WARNING, view)
                         viewModel.clearAllData { onNavigate("welcome") }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.destructive),
+                    colors = ButtonDefaults.buttonColors(containerColor = tones.crimson),
                     shape = DawaShapes.pill,
                 ) {
                     Text("Yes, Delete Everything", color = Color.White)
@@ -1421,8 +1891,10 @@ private fun ProfileSpotlightPill(
     ) {
         Text(
             text = label,
-            style = DawaTheme.typography.eyebrow.copy(fontSize = 8.5.sp),
+            style = DawaTheme.typography.monoEyebrow.copy(fontSize = 8.sp),
             color = Color.White.copy(alpha = 0.62f),
+            maxLines = 1,
+            softWrap = false,
         )
         Text(
             text = value,
@@ -1437,15 +1909,17 @@ private fun ProfileSpotlightPill(
 @Composable
 private fun AdaptiveMoodThemeSection(
     prefs: UserPrefsSnapshot,
+    tones: SettingsTones,
     onToggle: (Boolean) -> Unit,
 ) {
     val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
     val moods = remember {
         listOf(
-            Triple(1, "Low", Color(0xFFE11D48)),
-            Triple(2, "Meh", Color(0xFFD97706)),
+            Triple(1, "Low", Color(0xFFC82847)),
+            Triple(2, "Meh", Color(0xFFC97A12)),
             Triple(3, "Okay", Color(0xFF4F46E5)),
-            Triple(4, "Good", Color(0xFF059669)),
+            Triple(4, "Good", Color(0xFF0F8A65)),
             Triple(5, "Great", Color(0xFF7C3AED)),
         )
     }
@@ -1456,40 +1930,30 @@ private fun AdaptiveMoodThemeSection(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(palette.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = DawaIcons.Sparkles,
-                    contentDescription = null,
-                    tint = palette.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            SettingsIconTile(
+                icon = DawaIcons.Sparkles,
+                accent = tones.sapphire,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Adaptive Mood Theme",
-                    style = DawaTheme.typography.titleSmall,
+                    style = typo.titleSmall,
                     color = palette.foreground,
                 )
                 Text(
                     text = if (prefs.adaptiveMoodEnabled) {
-                        "UI colors adapt to your daily Wellness mood check-in"
+                        "UI colors adapt to your daily mood check-in"
                     } else {
-                        "Using standard Dawa Lens Clinical Sapphire palette"
+                        "Using standard Dawa Lens palette"
                     },
-                    style = DawaTheme.typography.bodySmall,
+                    style = typo.bodySmall,
                     color = palette.mutedForeground,
                 )
             }
             Switch(
                 checked = prefs.adaptiveMoodEnabled,
                 onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(checkedTrackColor = palette.primary),
+                colors = SwitchDefaults.colors(checkedTrackColor = tones.sapphire),
             )
         }
 
@@ -1502,12 +1966,12 @@ private fun AdaptiveMoodThemeSection(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isActive) palette.primary.copy(alpha = 0.12f) else palette.secondary.copy(alpha = 0.5f))
+                        .clip(DawaShapes.pill)
+                        .background(if (isActive) tones.sapphire.copy(alpha = 0.12f) else tones.inset)
                         .border(
                             1.dp,
-                            if (isActive) palette.primary.copy(alpha = 0.45f) else palette.border,
-                            RoundedCornerShape(10.dp),
+                            if (isActive) tones.sapphire.copy(alpha = 0.42f) else palette.border.copy(alpha = 0.55f),
+                            DawaShapes.pill,
                         )
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                     horizontalArrangement = Arrangement.Center,
@@ -1522,8 +1986,8 @@ private fun AdaptiveMoodThemeSection(
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = label,
-                        style = DawaTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = if (isActive) palette.primary else palette.mutedForeground,
+                        style = typo.labelSmall.copy(fontSize = 10.sp),
+                        color = if (isActive) tones.sapphire else palette.mutedForeground,
                         maxLines = 1,
                     )
                 }
@@ -1533,34 +1997,41 @@ private fun AdaptiveMoodThemeSection(
 }
 
 @Composable
-private fun ReliabilityCell(
+private fun ReliabilityTelemetryCell(
     title: String,
     value: String,
-    accent: Color,
+    dotColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
     Column(
-        modifier = modifier
-            .clip(DawaShapes.md)
-            .background(accent.copy(alpha = 0.08f))
-            .border(1.dp, accent.copy(alpha = 0.25f), DawaShapes.md)
-            .padding(vertical = 11.dp, horizontal = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(
-            text = title,
-            style = DawaTheme.typography.eyebrow.copy(fontSize = 9.sp),
-            color = palette.mutedForeground,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Text(
+                text = title,
+                style = typo.monoEyebrow.copy(fontSize = 8.5.sp),
+                color = palette.mutedForeground,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             text = value,
-            style = DawaTheme.typography.labelLarge,
-            color = accent,
+            style = typo.labelLarge,
+            color = palette.foreground,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -1569,33 +2040,7 @@ private fun ReliabilityCell(
 }
 
 @Composable
-private fun WellnessTouchpointRow(
-    icon: ImageVector,
-    accent: Color,
-    title: String,
-    detail: String,
-) {
-    val palette = DawaTheme.palette
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(accent.copy(alpha = 0.07f))
-            .border(1.dp, accent.copy(alpha = 0.20f), RoundedCornerShape(12.dp))
-            .padding(horizontal = 11.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = DawaTheme.typography.labelMedium, color = palette.foreground)
-            Text(text = detail, style = DawaTheme.typography.bodySmall, color = palette.mutedForeground)
-        }
-    }
-}
-
-@Composable
-private fun SoundCategorySelectorRow(
+private fun SoundCategoryDropdownCard(
     meta: SoundCategoryMeta,
     selectedSoundId: String,
     isPlaying: Boolean,
@@ -1603,39 +2048,48 @@ private fun SoundCategorySelectorRow(
     onTogglePreview: () -> Unit,
 ) {
     val palette = DawaTheme.palette
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLabel = remember(selectedSoundId) {
-        SoundPrefsReader.AVAILABLE_SOUNDS.find { it.first == selectedSoundId }?.second ?: "Custom Tone"
+    val typo = DawaTheme.typography
+    val tones = rememberSettingsTones()
+
+    val soundOptions = remember {
+        SoundPrefsReader.AVAILABLE_SOUNDS.map { (id, name) ->
+            val group = if (id == "default" || id == "silent") "Standard" else "Custom Chimes"
+            DropdownOption(
+                value = id,
+                label = name,
+                groupHeader = group,
+            )
+        }
     }
 
-    Surface(
-        shape = DawaShapes.md,
-        color = if (isPlaying) palette.primary.copy(alpha = 0.08f) else palette.secondary.copy(alpha = 0.35f),
-        border = BorderStroke(1.dp, if (isPlaying) palette.primary.copy(alpha = 0.45f) else palette.border),
+    SettingsInsetWell(
         modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 18.dp,
+        containerColor = if (isPlaying) tones.sapphire.copy(alpha = 0.08f) else tones.inset,
+        borderColor = if (isPlaying) tones.sapphire.copy(alpha = 0.42f) else palette.border.copy(alpha = 0.65f),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(meta.accent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(meta.icon, contentDescription = null, tint = meta.accent, modifier = Modifier.size(17.dp))
-                }
+                SettingsIconTile(
+                    icon = meta.icon,
+                    accent = meta.accent,
+                    size = 34.dp,
+                    iconSize = 16.dp,
+                    cornerRadius = 10.dp,
+                )
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(text = meta.label, style = DawaTheme.typography.titleSmall, color = palette.foreground)
+                    Text(text = meta.label, style = typo.titleSmall, color = palette.foreground)
                     Text(
                         text = meta.description,
-                        style = DawaTheme.typography.bodySmall,
+                        style = typo.bodySmall,
                         color = palette.mutedForeground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1649,67 +2103,14 @@ private fun SoundCategorySelectorRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(modifier = Modifier.weight(1f)) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.card,
-                        border = BorderStroke(1.dp, palette.border),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { expanded = true },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(
-                                    imageVector = DawaIcons.MusicNote,
-                                    contentDescription = null,
-                                    tint = palette.primary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = selectedLabel,
-                                    style = DawaTheme.typography.labelMedium,
-                                    color = palette.foreground,
-                                )
-                            }
-                            Icon(
-                                imageVector = DawaIcons.ChevronDown,
-                                contentDescription = null,
-                                tint = palette.mutedForeground,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = expanded,
-                        onDismissRequest = { expanded = false },
-                    ) {
-                        SoundPrefsReader.AVAILABLE_SOUNDS.forEach { (id, name) ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = name,
-                                        fontWeight = if (id == selectedSoundId) FontWeight.SemiBold else FontWeight.Normal,
-                                    )
-                                },
-                                onClick = {
-                                    expanded = false
-                                    onSelectSound(id)
-                                },
-                            )
-                        }
-                    }
+                    EditorialFilterDropdown(
+                        options = soundOptions,
+                        selected = selectedSoundId,
+                        onSelect = onSelectSound,
+                        prefixLabel = "Tone",
+                        leadingIcon = DawaIcons.MusicNote,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 EditorialIconActionButton(
@@ -1717,11 +2118,11 @@ private fun SoundCategorySelectorRow(
                     contentDescription = if (isPlaying) "Stop preview" else "Play preview",
                     enabled = selectedSoundId != "silent" && selectedSoundId != "default",
                     onClick = onTogglePreview,
-                    size = 44.dp,
-                    iconSize = 18.dp,
-                    containerColor = if (isPlaying) palette.primary.copy(alpha = 0.14f) else palette.card,
-                    contentColor = palette.primary,
-                    borderColor = if (isPlaying) palette.primary.copy(alpha = 0.40f) else palette.border,
+                    size = 42.dp,
+                    iconSize = 17.dp,
+                    containerColor = if (isPlaying) tones.sapphire.copy(alpha = 0.14f) else tones.surface,
+                    contentColor = tones.sapphire,
+                    borderColor = if (isPlaying) tones.sapphire.copy(alpha = 0.40f) else palette.border.copy(alpha = 0.75f),
                 )
             }
         }

@@ -13,19 +13,25 @@ import com.dawainnovation.lens.MainActivity
 import com.dawainnovation.lens.core.data.db.DawaDatabase
 import com.dawainnovation.lens.core.data.db.DoseLogEntity
 import com.dawainnovation.lens.core.data.db.OfflineOpEntity
+import com.dawainnovation.lens.core.data.db.ScheduleAuditLogEntity
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.json.JSONObject
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.text.SimpleDateFormat
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.round
 
 /**
  * Headless BroadcastReceiver for notification actions (Take / Skip / Snooze).
@@ -37,6 +43,7 @@ class NativeActionReceiver : BroadcastReceiver() {
         const val ACTION_TAKE = "com.dawainnovation.lens.ACTION_TAKE"
         const val ACTION_SKIP = "com.dawainnovation.lens.ACTION_SKIP"
         const val ACTION_SNOOZE = "com.dawainnovation.lens.ACTION_SNOOZE"
+        const val ACTION_DISMISS_GUARDIAN = AdherenceGuardianService.ACTION_DISMISS
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -57,6 +64,14 @@ class NativeActionReceiver : BroadcastReceiver() {
 
     private suspend fun handleAction(context: Context, intent: Intent) {
         val action = intent.action ?: return
+        if (action == ACTION_DISMISS_GUARDIAN) {
+            val triggerMs = intent.getLongExtra("dismiss_trigger_ms", -1L)
+            if (triggerMs > 0L) AdherenceGuardianService.setDismissedTrigger(context, triggerMs)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(AdherenceGuardianService.NOTIFICATION_ID)
+            runCatching { context.stopService(Intent(context, AdherenceGuardianService::class.java)) }
+            return
+        }
         val notificationId = intent.getIntExtra("notificationId", 0)
         val reminderId = intent.getStringExtra("reminderId") ?: ""
         val medicineName = intent.getStringExtra("medicineName") ?: "Medication"
@@ -103,6 +118,9 @@ class NativeActionReceiver : BroadcastReceiver() {
         }
         val logId = "nlog-${now}-${(1000..9999).random()}"
         val snoozeUntil = if (action == ACTION_SNOOZE) isoFmt.format(Date(now + 15 * 60_000L)) else null
+        var effectiveScheduledIso = scheduledIso
+        val json = Json { ignoreUnknownKeys = true }
+        val nativeAlarmManager = NativeAlarmManager(context)
 
         val logEntity = DoseLogEntity(
             id = logId,
@@ -110,7 +128,7 @@ class NativeActionReceiver : BroadcastReceiver() {
             medicineId = rem?.medicineId,
             medicineName = medicineName,
             dose = dose,
-            scheduledTime = scheduledIso,
+            scheduledTime = effectiveScheduledIso,
             actionTime = nowIso,
             action = doseAction,
             isSnoozed = action == ACTION_SNOOZE,
@@ -121,8 +139,17 @@ class NativeActionReceiver : BroadcastReceiver() {
         )
         db.doseLogDao().upsert(logEntity)
 
-        if (action == ACTION_TAKE && rem?.medicineId != null) {
-            val med = db.medicineDao().getById(rem.medicineId)
+        if (action == ACTION_TAKE) {
+            val allMeds = db.medicineDao().getAll()
+            val med = rem?.medicineId?.takeIf { it.isNotBlank() }?.let { medId ->
+                allMeds.find { it.id == medId }
+            } ?: allMeds.find {
+                it.name.trim().equals(medicineName.trim(), ignoreCase = true) &&
+                    (patientId == null || it.patientId == patientId)
+            } ?: allMeds.find {
+                it.name.trim().equals(medicineName.trim(), ignoreCase = true)
+            }
+
             if (med != null && med.currentQuantity != null) {
                 val nowUpdatedAt = ScheduleLogic.nowIso()
                 val nextQty = (med.currentQuantity - (med.dosagePerDose ?: 1.0)).coerceAtLeast(0.0)
@@ -161,6 +188,138 @@ class NativeActionReceiver : BroadcastReceiver() {
                     )
                 }
             }
+
+            // Dynamic schedule shifting (mirrors Web AppContext.tsx & DawaRepository.kt)
+            if (rem != null && rem.repeatSchedule != "once") {
+                val schedDate = ScheduleLogic.parseIsoToDate(effectiveScheduledIso)
+                val actualDate = Date(now)
+                if (schedDate != null) {
+                    val diffMins = round((actualDate.time - schedDate.time) / 60_000.0).toInt()
+                    if (abs(diffMins) >= 1) {
+                        val slots = ScheduleLogic.parseReminderTimes(rem.time)
+                        val slotIdx = ScheduleLogic.findSlotIndexForTime(slots, schedDate)
+                        if (slotIdx >= 0) {
+                            val shift = ScheduleLogic.calculateDynamicSchedule(slots, slotIdx, actualDate)
+                            if (shift.hasChanges) {
+                                val originalTime = rem.time
+                                val updatedRem = rem.copy(time = shift.newTimeStr, updatedAt = nowIso)
+                                db.reminderDao().upsert(updatedRem)
+
+                                val shiftedCal = Calendar.getInstance().apply {
+                                    time = actualDate
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }
+                                effectiveScheduledIso = isoFmt.format(shiftedCal.time)
+                                db.doseLogDao().upsert(logEntity.copy(scheduledTime = effectiveScheduledIso))
+
+                                if (uid != "local") {
+                                    val remPayload = buildJsonObject {
+                                        put("id", updatedRem.id)
+                                        put("userId", uid)
+                                        updatedRem.medicineId?.let { put("medicineId", it) }
+                                        put("medicineName", updatedRem.medicineName)
+                                        put("dose", updatedRem.dose)
+                                        put("time", updatedRem.time)
+                                        put("repeatSchedule", updatedRem.repeatSchedule)
+                                        updatedRem.repeatDaysJson?.let { daysJson ->
+                                            runCatching { json.decodeFromString<List<Int>>(daysJson) }.getOrNull()?.let { days ->
+                                                put("repeatDays", buildJsonArray { days.forEach { add(it) } })
+                                            }
+                                        }
+                                        updatedRem.notes?.let { put("notes", it) }
+                                        put("enabled", updatedRem.enabled)
+                                        updatedRem.color?.let { put("color", it) }
+                                        updatedRem.icon?.let { put("icon", it) }
+                                        updatedRem.patientId?.let { put("patientId", it) }
+                                        updatedRem.patientName?.let { put("patientName", it) }
+                                        put("createdAt", updatedRem.createdAt.ifBlank { nowIso })
+                                        put("updatedAt", nowIso)
+                                    }.toString()
+                                    db.offlineOpDao().upsert(
+                                        OfflineOpEntity(
+                                            id = "op-rem-${updatedRem.id}-$now",
+                                            type = "update-reminder",
+                                            collection = "reminders",
+                                            docId = updatedRem.id,
+                                            dataJson = remPayload,
+                                            userId = uid,
+                                        )
+                                    )
+                                }
+
+                                val nextSlot = shift.newTimes[(slotIdx + 1) % shift.newTimes.size]
+                                nativeAlarmManager.scheduleAdjustmentNotification(
+                                    medicineName = rem.medicineName,
+                                    nextDoseTime = nextSlot,
+                                    absDiffMinutes = abs(diffMins),
+                                    direction = if (diffMins < 0) "earlier" else "later",
+                                    hasSubsequentSlots = shift.newTimes.size > 1,
+                                )
+
+                                val auditId = "audit-$now-${(1000..9999).random()}"
+                                val triggerEvent = if (diffMins < 0) "early-dose" else "late-dose"
+                                val auditEntity = ScheduleAuditLogEntity(
+                                    id = auditId,
+                                    reminderId = rem.id,
+                                    medicineName = rem.medicineName,
+                                    originalTime = originalTime,
+                                    adjustedTime = shift.newTimeStr,
+                                    actionTime = nowIso,
+                                    triggerEvent = triggerEvent,
+                                    timeOffsetMinutes = diffMins,
+                                    userId = uid,
+                                    patientId = patientId,
+                                )
+                                db.scheduleAuditLogDao().upsert(auditEntity)
+                                if (uid != "local") {
+                                    val auditPayload = buildJsonObject {
+                                        put("id", auditId)
+                                        put("reminderId", rem.id)
+                                        put("medicineName", rem.medicineName)
+                                        put("originalTime", originalTime)
+                                        put("adjustedTime", shift.newTimeStr)
+                                        put("actionTime", nowIso)
+                                        put("triggerEvent", triggerEvent)
+                                        put("timeOffsetMinutes", diffMins)
+                                        put("userId", uid)
+                                        if (patientId != null) put("patientId", patientId)
+                                        put("createdAt", nowIso)
+                                    }.toString()
+                                    db.offlineOpDao().upsert(
+                                        OfflineOpEntity(
+                                            id = "op-$auditId",
+                                            type = "add-schedule-audit",
+                                            collection = "scheduleAuditLogs",
+                                            docId = auditId,
+                                            dataJson = auditPayload,
+                                            userId = uid,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (rem != null && rem.repeatSchedule == "once" && action in listOf(ACTION_TAKE, ACTION_SKIP)) {
+            db.reminderDao().deleteById(rem.id)
+            NativeRecurrenceStore.removeReminder(context, rem.id)
+            nativeAlarmManager.cancelReminderAlarm(rem.id)
+            if (uid != "local") {
+                db.offlineOpDao().upsert(
+                    OfflineOpEntity(
+                        id = "op-del-rem-${rem.id}-$now",
+                        type = "delete-reminder",
+                        collection = "reminders",
+                        docId = rem.id,
+                        dataJson = null,
+                        userId = uid,
+                    )
+                )
+            }
         }
 
         if (uid != "local") {
@@ -170,7 +329,7 @@ class NativeActionReceiver : BroadcastReceiver() {
                 rem?.medicineId?.let { put("medicineId", it) }
                 put("medicineName", medicineName)
                 put("dose", dose)
-                put("scheduledTime", scheduledIso)
+                put("scheduledTime", effectiveScheduledIso)
                 put("actionTime", nowIso)
                 put("action", doseAction)
                 put("userId", uid)
@@ -190,6 +349,20 @@ class NativeActionReceiver : BroadcastReceiver() {
                 )
             )
             CloudSyncWorker.enqueueOnReconnect(context)
+        }
+
+        // Reconcile alarms & daily refill notifications with updated stock, shifted times, and logs
+        runCatching {
+            val allRems = db.reminderDao().getAll().map { it.toModel(json) }
+            val allMeds = db.medicineDao().getAll().map { it.toModel() }
+            val allLogs = db.doseLogDao().getAll().map { it.toModel() }
+            nativeAlarmManager.scheduleAllReminders(allRems, allMeds, allLogs)
+        }
+
+        if (action == ACTION_TAKE) {
+            nativeAlarmManager.firePostDoseEncouragement(medicineName)
+        } else if (action == ACTION_SKIP) {
+            nativeAlarmManager.fireSkipDoseMotivation(medicineName)
         }
     }
 

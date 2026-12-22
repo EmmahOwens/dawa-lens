@@ -696,7 +696,7 @@ fun Modifier.specularGlassSheen(
 // 6. STACKED FROSTED CONFIRMATION TOAST CARD (uiverse.io/cards)
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum class DawaToastKind { DOSE_LOGGED, CABINET_SAVED, OFFLINE_SYNCED }
+enum class DawaToastKind { DOSE_LOGGED, CABINET_SAVED, OFFLINE_SYNCED, REFILL_ALERT }
 
 @Immutable
 data class DawaToastNotice(
@@ -760,12 +760,18 @@ fun StackedFrostedToastCard(
         DawaToastKind.DOSE_LOGGED -> if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
         DawaToastKind.CABINET_SAVED -> palette.primary
         DawaToastKind.OFFLINE_SYNCED -> if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+        DawaToastKind.REFILL_ALERT -> if (notice.title.contains("Out of Stock") || notice.title.contains("Immediately")) {
+            if (palette.isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
+        } else {
+            if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
+        }
     }
 
     val eyebrowLabel = when (notice.kind) {
         DawaToastKind.DOSE_LOGGED -> "ADHERENCE TELEMETRY"
         DawaToastKind.CABINET_SAVED -> "PRESCRIPTION CABINET"
         DawaToastKind.OFFLINE_SYNCED -> "CLOUD VAULT SYNC"
+        DawaToastKind.REFILL_ALERT -> "MED VAULT REFILL"
     }
 
     val countdown = remember(notice.id) { Animatable(1f) }
@@ -898,6 +904,14 @@ fun StackedFrostedToastCard(
                             DawaToastKind.OFFLINE_SYNCED -> {
                                 Icon(
                                     imageVector = DawaIcons.RefreshCw,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                            DawaToastKind.REFILL_ALERT -> {
+                                Icon(
+                                    imageVector = DawaIcons.AlertTriangle,
                                     contentDescription = null,
                                     tint = accent,
                                     modifier = Modifier.size(19.dp),

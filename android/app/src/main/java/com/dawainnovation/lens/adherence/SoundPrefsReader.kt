@@ -53,6 +53,8 @@ object SoundPrefsReader {
         "schedule_adjusted" to "quotes",
         "streak" to "taken",
         "encouragement" to "taken",
+        "skipped" to "skipped",
+        "skip_encouragement" to "skipped",
         "weekly_summary" to "quotes",
         "refill" to "refill",
         "low_stock" to "refill",

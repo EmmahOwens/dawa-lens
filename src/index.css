@@ -786,6 +786,227 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 14px 32px -12px rgba(0, 0, 0, 0.55);
   }
 
+  /* Refractive Liquid-Glass Lens Rim Medication Card */
+  .ms-med-card {
+    position: relative;
+    overflow: hidden;
+    border-radius: 26px;
+    background: hsl(var(--card));
+    color: hsl(var(--card-foreground));
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.04),
+      0 8px 24px -16px rgba(15, 23, 42, 0.08);
+    transition:
+      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .dark .ms-med-card {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.05),
+      0 12px 28px -18px rgba(0, 0, 0, 0.55);
+  }
+
+  .ms-med-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.25px;
+    pointer-events: none;
+    z-index: 2;
+    background: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.12) 0%,
+      rgba(15, 23, 42, 0.04) 22%,
+      rgba(15, 23, 42, 0.02) 50%,
+      rgba(15, 23, 42, 0.05) 80%,
+      rgba(15, 23, 42, 0.14) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+
+  .dark .ms-med-card::before {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.34) 0%,
+      rgba(255, 255, 255, 0.10) 22%,
+      rgba(255, 255, 255, 0.02) 46%,
+      rgba(255, 255, 255, 0.02) 54%,
+      rgba(255, 255, 255, 0.10) 78%,
+      rgba(255, 255, 255, 0.28) 100%
+    );
+  }
+
+  .ms-med-card--critical::before,
+  .dark .ms-med-card--critical::before {
+    background: linear-gradient(
+      180deg,
+      rgba(225, 29, 72, 0.42) 0%,
+      rgba(225, 29, 72, 0.14) 26%,
+      rgba(225, 29, 72, 0.06) 50%,
+      rgba(225, 29, 72, 0.14) 74%,
+      rgba(225, 29, 72, 0.42) 100%
+    );
+  }
+
+  .ms-med-card--warning::before,
+  .dark .ms-med-card--warning::before {
+    background: linear-gradient(
+      180deg,
+      rgba(217, 119, 6, 0.40) 0%,
+      rgba(217, 119, 6, 0.14) 26%,
+      rgba(217, 119, 6, 0.06) 50%,
+      rgba(217, 119, 6, 0.14) 74%,
+      rgba(217, 119, 6, 0.40) 100%
+    );
+  }
+
+  .ms-med-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.032;
+    background-size: 200px 200px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  @media (hover: hover) {
+    .ms-med-card:hover {
+      transform: translateY(-2px);
+      box-shadow:
+        0 4px 10px -4px rgba(15, 23, 42, 0.06),
+        0 18px 36px -18px rgba(15, 23, 42, 0.14);
+    }
+
+    .dark .ms-med-card:hover {
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.09),
+        0 18px 40px -18px rgba(0, 0, 0, 0.65);
+    }
+  }
+
+  .ms-med-card:active {
+    transform: scale(0.992);
+  }
+
+  /* Recessed Glass Icon Tile */
+  .ms-med-tile {
+    position: relative;
+    overflow: hidden;
+    border-radius: 15px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  }
+
+  .dark .ms-med-tile {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  /* Text-Roll + Specular Sheen + Rotating Arrow Chip Pill Button */
+  .ms-roll-pill {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-radius: 9999px;
+    padding: 6px 6px 6px 18px;
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 20px;
+    letter-spacing: -0.015em;
+    transition: transform 200ms ease, filter 200ms ease, background-color 200ms ease;
+  }
+
+  .ms-roll-pill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      115deg,
+      transparent 22%,
+      rgba(255, 255, 255, 0.32) 50%,
+      transparent 78%
+    );
+    transform: translateX(-130%);
+    transition: transform 650ms ease;
+  }
+
+  .ms-roll-pill:hover::after,
+  .ms-roll-pill:focus-visible::after {
+    transform: translateX(130%);
+  }
+
+  .ms-roll-pill:active {
+    transform: scale(0.97);
+  }
+
+  .ms-roll-pill__window {
+    display: block;
+    height: 20px;
+    overflow: hidden;
+  }
+
+  .ms-roll-pill__track {
+    display: flex;
+    flex-direction: column;
+    transition: transform 480ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .ms-roll-pill__track > span {
+    display: block;
+    height: 20px;
+    white-space: nowrap;
+  }
+
+  .ms-roll-pill:hover .ms-roll-pill__track,
+  .ms-roll-pill:focus-visible .ms-roll-pill__track {
+    transform: translateY(-50%);
+  }
+
+  .ms-roll-pill__chip {
+    width: 28px;
+    height: 28px;
+    border-radius: 9999px;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+
+  .ms-roll-pill__chip svg {
+    transition: transform 480ms cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+
+  .ms-roll-pill:hover .ms-roll-pill__chip svg,
+  .ms-roll-pill:focus-visible .ms-roll-pill__chip svg {
+    transform: rotate(-45deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ms-med-card,
+    .ms-roll-pill,
+    .ms-roll-pill::after,
+    .ms-roll-pill__track,
+    .ms-roll-pill__chip svg {
+      transition: none;
+    }
+
+    .ms-med-card:hover,
+    .ms-med-card:active,
+    .ms-roll-pill:active {
+      transform: none;
+    }
+  }
+
   /* Luminous Adaptive Clinical Sapphire Panel (respects Light, Dark & Mood themes) */
   .editorial-panel-dark {
     position: relative;

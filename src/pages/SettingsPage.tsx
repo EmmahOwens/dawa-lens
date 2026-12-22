@@ -1,11 +1,30 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { 
-  Shield, Trash2, Moon, Lock, 
-  User, Mail, Database, CheckCircle2, ShieldCheck, ShieldAlert, RefreshCw,
-  Bell, Smartphone, Clock, Zap, ExternalLink, Play, ChevronDown, Sparkles,
-  Droplets, Eye, Heart, Activity
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Trash2,
+  Moon,
+  Lock,
+  User,
+  Mail,
+  Database,
+  CheckCircle2,
+  ShieldCheck,
+  ShieldAlert,
+  RefreshCw,
+  Smartphone,
+  Clock,
+  Zap,
+  ExternalLink,
+  Play,
+  ChevronDown,
+  Sparkles,
+  Droplets,
+  Eye,
+  Heart,
+  Activity,
+  ArrowRight,
+  LogOut,
 } from "@/lib/icons";
 import { toast as sonnerToast } from "sonner";
 import { soundService } from "@/services/soundService";
@@ -20,6 +39,13 @@ import {
 } from "@/services/quotesService";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useApp } from "@/contexts/AppContext";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
@@ -35,33 +61,160 @@ import {
   EditorialEyebrow,
 } from "@/components/editorial/EditorialPrimitives";
 
+type OemGuideKey = "transsion" | "xiaomi" | "samsung" | "standard";
+
+const OEM_GUIDE_OPTIONS: Record<
+  OemGuideKey,
+  { label: string; intro: string; steps: string[] }
+> = {
+  transsion: {
+    label: "Infinix / Tecno (XOS)",
+    intro: "Keep offline dose alarms reliable inside Phone Master and Power Marathon:",
+    steps: [
+      "Open Auto-Start Settings and switch Dawa Lens ON inside Phone Master > Auto-start management.",
+      "Open Recent Apps, swipe up and hold, then tap the Padlock above Dawa Lens to keep it pinned.",
+      "In Settings > Battery Lab > Advanced Settings, turn OFF Screen off push block.",
+    ],
+  },
+  xiaomi: {
+    label: "Xiaomi / Redmi (HyperOS)",
+    intro: "Prevent MIUI/HyperOS battery savers from delaying scheduled doses:",
+    steps: [
+      "Set Battery Saver to No restrictions under App info > Dawa Lens.",
+      "Enable Autostart inside Security > Permissions > Autostart.",
+      "Lock Dawa Lens in Recent Apps using the padlock icon.",
+    ],
+  },
+  samsung: {
+    label: "Samsung (One UI)",
+    intro: "Exclude Dawa Lens from adaptive sleeping apps:",
+    steps: [
+      "Open Device care > Battery > Background usage limits > Never sleeping apps and add Dawa Lens.",
+      "Set App info > Battery to Unrestricted.",
+      "Confirm Alarms & reminders permission is allowed.",
+    ],
+  },
+  standard: {
+    label: "Standard Android",
+    intro: "Keep scheduled medication reminders punctual during deep sleep:",
+    steps: [
+      "Select Unrestricted or No restrictions under App info > Battery.",
+      "Verify exact Alarms & reminders permission is enabled.",
+      "Keep Dawa Lens notification channels unmuted.",
+    ],
+  },
+};
+
+type WellnessTouchpointKey =
+  | "hydration"
+  | "movement"
+  | "nutrition"
+  | "eyerest"
+  | "mindfulness"
+  | "winddown";
+
+const WELLNESS_TOUCHPOINTS: {
+  key: WellnessTouchpointKey;
+  window: string;
+  label: string;
+  benefit: string;
+  category: "hydration" | "quotes";
+  icon: typeof Droplets;
+  accentClass: string;
+  buildQuote: () => { title: string; body: string };
+}[] = [
+  {
+    key: "hydration",
+    window: "08:00 & 18:00",
+    label: "Hydration & Metabolism",
+    benefit: "Supports kidney clearance and smooth tablet dissolution twice daily.",
+    category: "hydration",
+    icon: Droplets,
+    accentClass: "text-teal-600 dark:text-teal-400 bg-teal-500/10 border-teal-500/20",
+    buildQuote: () => ({ title: "Hydration Reminder", body: getHydrationQuote(new Date(), 0) }),
+  },
+  {
+    key: "movement",
+    window: "10:00",
+    label: "Movement & Posture",
+    benefit: "Brief spinal decompression and gentle circulation reset mid-morning.",
+    category: "quotes",
+    icon: Activity,
+    accentClass: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/20",
+    buildQuote: () => ({ title: "Posture & Movement Break", body: getMovementQuote() }),
+  },
+  {
+    key: "nutrition",
+    window: "12:00",
+    label: "Balanced Fuel & Nutrition",
+    benefit: "Protects stomach lining and keeps midday energy steady alongside doses.",
+    category: "quotes",
+    icon: Sparkles,
+    accentClass: "text-amber-600 dark:text-amber-400 bg-amber-500/10 border-amber-500/20",
+    buildQuote: () => ({ title: "Balanced Fuel & Nutrition", body: getNutritionQuote() }),
+  },
+  {
+    key: "eyerest",
+    window: "14:00",
+    label: "20-20-20 Eye Rest",
+    benefit: "Relaxes ciliary eye muscles and reduces afternoon screen strain.",
+    category: "quotes",
+    icon: Eye,
+    accentClass: "text-primary bg-primary/10 border-primary/20",
+    buildQuote: () => ({ title: "20-20-20 Eye Rest Break", body: getEyeRestQuote() }),
+  },
+  {
+    key: "mindfulness",
+    window: "16:00",
+    label: "Mindful Breath & Reset",
+    benefit: "4-7-8 breathing cue and fresh air pause to regulate daily stress.",
+    category: "quotes",
+    icon: Zap,
+    accentClass: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10 border-indigo-500/20",
+    buildQuote: () => ({
+      title: "Mindful Breath & Daylight Reset",
+      body: `${getMindfulnessQuote()} ${getOutdoorResetQuote()}`,
+    }),
+  },
+  {
+    key: "winddown",
+    window: "21:30",
+    label: "Wind-Down & Sleep",
+    benefit: "Gentle screen-dimming reminder and overnight recovery preparation.",
+    category: "quotes",
+    icon: Moon,
+    accentClass: "text-slate-600 dark:text-slate-300 bg-slate-500/10 border-slate-500/20",
+    buildQuote: () => ({ title: "Wind-Down & Sleep Preparation", body: getWindDownQuote() }),
+  },
+];
+
 function AdaptiveMoodThemeCard() {
   const { toast } = useToast();
   const { moodThemeEnabled, setMoodThemeEnabled, moodMeta } = useMoodTheme();
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-xl bg-primary/10 text-primary transition-colors">
-            <Sparkles size={18} />
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="ms-med-tile w-10 h-10 bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
+            <Sparkles size={17} />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="font-bold text-foreground">Adaptive Mood Theme</h3>
+              <h3 className="text-[14.5px] font-medium text-foreground">Adaptive Mood Theme</h3>
               {moodThemeEnabled && moodMeta && (
-                <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
-                  <span>{moodMeta.emoji}</span>
+                <span className="inline-flex items-center gap-1.5 text-[9.5px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                  <span className={`w-1.5 h-1.5 rounded-full ${moodMeta.swatchClass}`} />
                   <span>{moodMeta.themeName}</span>
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-muted-foreground uppercase font-bold tracking-tight opacity-70">
+            <p className="text-[11.5px] text-muted-foreground mt-0.5">
               {moodThemeEnabled
                 ? moodMeta
                   ? `Synced with today's "${moodMeta.label}" mood check-in`
-                  : "Adapts UI colors to your daily logged mood"
-                : "Using default Dawa Lens palette"}
+                  : "Adapts UI surfaces softly to your daily mood check-in"
+                : "Using standard Dawa Lens palette"}
             </p>
           </div>
         </div>
@@ -81,17 +234,17 @@ function AdaptiveMoodThemeCard() {
         />
       </div>
 
-      <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-border/40">
+      <div className="flex items-center gap-1.5">
         {([1, 2, 3, 4, 5] as MoodLevel[]).map((level) => {
           const info = MOOD_THEME_META[level];
           const isActive = moodThemeEnabled && moodMeta?.val === level;
           return (
             <div
               key={level}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[9px] font-bold uppercase tracking-tighter transition-all ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-full border text-[10px] font-medium transition-colors ${
                 isActive
-                  ? "bg-primary/10 border-primary/40 text-primary"
-                  : "bg-muted/20 border-border/40 text-muted-foreground/80"
+                  ? "bg-primary/10 border-primary/35 text-primary"
+                  : "bg-secondary/45 border-border/50 text-muted-foreground"
               }`}
             >
               <span className={`w-2 h-2 rounded-full shrink-0 ${info.swatchClass}`} />
@@ -106,10 +259,18 @@ function AdaptiveMoodThemeCard() {
 
 export default function SettingsPage() {
   const navigate = useNavigate();
-  const { 
-    storageMode, clearAllData, isLoggedIn, logoutUser, 
-    userProfile, updateUserProfile, rememberMe, setRememberMe,
-    syncNow, lastSyncTimestamp, isOnline, pendingOfflineOps,
+  const {
+    storageMode,
+    clearAllData,
+    isLoggedIn,
+    logoutUser,
+    userProfile,
+    rememberMe,
+    setRememberMe,
+    syncNow,
+    lastSyncTimestamp,
+    isOnline,
+    pendingOfflineOps,
   } = useApp();
   const [isSyncingNow, setIsSyncingNow] = useState(false);
   const { toast } = useToast();
@@ -126,10 +287,12 @@ export default function SettingsPage() {
     isXiaomi: boolean;
     isSamsung: boolean;
   } | null>(null);
+  const [selectedOemGuide, setSelectedOemGuide] = useState<OemGuideKey>("transsion");
+  const [showOemGuidance, setShowOemGuidance] = useState(false);
+  const [selectedTouchpoint, setSelectedTouchpoint] = useState<WellnessTouchpointKey>("hydration");
   const [guardianActive, setGuardianActive] = useState(false);
   const [exactAlarmsAllowed, setExactAlarmsAllowed] = useState(true);
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
-  const [showOemGuidance, setShowOemGuidance] = useState(false);
   const testTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const checkBatteryStatus = useCallback(async () => {
@@ -146,7 +309,13 @@ export default function SettingsPage() {
         NativeService.isGuardianServiceRunning?.(),
         NativeService.canScheduleExactAlarms?.(),
       ]);
-      if (info) setOemInfo(info);
+      if (info) {
+        setOemInfo(info);
+        if (info.isTranssion) setSelectedOemGuide("transsion");
+        else if (info.isXiaomi) setSelectedOemGuide("xiaomi");
+        else if (info.isSamsung) setSelectedOemGuide("samsung");
+        else setSelectedOemGuide("standard");
+      }
       if (running !== undefined) setGuardianActive(running);
       if (canExact !== undefined) setExactAlarmsAllowed(canExact);
     } catch (e) {
@@ -196,7 +365,8 @@ export default function SettingsPage() {
     if (!isNativeAndroid) {
       toast({
         title: "Test Alarm (Android Native)",
-        description: "On Android, this schedules an authoritative native alarm for 10 seconds to verify lockscreen/background wakeups.",
+        description:
+          "On Android, this schedules an authoritative native alarm for 10 seconds to verify lockscreen/background wakeups.",
       });
       return;
     }
@@ -233,51 +403,13 @@ export default function SettingsPage() {
     }
   };
 
-  const previewIndexRef = useRef(0);
-  const handlePreviewWellnessReminder = () => {
-    const previews = [
-      {
-        title: "🚶 Posture & Movement Break",
-        body: getMovementQuote(),
-        category: "quotes" as const,
-      },
-      {
-        title: "🧘 Mindful Breath & Stress Reset",
-        body: getMindfulnessQuote(),
-        category: "quotes" as const,
-      },
-      {
-        title: "🥗 Balanced Fuel & Nutrition",
-        body: getNutritionQuote(),
-        category: "quotes" as const,
-      },
-      {
-        title: "👁️ 20-20-20 Eye Rest Break",
-        body: getEyeRestQuote(),
-        category: "quotes" as const,
-      },
-      {
-        title: "☀️ Daylight & Fresh Air Pause",
-        body: getOutdoorResetQuote(),
-        category: "quotes" as const,
-      },
-      {
-        title: "💧 Hydration Reminder",
-        body: getHydrationQuote(new Date(), 0),
-        category: "hydration" as const,
-      },
-      {
-        title: "🌙 Wind-Down & Sleep Preparation",
-        body: getWindDownQuote(),
-        category: "quotes" as const,
-      },
-    ];
-
-    const current = previews[previewIndexRef.current % previews.length];
-    previewIndexRef.current++;
-    soundService.tryPlayForCategory(current.category);
-    sonnerToast.info(current.title, {
-      description: current.body,
+  const handlePreviewSelectedTouchpoint = () => {
+    const touchpoint =
+      WELLNESS_TOUCHPOINTS.find((tp) => tp.key === selectedTouchpoint) || WELLNESS_TOUCHPOINTS[0];
+    const sample = touchpoint.buildQuote();
+    soundService.tryPlayForCategory(touchpoint.category);
+    sonnerToast.info(sample.title, {
+      description: sample.body,
       duration: 5000,
     });
   };
@@ -285,7 +417,8 @@ export default function SettingsPage() {
   const handleConfigureAutostart = async () => {
     toast({
       title: "Opening Auto-Start Settings",
-      description: "Enable 'Auto-start' / 'Secondary launch' for Dawa Lens so reminders ring when the app is killed.",
+      description:
+        "Enable 'Auto-start' / 'Secondary launch' for Dawa Lens so reminders ring when the app is killed.",
     });
     const launched = await NativeService.openAutostartSettings();
     if (!launched) {
@@ -302,12 +435,12 @@ export default function SettingsPage() {
     if (isNativeAndroid) {
       toast({
         title: "Device Battery Settings",
-        description: "Select 'Unrestricted' or 'No restrictions' for Dawa Lens to ensure timely medication reminders.",
+        description:
+          "Select 'Unrestricted' or 'No restrictions' for Dawa Lens to ensure timely medication reminders.",
       });
 
       await NativeService.openBatteryOptimizationSettings();
 
-      // Poll periodically to catch return from settings or dialog dismissal
       [800, 1600, 3000, 5000].forEach((delay, idx, arr) => {
         const timer = setTimeout(async () => {
           const ignored = await checkBatteryStatus();
@@ -326,12 +459,12 @@ export default function SettingsPage() {
     } else {
       toast({
         title: "Battery Optimization (Android)",
-        description: "On Android devices, this opens device settings to allow unrestricted background alarms and reminders.",
+        description:
+          "On Android devices, this opens device settings to allow unrestricted background alarms and reminders.",
       });
       setIsCheckingBattery(false);
     }
   };
-
 
   const calculateAge = (dob: string | null) => {
     if (!dob) return null;
@@ -341,24 +474,27 @@ export default function SettingsPage() {
       const diffMs = Date.now() - birthDate.getTime();
       const ageDt = new Date(diffMs);
       return Math.abs(ageDt.getUTCFullYear() - 1970);
-    } catch (e) {
+    } catch {
       return null;
     }
   };
+
+  const activeOemGuide = OEM_GUIDE_OPTIONS[selectedOemGuide];
+  const activeTouchpoint =
+    WELLNESS_TOUCHPOINTS.find((tp) => tp.key === selectedTouchpoint) || WELLNESS_TOUCHPOINTS[0];
+  const ActiveTouchpointIcon = activeTouchpoint.icon;
 
   const containerVariants = {
     hidden: { opacity: 0 },
     show: {
       opacity: 1,
-      transition: {
-        staggerChildren: 0.05
-      }
-    }
+      transition: { staggerChildren: 0.05 },
+    },
   };
 
   const itemVariants = {
     hidden: { opacity: 0, y: 10 },
-    show: { opacity: 1, y: 0 }
+    show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: EDITORIAL_EASE } },
   };
 
   return (
@@ -371,16 +507,17 @@ export default function SettingsPage() {
         className="mb-6"
       >
         <EditorialEyebrow
-          index="01"
+          index="00"
           label="System Preferences"
           dotColor="bg-primary"
           className="mb-2"
         />
-        <h1 className="editorial-display text-[32px] sm:text-[40px] font-medium text-foreground leading-[1.02] mb-2">
-          {t("settings.title")}
+        <h1 className="editorial-display text-[32px] sm:text-[42px] font-medium text-foreground leading-[1.03] mb-2">
+          {t("settings.title")}{" "}
+          <span className="editorial-serif text-muted-foreground">&amp; studio</span>
         </h1>
-        <p className="text-[14px] text-muted-foreground max-w-lg">
-          Manage your profile, adaptive visual theme, alarm reliability, and data security.
+        <p className="text-[14px] text-muted-foreground max-w-xl">
+          Tailor your profile, visual mood theme, audio chimes, alarm reliability, and privacy controls.
         </p>
       </motion.div>
 
@@ -390,8 +527,8 @@ export default function SettingsPage() {
         animate="show"
         className="space-y-5"
       >
-        {/* 1. Luminous Clinical Sapphire Profile Spotlight Card */}
-        <motion.div
+        {/* Luminous Clinical Sapphire Profile Spotlight */}
+        <motion.section
           variants={itemVariants}
           className="editorial-panel-dark rounded-[26px] p-6 sm:p-7 text-white"
         >
@@ -416,7 +553,9 @@ export default function SettingsPage() {
                   </span>
                   {userProfile?.gender && (
                     <span className="editorial-glass-dark inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider px-2.5 py-0.5 rounded-full text-sky-100">
-                      {userProfile.gender.toLowerCase() === "female" ? "Female · Nyabo" : "Male · Ssebo"}
+                      {userProfile.gender.toLowerCase() === "female"
+                        ? "Female · Nyabo"
+                        : "Male · Ssebo"}
                     </span>
                   )}
                 </div>
@@ -430,537 +569,580 @@ export default function SettingsPage() {
                 </p>
                 <p className="text-[13px] font-medium text-white capitalize truncate">
                   {userProfile?.gender
-                    ? `${userProfile.gender} (${userProfile.gender.toLowerCase() === "female" ? "Addressed as Nyabo" : "Addressed as Ssebo"})`
+                    ? `${userProfile.gender} (${userProfile.gender.toLowerCase() === "female" ? "Nyabo" : "Ssebo"})`
                     : "Not specified"}
                 </p>
               </div>
-              {isLoggedIn && (
-                <div className="editorial-glass-dark rounded-2xl px-4 py-3">
-                  <p className="editorial-mono text-[9px] text-white/55 mb-1 flex items-center gap-1.5">
-                    <Mail size={11} /> Account
-                  </p>
-                  <p className="text-[13px] font-medium text-emerald-200">Synced with Cloud</p>
-                </div>
-              )}
+              <div className="editorial-glass-dark rounded-2xl px-4 py-3">
+                <p className="editorial-mono text-[9px] text-white/55 mb-1 flex items-center gap-1.5">
+                  <Mail size={11} /> Account
+                </p>
+                <p className="text-[13px] font-medium text-emerald-200 truncate">
+                  {isLoggedIn ? "Synced with Cloud" : "Guest Session"}
+                </p>
+              </div>
               <div className="editorial-glass-dark rounded-2xl px-4 py-3">
                 <p className="editorial-mono text-[9px] text-white/55 mb-1 flex items-center gap-1.5">
                   <Database size={11} /> Storage
                 </p>
-                <p className="text-[13px] font-medium text-white">
+                <p className="text-[13px] font-medium text-white truncate">
                   {storageMode === "cloud" ? "Cloud Sync" : "Local Device Only"}
                 </p>
               </div>
             </div>
           </div>
-        </motion.div>
+        </motion.section>
 
-        {/* 2. Preferences Bento Grid */}
-        <div className="grid grid-cols-1 gap-4">
-          <motion.div
-            variants={itemVariants}
-            className="editorial-bento p-5 sm:p-6 bg-gradient-to-br from-amber-50/80 via-card to-orange-50/30 dark:from-amber-950/35 dark:via-card dark:to-orange-950/15 border-amber-500/25 flex items-center justify-between gap-4"
-          >
-            <div className="flex items-center gap-3.5">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Moon size={18} />
+        {/* 01 / Appearance & Theme */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-5">
+            <div className="space-y-1">
+              <EditorialEyebrow index="01" label="Appearance" dotColor="bg-primary" />
+              <h2 className="editorial-display text-[22px] font-medium text-foreground">
+                {t("settings.appearance")}
+              </h2>
+            </div>
+
+            <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden">
+              <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="ms-med-tile w-10 h-10 bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                    <Moon size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14.5px] font-medium text-foreground">Theme Mode</p>
+                    <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                      Choose light, dark, or match your system preference.
+                    </p>
+                  </div>
+                </div>
+                <ThemeToggle id="theme-toggle" />
               </div>
-              <div>
-                <h3 className="text-[15.5px] font-medium text-foreground">{t("settings.appearance")}</h3>
-                <p className="editorial-mono text-[9.5px] text-muted-foreground mt-0.5">Theme Mode</p>
+
+              <div className="p-4 sm:p-5">
+                <AdaptiveMoodThemeCard />
               </div>
             </div>
-            <ThemeToggle id="theme-toggle" />
-          </motion.div>
-
-          <motion.div
-            variants={itemVariants}
-            className="editorial-bento p-5 sm:p-6 bg-gradient-to-br from-indigo-50/80 via-card to-sky-50/35 dark:from-indigo-950/35 dark:via-card dark:to-sky-950/20 border-indigo-500/25"
-          >
-            <AdaptiveMoodThemeCard />
-          </motion.div>
-        </div>
-
-        {/* 3. Security & Cloud */}
-        <motion.div variants={itemVariants} className="editorial-card p-6 sm:p-7">
-          <div className="flex items-center justify-between mb-5">
-            <div className="space-y-1.5">
-              <EditorialEyebrow
-                index="02"
-                label="Storage & Privacy"
-                dotColor="bg-emerald-500"
-              />
-              <h3 className="editorial-display text-[22px] font-medium text-foreground">
-                {t("settings.storage_privacy", "Storage & Security")}
-              </h3>
-            </div>
-            {isLoggedIn && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 editorial-mono text-[9.5px]">
-                <CheckCircle2 size={11} />
-                Protected
-              </div>
-            )}
           </div>
+        </motion.section>
 
-          {/* Remember Account Toggle */}
-          <div className="flex items-center justify-between p-4 rounded-2xl bg-secondary/50 border border-border/60 group transition-colors hover:border-primary/30">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-                <Lock size={15} />
+        {/* 02 / Storage, Privacy & Battery */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <EditorialEyebrow
+                  index="02"
+                  label="Storage & Privacy"
+                  dotColor="bg-emerald-500"
+                />
+                <h2 className="editorial-display text-[22px] font-medium text-foreground">
+                  {t("settings.storage_privacy", "Storage & Security")}
+                </h2>
               </div>
-              <div>
-                <p className="text-[14px] font-medium text-foreground">{t("settings.remember_me", "Remember Account")}</p>
-                <p className="text-[11.5px] text-muted-foreground">
-                  Stay logged in across sessions
+              {isLoggedIn && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 editorial-mono text-[9.5px] shrink-0">
+                  <CheckCircle2 size={11} />
+                  Protected
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden">
+              {/* Remember Account */}
+              <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="ms-med-tile w-10 h-10 bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
+                    <Lock size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-foreground">
+                      {t("settings.remember_me", "Remember Account")}
+                    </p>
+                    <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                      Stay signed in across sessions on this device.
+                    </p>
+                  </div>
+                </div>
+                <Switch
+                  checked={rememberMe}
+                  onCheckedChange={(v) => {
+                    setRememberMe(v);
+                    toast({
+                      title: v ? "Persistence Enabled" : "Persistence Disabled",
+                      description: v
+                        ? "You will stay logged in next time."
+                        : "You will be logged out when the app closes.",
+                    });
+                  }}
+                />
+              </div>
+
+              {/* Battery Optimization */}
+              <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`ms-med-tile w-10 h-10 border shrink-0 flex items-center justify-center ${
+                      batteryExempt
+                        ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
+                        : "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400"
+                    }`}
+                  >
+                    {batteryExempt ? <ShieldCheck size={17} /> : <ShieldAlert size={17} />}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[14px] font-medium text-foreground">Battery Optimization</p>
+                      {batteryExempt !== null && (
+                        <span
+                          className={`text-[9.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                            batteryExempt
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                              : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+                          }`}
+                        >
+                          {batteryExempt ? "Exempt" : "Action Required"}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                      {batteryExempt
+                        ? "Unrestricted · Background alarms & reminders protected"
+                        : "Recommended for reliable delivery during deep sleep"}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isCheckingBattery}
+                  className={`rounded-full h-9 px-4 text-[11.5px] font-medium shrink-0 transition-colors ${
+                    batteryExempt
+                      ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                      : "border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
+                  }`}
+                  onClick={handleConfigureBattery}
+                >
+                  {isCheckingBattery ? (
+                    <span className="flex items-center gap-1.5">
+                      <RefreshCw size={12} className="animate-spin" />
+                      Checking…
+                    </span>
+                  ) : batteryExempt ? (
+                    "Manage"
+                  ) : (
+                    "Configure"
+                  )}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </motion.section>
+
+        {/* 03 / Notification Reliability & Daily Wellness Touchpoints */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <EditorialEyebrow
+                  index="03"
+                  label="Reliability Telemetry"
+                  dotColor="bg-primary"
+                />
+                <h2 className="editorial-display text-[22px] font-medium text-foreground">
+                  Notification &amp; Reliability Center
+                </h2>
+                <p className="text-[13px] text-muted-foreground">
+                  Keep alarms punctual when the app is closed, locked, or offline.
                 </p>
               </div>
-            </div>
-            <Switch
-              checked={rememberMe}
-              onCheckedChange={(v) => {
-                setRememberMe(v);
-                toast({
-                  title: v ? "Persistence Enabled" : "Persistence Disabled",
-                  description: v ? "You will stay logged in next time." : "You will be logged out when the app closes.",
-                });
-              }}
-            />
-          </div>
 
-          {/* Android Battery Optimization & Reliability Quick Status */}
-          <div className="mt-3 p-4 rounded-2xl bg-secondary/50 border border-border/60 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className={`w-9 h-9 rounded-xl border shrink-0 flex items-center justify-center transition-colors ${
-                batteryExempt
-                  ? "bg-emerald-500/15 border-emerald-500/25 text-emerald-600 dark:text-emerald-400"
-                  : "bg-amber-500/15 border-amber-500/25 text-amber-600 dark:text-amber-400"
-              }`}>
-                {batteryExempt ? <ShieldCheck size={17} /> : <ShieldAlert size={17} />}
+              {oemInfo && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary/60 border border-border/70 text-foreground editorial-mono text-[9.5px] shrink-0">
+                  <Smartphone size={11} className="text-primary" />
+                  {oemInfo.isTranssion
+                    ? "Infinix / Tecno"
+                    : oemInfo.isXiaomi
+                    ? "Xiaomi / Redmi"
+                    : oemInfo.isSamsung
+                    ? "Samsung"
+                    : oemInfo.brand || "Android"}
+                </span>
+              )}
+            </div>
+
+            {/* Calm 4-Column Tabular Telemetry Strip */}
+            <div className="rounded-2xl bg-secondary/35 border border-border/60 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/50 overflow-hidden">
+              <div className="p-3.5 sm:p-4">
+                <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      exactAlarmsAllowed ? "bg-emerald-500" : "bg-amber-500"
+                    }`}
+                  />
+                  Exact Alarms
+                </span>
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
+                  {exactAlarmsAllowed ? "Exact Timing" : "Approximate"}
+                </span>
               </div>
+
+              <div className="p-3.5 sm:p-4">
+                <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      batteryExempt ? "bg-teal-500" : "bg-amber-500"
+                    }`}
+                  />
+                  Battery Doze
+                </span>
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
+                  {batteryExempt ? "Unrestricted" : "Optimized"}
+                </span>
+              </div>
+
+              <div className="p-3.5 sm:p-4">
+                <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                  Guardian Mode
+                </span>
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
+                  {guardianActive ? "Active" : "Always On"}
+                </span>
+              </div>
+
+              <div className="p-3.5 sm:p-4">
+                <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                  Offline Engine
+                </span>
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
+                  Authoritative
+                </span>
+              </div>
+            </div>
+
+            {/* Device Setup Guide Dropdown + Actions */}
+            <div className="rounded-2xl bg-secondary/30 border border-border/60 p-4 space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="flex-1 min-w-0">
+                  <Select
+                    value={selectedOemGuide}
+                    onValueChange={(val) => {
+                      setSelectedOemGuide(val as OemGuideKey);
+                      setShowOemGuidance(true);
+                    }}
+                  >
+                    <SelectTrigger
+                      aria-label="Select device setup guide"
+                      className="h-9 rounded-full bg-background/90 border-border/75 text-[12px] font-medium px-3.5"
+                    >
+                      <div className="flex items-center gap-2 truncate">
+                        <Smartphone size={13} className="text-primary shrink-0" />
+                        <SelectValue placeholder="Choose device guide" />
+                      </div>
+                    </SelectTrigger>
+                    <SelectContent className="rounded-2xl">
+                      {(Object.keys(OEM_GUIDE_OPTIONS) as OemGuideKey[]).map((key) => (
+                        <SelectItem key={key} value={key} className="text-[12px] rounded-xl">
+                          {OEM_GUIDE_OPTIONS[key].label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleConfigureAutostart}
+                    className="rounded-full h-9 px-3.5 text-[11.5px] font-medium border-border/80 bg-background/80 hover:bg-background"
+                  >
+                    <ExternalLink size={12} className="mr-1.5 text-amber-600 dark:text-amber-400" />
+                    Auto-Start
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowOemGuidance((prev) => !prev)}
+                    className="rounded-full h-9 px-3 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    <span>{showOemGuidance ? "Hide Guide" : "Show Guide"}</span>
+                    <ChevronDown
+                      size={14}
+                      className={`ml-1 transition-transform duration-200 ${
+                        showOemGuidance ? "rotate-180" : ""
+                      }`}
+                    />
+                  </Button>
+                </div>
+              </div>
+
+              <AnimatePresence initial={false}>
+                {showOemGuidance && (
+                  <motion.div
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
+                    className="pt-3 border-t border-border/50 space-y-2 overflow-hidden"
+                  >
+                    <p className="text-[12px] font-medium text-foreground">
+                      {activeOemGuide.intro}
+                    </p>
+                    <ol className="list-decimal pl-4 space-y-1.5 text-[11.5px] text-muted-foreground leading-relaxed">
+                      {activeOemGuide.steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            {/* Daily Wellness Touchpoints — Dropdown Previewer */}
+            <div className="rounded-2xl bg-secondary/30 border border-border/60 p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Heart size={15} className="text-rose-500 shrink-0" />
+                  <h3 className="text-[13.5px] font-medium text-foreground truncate">
+                    Active Daily Wellness Reminders
+                  </h3>
+                </div>
+                <span className="editorial-mono text-[9px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                  7 Touchpoints
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <div className="flex-1 min-w-0">
+                  <Select
+                    value={selectedTouchpoint}
+                    onValueChange={(val) => setSelectedTouchpoint(val as WellnessTouchpointKey)}
+                  >
+                    <SelectTrigger
+                      aria-label="Select daily wellness reminder"
+                      className="h-9 rounded-full bg-background/90 border-border/75 text-[12px] font-medium px-3.5"
+                    >
+                      <SelectValue placeholder="Choose touchpoint" />
+                    </SelectTrigger>
+                    <SelectContent className="rounded-2xl">
+                      {WELLNESS_TOUCHPOINTS.map((tp) => (
+                        <SelectItem key={tp.key} value={tp.key} className="text-[12px] rounded-xl">
+                          <span className="font-mono text-[10.5px] text-muted-foreground mr-2">
+                            {tp.window}
+                          </span>
+                          <span className="font-medium">{tp.label}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handlePreviewSelectedTouchpoint}
+                  className="h-9 px-4 text-[11.5px] font-medium rounded-full border-border/80 bg-background/90 hover:bg-background shrink-0"
+                >
+                  <Play size={11} className="mr-1.5 fill-current text-primary" />
+                  Preview Sample
+                </Button>
+              </div>
+
+              <div className="flex items-start gap-2.5 pt-2.5 border-t border-border/50">
+                <div
+                  className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${activeTouchpoint.accentClass}`}
+                >
+                  <ActiveTouchpointIcon size={13} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[12px] font-medium text-foreground">
+                    {activeTouchpoint.window} · {activeTouchpoint.label}
+                  </p>
+                  <p className="text-[11.5px] text-muted-foreground leading-relaxed">
+                    {activeTouchpoint.benefit}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* 10-Second Diagnostic Test Alarm */}
+            <div className="p-4 rounded-2xl bg-primary/[0.06] border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <p className="text-[14px] font-medium text-foreground">Battery Optimization</p>
-                  {batteryExempt !== null && (
-                    <span className={`text-[9.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                      batteryExempt
-                        ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                        : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
-                    }`}>
-                      {batteryExempt ? "Exempt" : "Action Required"}
-                    </span>
-                  )}
+                <div className="flex items-center gap-2">
+                  <Clock size={14} className="text-primary shrink-0" />
+                  <p className="text-[13.5px] font-medium text-foreground">Alarm Diagnostic Tool</p>
                 </div>
                 <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                  {batteryExempt
-                    ? "Unrestricted · Background alarms & reminders protected"
-                    : "Recommended for highest reliability during deep sleep"}
+                  {testCountdown !== null
+                    ? `Test alarm will ring in ${testCountdown}s — lock your device now.`
+                    : "Schedule a native alarm for 10 seconds, then lock your device to verify delivery."}
                 </p>
               </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={isCheckingBattery}
-              className={`rounded-full h-8 px-3.5 text-[11px] font-medium shrink-0 transition-colors ${
-                batteryExempt
-                  ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
-                  : "border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
-              }`}
-              onClick={handleConfigureBattery}
-            >
-              {isCheckingBattery ? (
-                <span className="flex items-center gap-1.5">
-                  <RefreshCw size={12} className="animate-spin" />
-                  Checking…
+              {testCountdown !== null ? (
+                <span className="inline-flex items-center justify-center rounded-full h-10 px-5 text-[12px] font-semibold bg-amber-500 text-white shrink-0 animate-pulse tabular-nums">
+                  Ringing in {testCountdown}s
                 </span>
-              ) : batteryExempt ? (
-                "Manage"
               ) : (
-                "Configure"
+                <button
+                  type="button"
+                  onClick={handleTestAlarm}
+                  className="ms-roll-pill h-10 pl-5 pr-1.5 rounded-full bg-primary text-primary-foreground text-[12.5px] font-medium gap-3 shrink-0 self-start sm:self-center shadow-sm shadow-primary/20 cursor-pointer"
+                >
+                  <span className="ms-roll-pill__window">
+                    <span className="ms-roll-pill__track">
+                      <span>Test (10s)</span>
+                      <span>Test (10s)</span>
+                    </span>
+                  </span>
+                  <span className="ms-roll-pill__chip bg-white text-primary">
+                    <ArrowRight size={13} />
+                  </span>
+                </button>
               )}
-            </Button>
+            </div>
           </div>
-        </motion.div>
+        </motion.section>
 
-        {/* 4. Notification & Background Reliability Center */}
-        <motion.div variants={itemVariants} className="editorial-card p-6 sm:p-7">
-          <div className="flex items-start justify-between gap-3 mb-5">
-            <div className="space-y-1.5">
-              <EditorialEyebrow
-                index="03"
-                label="Reliability Telemetry"
-                dotColor="bg-primary"
-              />
-              <h3 className="editorial-display text-[22px] font-medium text-foreground">
-                Notification &amp; Reliability Center
-              </h3>
-              <p className="text-[13px] text-muted-foreground">
-                Ensure alarms fire on time when the app is closed, device is locked, or offline.
-              </p>
+        {/* 04 / Notification Sounds & Audio Studio */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-4">
+            <EditorialEyebrow index="04" label="Audio & Chimes" dotColor="bg-sky-500" />
+            <NotificationSoundSettings />
+          </div>
+        </motion.section>
+
+        {/* 05 / Account & Cloud Sync */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-4">
+            <div className="space-y-1">
+              <EditorialEyebrow index="05" label="Session & Sync" dotColor="bg-indigo-500" />
+              <h2 className="editorial-display text-[22px] font-medium text-foreground">
+                {t("settings.account")}
+              </h2>
             </div>
 
-            {oemInfo && (
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary editorial-mono text-[9.5px] shrink-0">
-                <Smartphone size={11} />
-                {oemInfo.isTranssion ? "Infinix / Tecno" : oemInfo.isXiaomi ? "Xiaomi / Redmi" : oemInfo.isSamsung ? "Samsung" : oemInfo.brand || "Android"}
+            {isLoggedIn ? (
+              <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden">
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-medium text-foreground truncate">
+                      {userProfile?.name?.split(" ")[0] || "User"}
+                    </p>
+                    <p className="text-[11.5px] text-muted-foreground">{t("settings.signed_in")}</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full h-9 px-4 text-[12px] font-medium border-border/80 hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30 transition-colors shrink-0 gap-1.5"
+                    onClick={() => {
+                      logoutUser();
+                      toast({ title: t("settings.logout") });
+                      navigate("/");
+                    }}
+                  >
+                    <LogOut size={13} />
+                    {t("settings.logout")}
+                  </Button>
+                </div>
+
+                <div className="p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[13.5px] font-medium text-foreground flex items-center gap-2">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          isOnline ? "bg-emerald-500" : "bg-amber-500"
+                        }`}
+                      />
+                      Cloud Sync {isOnline ? "· Online" : "· Offline"}
+                    </p>
+                    <p className="text-[11.5px] text-muted-foreground truncate mt-0.5">
+                      {lastSyncTimestamp
+                        ? `Last synced ${new Date(lastSyncTimestamp).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}`
+                        : "Waiting for first sync"}
+                      {pendingOfflineOps > 0 ? ` · ${pendingOfflineOps} pending` : ""}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={isSyncingNow || !isOnline}
+                    className="rounded-full h-9 px-4 text-[12px] font-medium border-border/80 shrink-0"
+                    onClick={async () => {
+                      setIsSyncingNow(true);
+                      try {
+                        await syncNow();
+                      } finally {
+                        setIsSyncingNow(false);
+                      }
+                    }}
+                  >
+                    <RefreshCw size={12} className={`mr-1.5 ${isSyncingNow ? "animate-spin" : ""}`} />
+                    {isSyncingNow ? "Syncing…" : "Sync Now"}
+                  </Button>
+                </div>
               </div>
-            )}
-          </div>
-
-          {/* Color-Tinted Reliability Status Bento Matrix */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-5">
-            <div className={`editorial-bento p-3.5 text-center bg-gradient-to-br ${
-              exactAlarmsAllowed
-                ? "from-emerald-50/85 via-card to-emerald-50/25 dark:from-emerald-950/35 dark:via-card dark:to-emerald-950/15 border-emerald-500/25"
-                : "from-amber-50/85 via-card to-amber-50/25 dark:from-amber-950/35 dark:via-card dark:to-amber-950/15 border-amber-500/25"
-            }`}>
-              <span className="editorial-mono text-[9px] text-muted-foreground block">Exact Alarms</span>
-              <span className={`text-[13px] font-semibold mt-1 block ${exactAlarmsAllowed ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}>
-                {exactAlarmsAllowed ? "Exact Timing" : "Approximate"}
-              </span>
-            </div>
-
-            <div className={`editorial-bento p-3.5 text-center bg-gradient-to-br ${
-              batteryExempt
-                ? "from-teal-50/85 via-card to-teal-50/25 dark:from-teal-950/35 dark:via-card dark:to-teal-950/15 border-teal-500/25"
-                : "from-amber-50/85 via-card to-amber-50/25 dark:from-amber-950/35 dark:via-card dark:to-amber-950/15 border-amber-500/25"
-            }`}>
-              <span className="editorial-mono text-[9px] text-muted-foreground block">Battery Doze</span>
-              <span className={`text-[13px] font-semibold mt-1 block ${batteryExempt ? "text-teal-600 dark:text-teal-400" : "text-amber-600 dark:text-amber-400"}`}>
-                {batteryExempt ? "Unrestricted" : "Optimized"}
-              </span>
-            </div>
-
-            <div className="editorial-bento p-3.5 text-center bg-gradient-to-br from-sky-50/85 via-card to-sky-50/25 dark:from-sky-950/35 dark:via-card dark:to-sky-950/15 border-sky-500/25">
-              <span className="editorial-mono text-[9px] text-muted-foreground block">Guardian Mode</span>
-              <span className="text-[13px] font-semibold mt-1 block text-sky-600 dark:text-sky-400">
-                {guardianActive ? "Active" : "Always On"}
-              </span>
-            </div>
-
-            <div className="editorial-bento p-3.5 text-center bg-gradient-to-br from-indigo-50/85 via-card to-blue-50/25 dark:from-indigo-950/35 dark:via-card dark:to-blue-950/15 border-indigo-500/25">
-              <span className="editorial-mono text-[9px] text-muted-foreground block">Offline Engine</span>
-              <span className="text-[13px] font-semibold mt-1 block text-indigo-600 dark:text-indigo-400">
-                Authoritative
-              </span>
-            </div>
-          </div>
-
-          {/* Action Buttons: Battery & Autostart */}
-          <div className="flex flex-wrap gap-2.5 mb-4">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleConfigureBattery}
-              disabled={isCheckingBattery}
-              className="flex-1 rounded-full text-xs font-medium h-9 border-border hover:bg-secondary"
-            >
-              {isCheckingBattery ? (
-                <span className="flex items-center gap-1.5">
-                  <RefreshCw size={12} className="animate-spin" />
-                  Checking…
-                </span>
-              ) : batteryExempt ? (
-                "Battery: Unrestricted ✓"
-              ) : (
-                "Unrestrict Battery"
-              )}
-            </Button>
-
-            {(!oemInfo || oemInfo.isTranssion || oemInfo.isXiaomi) && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleConfigureAutostart}
-                className="flex-1 rounded-full text-xs font-medium h-9 border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20"
-              >
-                <ExternalLink size={13} className="mr-1.5" />
-                Auto-Start Settings
-              </Button>
-            )}
-          </div>
-
-          {/* OEM Optimization Guide for aggressive device managers (Infinix, Tecno, Xiaomi) */}
-          {(!oemInfo || oemInfo.isTranssion || oemInfo.isXiaomi) && (
-            <div className="mb-4 p-4 rounded-2xl bg-secondary/50 border border-border/60 text-xs">
+            ) : (
               <button
                 type="button"
-                onClick={() => setShowOemGuidance(!showOemGuidance)}
-                className="w-full text-foreground flex items-center justify-between font-medium cursor-pointer"
+                onClick={() => navigate("/auth")}
+                className="ms-roll-pill w-full h-11 pl-6 pr-1.5 rounded-full bg-primary text-primary-foreground text-[13.5px] font-medium justify-between shadow-sm shadow-primary/20 cursor-pointer"
               >
-                <span className="flex items-center gap-2">
-                  <Smartphone size={14} className="text-amber-500" />
-                  <span>
-                    {oemInfo?.isTranssion
-                      ? "Infinix / Tecno (Phone Master & XOS Setup Guide)"
-                      : oemInfo?.isXiaomi
-                      ? "Xiaomi / Redmi (MIUI & HyperOS Setup Guide)"
-                      : "Device Background Reliability Tips"}
+                <span className="ms-roll-pill__window">
+                  <span className="ms-roll-pill__track">
+                    <span>Sign In to Dawa Lens</span>
+                    <span>Sign In to Dawa Lens</span>
                   </span>
                 </span>
-                <ChevronDown size={14} className={`transition-transform duration-200 ${showOemGuidance ? "rotate-180" : ""}`} />
+                <span className="ms-roll-pill__chip bg-white text-primary">
+                  <ArrowRight size={14} />
+                </span>
               </button>
+            )}
+          </div>
+        </motion.section>
 
-              {showOemGuidance && (
-                <div className="mt-3 pt-3 border-t border-border/50 text-muted-foreground space-y-2 text-[11.5px]">
-                  {oemInfo?.isTranssion ? (
-                    <>
-                      <p className="text-foreground font-medium">
-                        To guarantee offline dose alarms ring when Dawa Lens is in the background or closed:
-                      </p>
-                      <ol className="list-decimal pl-4 space-y-1.5 leading-relaxed">
-                        <li>
-                          <strong>Enable Auto-start in Phone Master:</strong> Tap the <em>Auto-Start Settings</em> button above to launch Phone Master &gt; Toolbox &gt; <em>Auto-start management</em> &gt; switch <strong>Dawa Lens ON</strong>.
-                        </li>
-                        <li>
-                          <strong>Lock Dawa Lens in Recent Apps:</strong> Open your phone&apos;s Recent Apps view (swipe up &amp; hold), then tap the <strong>Padlock</strong> icon above Dawa Lens so it is not force-stopped when clearing apps.
-                        </li>
-                        <li>
-                          <strong>Disable Screen-off Push Block:</strong> Go to phone <em>Settings &gt; Battery Lab (Power Marathon) &gt; Advanced Settings</em> and turn <strong>OFF</strong> &quot;Screen off push block&quot;.
-                        </li>
-                      </ol>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-foreground font-medium">
-                        To guarantee offline reminders ring when the app is closed:
-                      </p>
-                      <ul className="list-disc pl-4 space-y-1.5 leading-relaxed">
-                        <li>
-                          Set Battery Saver to <strong>No restrictions</strong> in App info.
-                        </li>
-                        <li>
-                          Enable <strong>Autostart</strong> in Security app &gt; Permissions &gt; Autostart.
-                        </li>
-                        <li>
-                          Lock Dawa Lens in your Recent Apps view with the padlock icon.
-                        </li>
-                      </ul>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Daily Health & Wellness Reminders Color-Tinted Bento Grid */}
-          <div className="mb-4 p-4 sm:p-5 rounded-2xl bg-secondary/40 border border-border/60">
-            <div className="flex items-center justify-between mb-2.5 gap-2">
-              <div className="flex items-center gap-2">
-                <Heart size={15} className="text-rose-500" />
-                <h4 className="text-[13px] font-medium text-foreground">Active Daily Wellness Reminders</h4>
+        {/* 06 / Danger Zone */}
+        <motion.section
+          variants={itemVariants}
+          className="ms-med-card ms-med-card--critical p-6 sm:p-7"
+        >
+          <div className="relative z-[2] space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="ms-med-tile w-10 h-10 bg-destructive/10 border border-destructive/25 text-destructive flex items-center justify-center shrink-0">
+                <Trash2 size={17} />
               </div>
-              <span className="editorial-mono text-[9px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">
-                7 Daily Touchpoints
-              </span>
+              <div>
+                <p className="editorial-mono text-[9px] text-destructive/80">Irreversible Action</p>
+                <h2 className="editorial-display text-[20px] font-medium text-destructive leading-tight">
+                  {t("settings.danger_zone")}
+                </h2>
+              </div>
             </div>
-            <p className="text-[12px] text-muted-foreground mb-3.5 leading-relaxed">
-              Dawa Lens delivers evidence-informed wellness nudges throughout your day to support circulation, posture, recovery, eyesight, and calm alongside your medication schedule:
+
+            <p className="text-[13px] text-muted-foreground leading-relaxed">
+              Deleting your data is permanent. All medications, logs, and profile information stored on this device will be erased.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-              <div className="p-3 rounded-xl bg-gradient-to-br from-cyan-50/80 via-card to-card dark:from-cyan-950/35 dark:via-card dark:to-card border border-cyan-500/20 flex items-start gap-2.5">
-                <Droplets size={15} className="text-cyan-600 dark:text-cyan-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">Hydration &amp; Metabolism</p>
-                  <p className="text-[11px] text-muted-foreground">08:00 &amp; 18:00 · Flushes waste &amp; assists drug dissolution</p>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-emerald-50/80 via-card to-card dark:from-emerald-950/35 dark:via-card dark:to-card border border-emerald-500/20 flex items-start gap-2.5">
-                <Activity size={15} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">Movement &amp; Posture Break</p>
-                  <p className="text-[11px] text-muted-foreground">10:00 · Spinal decompression &amp; circulation boost</p>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-amber-50/80 via-card to-card dark:from-amber-950/35 dark:via-card dark:to-card border border-amber-500/20 flex items-start gap-2.5">
-                <Sparkles size={15} className="text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">Balanced Fuel &amp; Nutrition</p>
-                  <p className="text-[11px] text-muted-foreground">12:00 · GI protection &amp; stable midday stamina</p>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-blue-50/80 via-card to-card dark:from-blue-950/35 dark:via-card dark:to-card border border-blue-500/20 flex items-start gap-2.5">
-                <Eye size={15} className="text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">20-20-20 Eye Rest</p>
-                  <p className="text-[11px] text-muted-foreground">14:00 · Relaxes ciliary muscles &amp; screens strain</p>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-violet-50/80 via-card to-card dark:from-violet-950/35 dark:via-card dark:to-card border border-violet-500/20 flex items-start gap-2.5">
-                <Zap size={15} className="text-violet-600 dark:text-violet-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">Mindful Breath &amp; Stress Reset</p>
-                  <p className="text-[11px] text-muted-foreground">16:00 · 4-7-8 breathing &amp; cortisol regulation</p>
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-gradient-to-br from-indigo-50/80 via-card to-card dark:from-indigo-950/35 dark:via-card dark:to-card border border-indigo-500/20 flex items-start gap-2.5">
-                <Moon size={15} className="text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-medium text-foreground text-[12px]">Wind-Down &amp; Sleep Hygiene</p>
-                  <p className="text-[11px] text-muted-foreground">21:30 · Screen dimming &amp; overnight cellular repair</p>
-                </div>
-              </div>
-            </div>
 
-            <div className="mt-3.5 pt-3 border-t border-border/50 flex items-center justify-between gap-2">
-              <span className="text-[12px] text-muted-foreground">Hear audio chimes &amp; toast preview:</span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handlePreviewWellnessReminder}
-                className="h-8 px-3 text-xs font-medium rounded-full hover:bg-secondary"
-              >
-                <Play size={11} className="mr-1.5 fill-current text-primary" />
-                Preview Sample
-              </Button>
-            </div>
-          </div>
-
-          {/* Diagnostic 10-Second Test Alarm */}
-          <div className="p-4 rounded-2xl bg-primary/[0.06] border border-primary/20 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <Clock size={14} className="text-primary shrink-0" />
-                <p className="text-[13px] font-medium text-foreground">Alarm Diagnostic Tool</p>
-              </div>
-              <p className="text-[12px] text-muted-foreground mt-0.5">
-                {testCountdown !== null
-                  ? `Test alarm will ring in ${testCountdown}s — lock your device now.`
-                  : "Schedule a native test alarm in 10 seconds. Tap, then lock your device to verify."}
-              </p>
-            </div>
             <Button
-              size="sm"
-              onClick={handleTestAlarm}
-              disabled={testCountdown !== null}
-              className={`rounded-full h-9 px-4 text-xs font-medium shrink-0 transition-all ${
-                testCountdown !== null
-                  ? "bg-amber-500 text-white animate-pulse"
-                  : "bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/20"
-              }`}
+              variant="destructive"
+              className="w-full rounded-full h-11 text-[13.5px] font-medium active:scale-[0.99] transition-transform"
+              onClick={() => setClearDialogOpen(true)}
             >
-              {testCountdown !== null ? (
-                `Ringing in ${testCountdown}s`
-              ) : (
-                <>
-                  <Play size={11} className="mr-1.5 fill-current" />
-                  Test (10s)
-                </>
-              )}
+              {t("settings.clear_data")}
             </Button>
           </div>
-        </motion.div>
-
-        {/* 5. Notification Sounds & Audio Tones */}
-        <motion.div variants={itemVariants} className="editorial-card p-6 sm:p-7">
-          <EditorialEyebrow
-            index="04"
-            label="Audio & Chimes"
-            dotColor="bg-sky-500"
-            className="mb-4"
-          />
-          <NotificationSoundSettings />
-        </motion.div>
-
-        {/* 6. Account Management */}
-        <motion.div variants={itemVariants} className="editorial-card p-6 sm:p-7">
-          <div className="space-y-1.5 mb-5">
-            <EditorialEyebrow
-              index="05"
-              label="Session"
-              dotColor="bg-indigo-500"
-            />
-            <h3 className="editorial-display text-[22px] font-medium text-foreground">
-              {t("settings.account")}
-            </h3>
-          </div>
-
-          {isLoggedIn ? (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between bg-secondary/50 p-4 rounded-2xl border border-border/60">
-                <div>
-                  <p className="text-[14px] font-medium text-foreground">{userProfile?.name?.split(' ')[0] || "User"}</p>
-                  <p className="text-[12px] text-muted-foreground">{t("settings.signed_in")}</p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="rounded-full h-9 px-4 text-xs font-medium border-border hover:bg-destructive/10 hover:text-destructive transition-colors active:scale-95"
-                  onClick={() => {
-                    logoutUser();
-                    toast({ title: t("settings.logout") });
-                    navigate("/");
-                  }}
-                >
-                  {t("settings.logout")}
-                </Button>
-              </div>
-              <div className="flex items-center justify-between gap-3 bg-secondary/50 p-4 rounded-2xl border border-border/60">
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-medium text-foreground">
-                    Cloud Sync {isOnline ? "· Online" : "· Offline"}
-                  </p>
-                  <p className="text-[11.5px] text-muted-foreground truncate">
-                    {lastSyncTimestamp
-                      ? `Last synced ${new Date(lastSyncTimestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                      : "Waiting for first sync"}
-                    {pendingOfflineOps > 0 ? ` · ${pendingOfflineOps} pending` : ""}
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isSyncingNow || !isOnline}
-                  className="rounded-full h-9 px-4 text-xs font-medium shrink-0"
-                  onClick={async () => {
-                    setIsSyncingNow(true);
-                    try {
-                      await syncNow();
-                    } finally {
-                      setIsSyncingNow(false);
-                    }
-                  }}
-                >
-                  <RefreshCw size={12} className={`mr-1.5 ${isSyncingNow ? "animate-spin" : ""}`} />
-                  {isSyncingNow ? "Syncing…" : "Sync Now"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <Button
-              className="w-full rounded-full h-11 text-[14px] font-medium bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm shadow-primary/20 active:scale-95"
-              onClick={() => navigate("/auth")}
-            >
-              Sign In to Dawa Lens
-            </Button>
-          )}
-        </motion.div>
-
-        {/* 7. Danger Zone */}
-        <motion.div variants={itemVariants} className="editorial-bento p-6 sm:p-7 bg-gradient-to-br from-rose-50/75 via-card to-card dark:from-rose-950/35 dark:via-card dark:to-card border-destructive/25">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-9 h-9 rounded-xl bg-destructive/15 border border-destructive/25 text-destructive flex items-center justify-center shrink-0">
-              <Trash2 size={17} />
-            </div>
-            <h3 className="editorial-display text-[20px] font-medium text-destructive">
-              {t("settings.danger_zone")}
-            </h3>
-          </div>
-
-          <p className="text-[13px] text-muted-foreground mb-5 leading-relaxed">
-            Deleting your data is permanent. All medications, logs, and profile information stored on this device will be erased.
-          </p>
-
-          <Button
-            variant="destructive"
-            className="w-full rounded-full h-11 text-[13.5px] font-medium active:scale-95"
-            onClick={() => setClearDialogOpen(true)}
-          >
-            {t("settings.clear_data")}
-          </Button>
-        </motion.div>
+        </motion.section>
       </motion.div>
 
-      {/* Clear All Data Confirmation Dialog */}
       <ConfirmationDialog
         open={clearDialogOpen}
         onOpenChange={setClearDialogOpen}
@@ -976,11 +1158,9 @@ export default function SettingsPage() {
         }}
       />
 
-
-
-      <div className="mt-12 text-center">
-        <p className="text-[10px] font-black uppercase tracking-[0.2em] text-muted-foreground opacity-30">
-          Dawa Lens • Secure Health Data
+      <div className="mt-10 text-center">
+        <p className="editorial-mono text-[9.5px] tracking-[0.22em] text-muted-foreground/45">
+          Dawa Lens · Secure Health Data
         </p>
       </div>
     </div>

@@ -121,13 +121,14 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Hairline Divider -->
-    <View
+    <!-- Hairline Divider (ImageView is @RemoteView-safe; plain View crashes RemoteViews inflation) -->
+    <ImageView
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:layout_marginTop="11dp"
         android:layout_marginBottom="10dp"
-        android:background="#1EFFFFFF" />
+        android:background="#1EFFFFFF"
+        android:contentDescription="@null" />
 
     <!-- Action Pills -->
     <LinearLayout

@@ -95,6 +95,7 @@ class AlarmReceiver : BroadcastReceiver() {
             ensureCategoryChannel("taken", "Achievements & Streaks", "Adherence milestones and celebrations", NotificationManager.IMPORTANCE_HIGH)
             ensureCategoryChannel("quotes", "Health Quotes & Summaries", "Motivational quotes and schedule adjustments", NotificationManager.IMPORTANCE_DEFAULT)
             ensureCategoryChannel("hydration", "Hydration Reminders", "Periodic hydration breaks", NotificationManager.IMPORTANCE_DEFAULT)
+            ensureCategoryChannel("skipped", "Dose Skipped & Support", "Supportive guidance when a scheduled dose is skipped", NotificationManager.IMPORTANCE_DEFAULT)
             ensureCategoryChannel("refill", "Refill Alerts", "Low stock warnings and refill reminders", NotificationManager.IMPORTANCE_HIGH)
         }
     }
@@ -125,6 +126,8 @@ class AlarmReceiver : BroadcastReceiver() {
         var scheduledTime = ""
         var patientId: String? = null
         var patientName: String? = null
+        var dayKey = -1
+        var slotIdx = -1
 
         if (extraStr.isNotEmpty()) {
             runCatching {
@@ -136,11 +139,13 @@ class AlarmReceiver : BroadcastReceiver() {
                 scheduledTime = obj.optString("scheduledTime", "")
                 if (!obj.isNull("patientId")) patientId = obj.optString("patientId").takeIf { it.isNotEmpty() }
                 if (!obj.isNull("patientName")) patientName = obj.optString("patientName").takeIf { it.isNotEmpty() }
+                dayKey = obj.optInt("dayKey", -1)
+                slotIdx = obj.optInt("slotIdx", -1)
             }
         }
 
         val isEventNotification = notifType in listOf(
-            "encouragement", "streak", "wellness_nudge", "hydration", "daily_quote",
+            "encouragement", "skip_encouragement", "skipped", "streak", "wellness_nudge", "hydration", "daily_quote",
             "movement", "outdoor_reset", "nutrition", "eye_rest", "mindfulness", "wind_down",
             "evening_checkin", "weekly_summary", "refill", "low_stock", "test_alarm", "schedule_adjusted"
         )
@@ -148,6 +153,12 @@ class AlarmReceiver : BroadcastReceiver() {
             "hydration", "daily_quote", "wellness_nudge", "movement", "outdoor_reset",
             "nutrition", "eye_rest", "mindfulness", "wind_down", "evening_checkin", "weekly_summary"
         )
+
+        if (isGentleEngagement && dayKey > 0 && slotIdx >= 0 &&
+            NativeAlarmManager.isEngagementSlotFired(context, dayKey, slotIdx)
+        ) {
+            return
+        }
 
         val scheduledTimeMs = scheduledTime.toLongOrNull() ?: 0L
         if (scheduledTimeMs > 0L && reminderId.isNotEmpty() && !isEventNotification) {
@@ -164,7 +175,17 @@ class AlarmReceiver : BroadcastReceiver() {
                 val db = runCatching { DawaDatabase.getInstance(context) }.getOrNull()
                 if (db != null) {
                     val rem = runCatching { db.reminderDao().getById(reminderId) }.getOrNull()
-                    active = rem?.enabled == true
+                    val isOutOfStock = if (rem != null && rem.enabled) {
+                        val med = rem.medicineId?.takeIf { it.isNotBlank() }?.let { medId ->
+                            runCatching { db.medicineDao().getById(medId) }.getOrNull()
+                        } ?: runCatching {
+                            db.medicineDao().getAll().find {
+                                it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true)
+                            }
+                        }.getOrNull()
+                        med?.currentQuantity != null && med.currentQuantity <= 0.0
+                    } else false
+                    active = rem?.enabled == true && !isOutOfStock
                 } else {
                     active = NativeRecurrenceStore.getReminders(context).find { it.id == reminderId }?.enabled == true
                 }
@@ -259,8 +280,14 @@ class AlarmReceiver : BroadcastReceiver() {
 
         nm.notify(notificationId, builder.build())
 
-        // Keep the rolling 7-day engagement schedule fresh without needing the app opened
-        if (notifType in setOf("daily_quote", "hydration", "wind_down", "evening_checkin", "weekly_summary")) {
+        if (isGentleEngagement && dayKey > 0 && slotIdx >= 0 &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.N || nm.areNotificationsEnabled())
+        ) {
+            NativeAlarmManager.markEngagementSlotFired(context, dayKey, slotIdx)
+        }
+
+        // Keep the rolling engagement schedule fresh without needing the app opened
+        if (isGentleEngagement) {
             val hasActive = NativeRecurrenceStore.getReminders(context).any { it.enabled }
             NativeAlarmManager(context).scheduleEngagementNotificationsIfStale(hasActiveReminders = hasActive)
         }

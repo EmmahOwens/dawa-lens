@@ -84,12 +84,12 @@ export async function compilePdfFromElement(
   container: HTMLElement,
   _fileName: string
 ): Promise<{ pdf: jsPDF; blob: Blob }> {
-  // Fast font readiness check without artificial timeouts
+  // Wait for custom editorial fonts (Inter, Instrument Serif, JetBrains Mono) before rasterizing
   if (typeof document !== "undefined" && document.fonts && document.fonts.status !== "loaded") {
     try {
       await Promise.race([
         document.fonts.ready,
-        new Promise((resolve) => setTimeout(resolve, 150)),
+        new Promise((resolve) => setTimeout(resolve, 500)),
       ]);
     } catch {}
   }
@@ -104,13 +104,13 @@ export async function compilePdfFromElement(
 
   const pdfWidth = pdf.internal.pageSize.getWidth();
   const pdfHeight = pdf.internal.pageSize.getHeight();
-  const marginX = 12;
-  const marginY = 12;
-  const printableWidth = pdfWidth - 2 * marginX; // 186mm
-  const printableHeight = pdfHeight - 2 * marginY; // 273mm
+  const marginX = 6;
+  const marginY = 6;
+  const printableWidth = pdfWidth - 2 * marginX; // 198mm
+  const printableHeight = pdfHeight - 2 * marginY; // 285mm
 
   if (pages.length > 0) {
-    // Multi-page deterministic flow: render each page cleanly without slicing
+    // Multi-page deterministic flow: render each A4 folio cleanly at crisp 2x DPI
     for (let i = 0; i < pages.length; i++) {
       const pageEl = pages[i];
       if (i > 0) {
@@ -118,7 +118,7 @@ export async function compilePdfFromElement(
       }
 
       const canvas = await html2canvas(pageEl, {
-        scale: 1.5,
+        scale: 2,
         useCORS: true,
         logging: false,
         backgroundColor: "#ffffff",
@@ -133,6 +133,9 @@ export async function compilePdfFromElement(
           clonedEl.style.visibility = "visible";
           clonedEl.style.pointerEvents = "auto";
           clonedEl.style.overflow = "visible";
+          clonedEl.style.margin = "0";
+          clonedEl.style.boxShadow = "none";
+          clonedEl.style.border = "none";
 
           // Ensure parent container in cloned document is also visible
           let parent = clonedEl.parentElement;
@@ -144,7 +147,7 @@ export async function compilePdfFromElement(
         },
       });
 
-      const imgData = canvas.toDataURL("image/jpeg", 0.92);
+      const imgData = canvas.toDataURL("image/jpeg", 0.94);
       const imgPdfHeight = printableWidth * (canvas.height / canvas.width);
 
       pdf.addImage(

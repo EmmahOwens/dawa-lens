@@ -560,6 +560,7 @@ class DawaRepository @Inject constructor(
         if (toUpsert.isNotEmpty()) {
             medicineDao.upsertAll(toUpsert.map { MedicineEntity.fromModel(it) })
         }
+        rescheduleAlarmsFromDb()
     }
 
     private suspend fun reconcileReminders(uid: String, cloudItems: List<Reminder>) {
@@ -582,7 +583,7 @@ class DawaRepository @Inject constructor(
             reminderDao.upsertAll(toUpsert.map { ReminderEntity.fromModel(it, json) })
         }
 
-        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
+        rescheduleAlarmsFromDb()
     }
 
     private suspend fun reconcileDoseLogs(uid: String, cloudItems: List<DoseLog>) {
@@ -599,6 +600,7 @@ class DawaRepository @Inject constructor(
         if (toUpsert.isNotEmpty()) {
             doseLogDao.upsertAll(toUpsert.map { DoseLogEntity.fromModel(it) })
         }
+        rescheduleAlarmsFromDb()
     }
 
     private suspend fun reconcilePatients(uid: String, cloudItems: List<Patient>) {
@@ -842,6 +844,7 @@ class DawaRepository @Inject constructor(
             updatedAt = ScheduleLogic.nowIso(),
         )
         medicineDao.upsert(MedicineEntity.fromModel(updated))
+        rescheduleAlarmsFromDb()
         if (cloudUid != null) {
             val map = medicineToFirestoreMap(updated, cloudUid)
             syncWriteOrQueue("update-medicine", "medicines", updated.id, map, cloudUid)
@@ -898,7 +901,7 @@ class DawaRepository @Inject constructor(
             createdAt = rem.createdAt.ifBlank { ScheduleLogic.nowIso() },
         )
         reminderDao.upsert(ReminderEntity.fromModel(item, json))
-        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
+        rescheduleAlarmsFromDb()
 
         if (cloudUid != null) {
             val map = reminderToFirestoreMap(item, cloudUid)
@@ -916,7 +919,7 @@ class DawaRepository @Inject constructor(
             updatedAt = ScheduleLogic.nowIso(),
         )
         reminderDao.upsert(ReminderEntity.fromModel(updated, json))
-        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
+        rescheduleAlarmsFromDb()
 
         if (cloudUid != null) {
             val map = reminderToFirestoreMap(updated, cloudUid)
@@ -928,7 +931,7 @@ class DawaRepository @Inject constructor(
         reminderDao.deleteById(id)
         NativeRecurrenceStore.removeReminder(context, id)
         alarmManager.cancelReminderAlarm(id)
-        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
+        rescheduleAlarmsFromDb()
 
         val cloudUid = activeCloudUid() ?: return
         syncDeleteOrQueue("delete-reminder", "reminders", id, cloudUid)
@@ -953,11 +956,18 @@ class DawaRepository @Inject constructor(
         "updatedAt" to (item.updatedAt ?: ScheduleLogic.nowIso()),
     )
 
+    private suspend fun rescheduleAlarmsFromDb(): List<Reminder> {
+        val allRems = reminderDao.getAll().map { it.toModel(json) }
+        val allMeds = medicineDao.getAll().map { it.toModel() }
+        val allLogs = doseLogDao.getAll().map { it.toModel() }
+        alarmManager.scheduleAllReminders(allRems, allMeds, allLogs)
+        return allRems
+    }
+
     suspend fun rescheduleAllPersistedAlarms(): Boolean {
         com.dawainnovation.lens.adherence.AlarmReceiver.ensureChannels(context)
-        val persisted = reminderDao.getAll().map { it.toModel(json) }
-        alarmManager.scheduleAllReminders(persisted)
-        return persisted.any { it.enabled }
+        rescheduleAlarmsFromDb()
+        return NativeRecurrenceStore.getReminders(context).any { it.enabled }
     }
 
     // --- Dose Logging + Dynamic Schedule Shifting + Stock Decrement ---
@@ -977,9 +987,15 @@ class DawaRepository @Inject constructor(
         val nowIso = ScheduleLogic.nowIso()
         val logId = "llog-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
 
-        val matchedMed = medicines.value.find {
-            it.id == reminder?.medicineId || it.name.equals(medicineName, ignoreCase = true)
+        val matchedMed = reminder?.medicineId?.takeIf { it.isNotBlank() }?.let { medId ->
+            medicines.value.find { it.id == medId }
+        } ?: medicines.value.find {
+            normalizePatientId(it.patientId) == effPatientId &&
+                it.name.equals(medicineName, ignoreCase = true)
+        } ?: medicines.value.find {
+            it.name.equals(medicineName, ignoreCase = true)
         }
+        var updatedMedForRefillCheck: Medicine? = null
         var entry = DoseLog(
             id = logId,
             reminderId = reminderId,
@@ -1040,11 +1056,9 @@ class DawaRepository @Inject constructor(
                     if (it is JsonPrimitive) it.doubleOrNull else null
                 }
                 if (newQty != null && matchedMed != null) {
-                    medicineDao.upsert(
-                        MedicineEntity.fromModel(
-                            matchedMed.copy(currentQuantity = newQty, updatedAt = ScheduleLogic.nowIso())
-                        )
-                    )
+                    val updatedMed = matchedMed.copy(currentQuantity = newQty, updatedAt = ScheduleLogic.nowIso())
+                    medicineDao.upsert(MedicineEntity.fromModel(updatedMed))
+                    updatedMedForRefillCheck = updatedMed
                 }
                 val adjObj = serverRes["adjustedSchedule"] as? JsonObject
                 if (adjObj != null && reminder != null) {
@@ -1061,7 +1075,6 @@ class DawaRepository @Inject constructor(
                                 json,
                             )
                         )
-                        alarmManager.scheduleAllReminders(reminderDao.getAll().map { it.toModel(json) })
                         val newSlots = ScheduleLogic.parseReminderTimes(adjTime)
                         val origTime = adjObj["originalTime"]?.let {
                             if (it is JsonPrimitive && it.isString) it.content else reminder.time
@@ -1088,7 +1101,9 @@ class DawaRepository @Inject constructor(
             // 1. Offline / fallback stock decrement
             if (matchedMed != null && matchedMed.currentQuantity != null) {
                 val nextQty = (matchedMed.currentQuantity - (matchedMed.dosagePerDose ?: 1.0)).coerceAtLeast(0.0)
-                updateMedicine(matchedMed.copy(currentQuantity = nextQty))
+                val updatedMed = matchedMed.copy(currentQuantity = nextQty)
+                updateMedicine(updatedMed)
+                updatedMedForRefillCheck = updatedMed
             }
 
             // 2. Offline / fallback dynamic schedule shifting
@@ -1096,7 +1111,7 @@ class DawaRepository @Inject constructor(
                 val schedDate = ScheduleLogic.parseIsoToDate(scheduledTime)
                 val actualDate = Date()
                 if (schedDate != null) {
-                    val diffMins = ((actualDate.time - schedDate.time) / 60_000L).toInt()
+                    val diffMins = kotlin.math.round((actualDate.time - schedDate.time) / 60_000.0).toInt()
                     if (kotlin.math.abs(diffMins) >= 1) {
                         val slots = ScheduleLogic.parseReminderTimes(reminder.time)
                         val slotIdx = ScheduleLogic.findSlotIndexForTime(slots, schedDate)
@@ -1159,14 +1174,60 @@ class DawaRepository @Inject constructor(
             }
         }
 
+        // Check refill status strictly from dosage-based days remaining (matches Web AppContext.tsx)
+        if (action == "taken" && updatedMedForRefillCheck != null) {
+            val medForCheck = updatedMedForRefillCheck!!
+            val allRemsNow = reminderDao.getAll().map { it.toModel(json) }
+            val refillStatus = ScheduleLogic.calculateRefillStatus(medForCheck, allRemsNow)
+            val unitLabel = medForCheck.unit?.takeIf { it.isNotBlank() } ?: "units"
+            val qtyStr = medForCheck.currentQuantity?.let { q ->
+                if (q % 1.0 == 0.0) q.toInt().toString() else q.toString()
+            } ?: "0"
+            if (refillStatus != null) {
+                when {
+                    refillStatus.isOutOfStock -> {
+                        _statusToast.value = DawaToastNotice(
+                            title = "⛔ Out of Stock — ${medForCheck.name}",
+                            subtitle = "0 $unitLabel remaining. Open Med Vault to refill now.",
+                            kind = DawaToastKind.REFILL_ALERT,
+                            durationMillis = 4_500L,
+                        )
+                    }
+                    refillStatus.isLow -> {
+                        _statusToast.value = DawaToastNotice(
+                            title = "🚨 Refill Immediately — ${medForCheck.name}",
+                            subtitle = "Only ~${refillStatus.daysRemaining} day${if (refillStatus.daysRemaining != 1) "s" else ""} left ($qtyStr $unitLabel). Open Med Vault to refill.",
+                            kind = DawaToastKind.REFILL_ALERT,
+                            durationMillis = 4_500L,
+                        )
+                    }
+                    refillStatus.isWarning -> {
+                        _statusToast.value = DawaToastNotice(
+                            title = "⚠️ Refill Soon — ${medForCheck.name}",
+                            subtitle = "Only ~${refillStatus.daysRemaining} day${if (refillStatus.daysRemaining != 1) "s" else ""} left ($qtyStr $unitLabel). Open Med Vault to refill.",
+                            kind = DawaToastKind.REFILL_ALERT,
+                            durationMillis = 4_000L,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (action in listOf("taken", "skipped")) {
+            rescheduleAlarmsFromDb()
+        }
+
         if (reminder != null && reminder.repeatSchedule == "once" && action in listOf("taken", "skipped", "missed")) {
             deleteReminder(reminder.id)
-        } else if (action == "taken" && reminder != null) {
+        }
+        if (action == "taken") {
             alarmManager.firePostDoseEncouragement(medicineName)
-            evaluateSmartScheduleSuggestion(reminder)
+            if (reminder != null && reminder.repeatSchedule != "once") {
+                evaluateSmartScheduleSuggestion(reminder)
+            }
             evaluateStreakMilestone(effPatientId)
-        } else if (action == "taken") {
-            alarmManager.firePostDoseEncouragement(medicineName)
+        } else if (action == "skipped") {
+            alarmManager.fireSkipDoseMotivation(medicineName)
         }
 
         if (cloudUid != null && !syncedViaServer) {
@@ -1762,13 +1823,13 @@ class DawaRepository @Inject constructor(
         val offsets = recentTaken.mapNotNull { l ->
             val act = ScheduleLogic.parseIsoToDate(l.actionTime)?.time ?: return@mapNotNull null
             val sch = ScheduleLogic.parseIsoToDate(l.scheduledTime)?.time ?: return@mapNotNull null
-            ((act - sch) / 60_000L).toInt()
+            kotlin.math.round((act - sch) / 60_000.0).toInt()
         }
         if (offsets.size < 3) return
         val allLate = offsets.all { it > 5 }
         val allEarly = offsets.all { it < -5 }
         if (!allLate && !allEarly) return
-        val avg = offsets.sum() / offsets.size
+        val avg = kotlin.math.round(offsets.average()).toInt()
         val shifted = ScheduleLogic.parseReminderTimes(reminder.time).map { t ->
             val (h, m) = t.split(":").map { it.toInt() }
             val total = (((h * 60 + m + avg) % (24 * 60)) + 24 * 60) % (24 * 60)

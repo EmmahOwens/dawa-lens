@@ -5,6 +5,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.dawainnovation.lens.adherence.AlarmReceiver
 import com.dawainnovation.lens.adherence.CloudSyncWorker
+import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
@@ -31,6 +32,7 @@ class DawaLensApplication : Application(), Configuration.Provider {
             hasActiveReminders = hasStoredActive,
             minIntervalMs = 3_600_000L,
         )
+        MissedDoseWorker.enqueuePeriodic(this)
         CloudSyncWorker.enqueuePeriodic(this)
     }
 }
