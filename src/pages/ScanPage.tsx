@@ -10,12 +10,6 @@ import {
   FileText,
 } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
-import { Capacitor } from "@capacitor/core";
-import {
-  Camera as CapCamera,
-  CameraResultType,
-  CameraSource,
-} from "@capacitor/camera";
 import PermissionRequest from "@/components/PermissionRequest";
 import { NativeService } from "@/services/nativeService";
 import { EDITORIAL_EASE } from "@/components/editorial/EditorialPrimitives";
@@ -117,24 +111,8 @@ export default function ScanPage() {
   }, [facingMode]);
 
   const handleRequestPermission = async () => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const status = await CapCamera.requestPermissions();
-        if (status.camera === "granted") {
-          setShowPermissionModal(false);
-          startCamera();
-        } else {
-          navigate(-1);
-        }
-      } catch (e) {
-        console.error("Permission request failed:", e);
-        setShowPermissionModal(false);
-        startCamera();
-      }
-    } else {
-      setShowPermissionModal(false);
-      startCamera();
-    }
+    setShowPermissionModal(false);
+    startCamera();
   };
 
   const capture = async () => {
@@ -153,26 +131,6 @@ export default function ScanPage() {
   };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const image = await CapCamera.getPhoto({
-          quality: 70,
-          allowEditing: false,
-          resultType: CameraResultType.DataUrl,
-          source: CameraSource.Photos,
-        });
-        if (image.dataUrl) {
-          const scaled = await downscaleImage(image.dataUrl);
-          navigate("/results", {
-            state: { imageUrl: scaled, mode: scanMode },
-          });
-        }
-      } catch (err) {
-        console.warn("User cancelled photo picker:", err);
-      }
-      return;
-    }
-
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
@@ -182,13 +140,6 @@ export default function ScanPage() {
       });
     };
     reader.readAsDataURL(file);
-  };
-
-  const triggerNativeUpload = (e: React.MouseEvent) => {
-    if (Capacitor.isNativePlatform()) {
-      e.preventDefault();
-      handleFileUpload(e as unknown as React.ChangeEvent<HTMLInputElement>);
-    }
   };
 
   return (
@@ -311,7 +262,6 @@ export default function ScanPage() {
         <div className="flex items-center justify-between max-w-sm sm:max-w-md mx-auto">
           {/* Upload Pill (Left) */}
           <label
-            onClick={triggerNativeUpload}
             className="editorial-glass-dark flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-full text-white hover:bg-white/10 transition-colors active:scale-95 cursor-pointer"
           >
             <Upload size={19} />

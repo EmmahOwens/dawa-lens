@@ -24,7 +24,6 @@ import {
 } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as fc from "fast-check";
-import { Capacitor } from "@capacitor/core";
 
 // ─── Shared mock functions ────────────────────────────────────────────────────
 
@@ -36,21 +35,9 @@ const mockRequestBatteryOptimizationExemption = vi.fn().mockResolvedValue(undefi
 
 // ─── Module mocks ─────────────────────────────────────────────────────────────
 
-vi.mock("@capacitor/core", () => ({
-  Capacitor: {
-    isNativePlatform: vi.fn().mockReturnValue(false),
-    getPlatform: vi.fn().mockReturnValue("web"),
-  },
-  registerPlugin: vi.fn().mockReturnValue({}),
-}));
-
-vi.mock("@capacitor/app", () => ({
-  App: {
-    addListener: vi.fn().mockResolvedValue({ remove: vi.fn() }),
-  },
-}));
-
 vi.mock("@/services/nativeService", () => ({
+  ImpactStyle: { Light: "LIGHT", Medium: "MEDIUM", Heavy: "HEAVY" },
+  NotificationType: { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" },
   NativeService: {
     isBatteryOptimizationIgnored: () => mockIsBatteryOptimizationIgnored(),
     openBatteryOptimizationSettings: () => mockOpenBatteryOptimizationSettings(),
@@ -172,8 +159,6 @@ async function openClearDialog() {
 // ─── Lifecycle ────────────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
-  vi.mocked(Capacitor.getPlatform).mockReturnValue("web");
   mockIsBatteryOptimizationIgnored.mockResolvedValue(true);
   mockOpenBatteryOptimizationSettings.mockResolvedValue(true);
   mockRequestBatteryOptimizationExemption.mockResolvedValue(undefined);
@@ -263,10 +248,7 @@ describe("SettingsPage — unit tests", () => {
     });
   });
 
-  it("opens battery optimization settings when configure button is clicked on Android", async () => {
-    const { Capacitor } = await import("@capacitor/core");
-    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
-    vi.mocked(Capacitor.getPlatform).mockReturnValue("android");
+  it("shows Android guidance toast when configure button is clicked on web", async () => {
     mockIsBatteryOptimizationIgnored.mockResolvedValue(false);
 
     renderSettingsPage();
@@ -279,10 +261,9 @@ describe("SettingsPage — unit tests", () => {
     fireEvent.click(configureBtn);
 
     await waitFor(() => {
-      expect(mockOpenBatteryOptimizationSettings).toHaveBeenCalled();
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: "Device Battery Settings",
+          title: "Battery Optimization (Android)",
         })
       );
     });

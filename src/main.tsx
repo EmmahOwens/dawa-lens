@@ -4,9 +4,6 @@ import App from "./App.tsx";
 import "./index.css";
 import "./lib/i18n";
 import { initTheme } from "./hooks/useTheme";
-import { Capacitor } from "@capacitor/core";
-import { SplashScreen } from "@capacitor/splash-screen";
-import { crashlytics } from "./plugins/nativeCrashlytics";
 
 // Global handler for Vite dynamic import chunk loading failures after new deployments
 if (typeof window !== "undefined") {
@@ -22,15 +19,13 @@ if (typeof window !== "undefined") {
     }
   });
 
-  // Global safety net for unhandled promise rejections (e.g. native bridge, network hiccups)
   window.addEventListener("unhandledrejection", (event) => {
     console.warn("[GlobalSafety] Unhandled promise rejection intercepted:", event.reason);
-    void crashlytics.recordError(event.reason, "window.unhandledrejection");
   });
 
   window.addEventListener("error", (event) => {
     if (event.error) {
-      void crashlytics.recordError(event.error, "window.error");
+      console.error("[GlobalSafety] Uncaught window error:", event.error);
     }
   });
 }
@@ -43,16 +38,3 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </BrowserRouter>
 );
-
-// On native platforms, hide the splash screen after React has mounted and
-// the first frame has been committed.
-// capacitor.config.ts sets launchAutoHide: false to give us manual control.
-if (Capacitor.isNativePlatform()) {
-  // Wait for React's first painted frame before fading out Android's native splash
-  // so there is never an intermediate black/blank frame gap.
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      SplashScreen.hide({ fadeOutDuration: 220 }).catch(() => {});
-    });
-  });
-}

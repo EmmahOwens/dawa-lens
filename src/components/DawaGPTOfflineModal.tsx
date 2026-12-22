@@ -19,7 +19,7 @@ import {
 } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { NativeService } from "@/services/nativeService";
-import { ImpactStyle } from "@capacitor/haptics";
+import { ImpactStyle } from "@/services/nativeService";
 
 interface DawaGPTOfflineModalProps {
   isOpen: boolean;

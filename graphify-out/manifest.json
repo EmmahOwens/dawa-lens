@@ -20,8 +20,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/package.json": {
-    "mtime": 1797939692.4553723,
-    "ast_hash": "44a4c2adfc45373701be0c25f2124268",
+    "mtime": 1797941747.534884,
+    "ast_hash": "c4c592c5b0794d2fbc7d1c5751f00298",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/postcss.config.js": {
@@ -265,8 +265,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/App.tsx": {
-    "mtime": 1795241285.1179125,
-    "ast_hash": "f86896a13886f30c3b5c71d15376b204",
+    "mtime": 1797941938.1386635,
+    "ast_hash": "2e58e6fba9cf242678dc65fd1d8c7e56",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/AchievementOverlay.tsx": {
@@ -285,8 +285,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/BottomNav.tsx": {
-    "mtime": 1797857178.7028794,
-    "ast_hash": "deb31f3d9a38772646e5f48865c331b7",
+    "mtime": 1797941903.1855378,
+    "ast_hash": "d500c2a2bc82f5c0bdb4c3c70650dc12",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/ConfirmationDialog.test.tsx": {
@@ -310,8 +310,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/ErrorBoundary.tsx": {
-    "mtime": 1795789292.7858224,
-    "ast_hash": "294fffc4eb96f0dcda47005102a15670",
+    "mtime": 1797941903.20354,
+    "ast_hash": "b285acfc27be61bd21622f2c6a6b8457",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/ErrorDialog.tsx": {
@@ -350,8 +350,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/NotificationHandler.tsx": {
-    "mtime": 1793468718.70669,
-    "ast_hash": "452f5f6ee53ffe5ad13f5b511384e6ff",
+    "mtime": 1797941938.0556543,
+    "ast_hash": "beaefa51a764febe098b9ffc37a853bf",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/PageLoader.tsx": {
@@ -370,8 +370,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/PermissionRequest.tsx": {
-    "mtime": 1791298412.71079,
-    "ast_hash": "975dc25deaf170e78b113455d34a8d10",
+    "mtime": 1797941903.2255428,
+    "ast_hash": "a04649142cf6de0cb606be4ab1345275",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/PremiumLoader.tsx": {
@@ -387,11 +387,6 @@
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/StatusHero.tsx": {
     "mtime": 1795340857.4903076,
     "ast_hash": "88b0eb14f144a22c05d217db86d547bc",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/components/StoreUpdateModal.tsx": {
-    "mtime": 1793886002.6863735,
-    "ast_hash": "0cb2a93b0d8f969ff3ef67c41e44c2b1",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/SuccessState.tsx": {
@@ -625,8 +620,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/contexts/AppContext.tsx": {
-    "mtime": 1797857995.0935206,
-    "ast_hash": "adf04d5e5e35bda3864109d13adf8f5d",
+    "mtime": 1797942066.744988,
+    "ast_hash": "cc81cbad148a2cb0c13bfe878ac8269e",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/hooks/__tests__/useAIActions.properties.test.ts": {
@@ -655,8 +650,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/hooks/useGeolocation.ts": {
-    "mtime": 1793880563.1208968,
-    "ast_hash": "1e452ef86534d9557e5fc39fc1224ed0",
+    "mtime": 1797941853.3796437,
+    "ast_hash": "f4e7522732af32bb2cc5643b72e1000a",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/hooks/useIntelligenceContext.ts": {
@@ -675,13 +670,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/appLifecycle.ts": {
-    "mtime": 1797855533.4378202,
-    "ast_hash": "37ab247e29bca25654c669314a415384",
+    "mtime": 1797941836.2129521,
+    "ast_hash": "7a141b288fc6e1549c459099194e2130",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/firebase.ts": {
-    "mtime": 1796516613.7811122,
-    "ast_hash": "ebeab376259897ba817e10aac0d7eaa9",
+    "mtime": 1797941836.3959818,
+    "ast_hash": "fed0d27557e87470dc179fe5f926c35c",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/i18n.ts": {
@@ -710,8 +705,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/update.ts": {
-    "mtime": 1790845467.9966407,
-    "ast_hash": "920e6aec2dd448b1892b39151bdcbded",
+    "mtime": 1797941836.526003,
+    "ast_hash": "30010f0749abac0138eaef610047f664",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/utils.ts": {
@@ -730,13 +725,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/main.tsx": {
-    "mtime": 1795789296.6788745,
-    "ast_hash": "ad0c86816014fb8219f6881d8e3b3099",
+    "mtime": 1797941853.2616258,
+    "ast_hash": "183eac26f5001ab26c5b6f4c8afe6bd3",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/AddReminderPage.tsx": {
-    "mtime": 1795341141.5981863,
-    "ast_hash": "4cef3ea2ba84f37d6e2566b6d7fc9334",
+    "mtime": 1797942015.214077,
+    "ast_hash": "97b8cf8701257c472e192836501c2ba9",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/AuthPage.tsx": {
@@ -765,8 +760,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/InteractionsPage.tsx": {
-    "mtime": 1795340971.4475164,
-    "ast_hash": "2e9c2fea2da599ae3273aecac5b7a8e4",
+    "mtime": 1797942015.2230778,
+    "ast_hash": "259db894495122680279c1a3ad0bab30",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/MedicineInfoPage.tsx": {
@@ -790,8 +785,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/ReportPage.tsx": {
-    "mtime": 1797926720.8679054,
-    "ast_hash": "4d3e599765ec9e2c410175b11aade074",
+    "mtime": 1797942032.294455,
+    "ast_hash": "9f6aa5a264a9b993477f8869e1b13939",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/ResultsPage.tsx": {
@@ -799,29 +794,24 @@
     "ast_hash": "1a32224a712f997499a4a6987b14c67c",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/ScanPage.bug-condition.test.tsx": {
-    "mtime": 1792510712.7912805,
-    "ast_hash": "34af20027d2772a34dfaad8ee7ec3777",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/ScanPage.preservation.test.tsx": {
-    "mtime": 1792510725.8215408,
-    "ast_hash": "3e4b8c6d65f070b7b2eddcc494124df4",
+    "mtime": 1797942066.7599888,
+    "ast_hash": "18acbb1e3a6fd83d5caffc93c290c429",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/ScanPage.tsx": {
-    "mtime": 1795339533.895784,
-    "ast_hash": "b11009f1995b872b61f8e56aa860240a",
+    "mtime": 1797942015.227078,
+    "ast_hash": "a0007694fdbcb820fe23cf82b38ccda4",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/SettingsPage.test.tsx": {
-    "mtime": 1797930390.5162334,
-    "ast_hash": "f1fdda91727931067215f20179796d01",
+    "mtime": 1797942082.4380414,
+    "ast_hash": "618bc555ec10f3198af4d093d767f691",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/SettingsPage.tsx": {
-    "mtime": 1797929891.2901511,
-    "ast_hash": "a2024324c03e9d2e5f9035f9afac5f20",
+    "mtime": 1797942015.2550805,
+    "ast_hash": "7fbaea24ce6220fc40a7d5c0cd08a112",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/TravelCompanionPage.tsx": {
@@ -844,39 +834,9 @@
     "ast_hash": "fae8c8942a209f5b09540de90f2104b4",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/app-updater.ts": {
-    "mtime": 1788264148.7298713,
-    "ast_hash": "38ea0f5400d22d81dc81dbb8d9ec389f",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeAlarm.ts": {
-    "mtime": 1790101193.5944586,
-    "ast_hash": "033676e0d47956330554847e602b6f65",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeLocation.ts": {
-    "mtime": 1789026113.6488714,
-    "ast_hash": "a43f197484a05b793eca231223747f2a",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeOcr.ts": {
-    "mtime": 1779487597.0877938,
-    "ast_hash": "d450546bdcc2585c25ea9ab526399df1",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativePdf.ts": {
-    "mtime": 1779532084.6549716,
-    "ast_hash": "3c82f7bfb6c5a82a54d14e12c7ef307a",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeSearch.ts": {
-    "mtime": 1793880365.0953915,
-    "ast_hash": "ab11e1757fa519ea43f1f541dfed751d",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeSqlite.ts": {
-    "mtime": 1795238458.3208845,
-    "ast_hash": "ac42b5bde55f133d15a6193671bd1742",
+    "mtime": 1797941747.5718925,
+    "ast_hash": "3d663d18c2fcf74c51765789dbdbdb58",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/__tests__/streamingParser.properties.test.ts": {
@@ -935,13 +895,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/interactionChecker.ts": {
-    "mtime": 1792741324.1451244,
-    "ast_hash": "8fc932943d4e566cbca9ac34d4de23c5",
+    "mtime": 1797941836.0969334,
+    "ast_hash": "c008563023eb19a4ae442044e9b4b270",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/localPersistence.ts": {
-    "mtime": 1795239951.9595294,
-    "ast_hash": "b18381aa068a2ccd612c74b7aa2d86f6",
+    "mtime": 1797941812.7219744,
+    "ast_hash": "5d9e6d5c3a0cedf9e22df46f4ce08688",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/mlService.ts": {
@@ -950,8 +910,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/nativeService.ts": {
-    "mtime": 1795240856.0538707,
-    "ast_hash": "6fe8bd2226abd43c4ea080a4d8bc3eb7",
+    "mtime": 1797941812.6949694,
+    "ast_hash": "0910321e32a0ec6f1cdc80c94a57d003",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/pillIdService.ts": {
@@ -965,13 +925,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/reminderService.ts": {
-    "mtime": 1793468703.3412414,
-    "ast_hash": "3d6b7465ed5657dfd5943562e270a9c0",
+    "mtime": 1797941902.7294803,
+    "ast_hash": "9e634d0d5d128c60a3e7da043b54cd0c",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/visionService.ts": {
-    "mtime": 1797174283.5334737,
-    "ast_hash": "d4788467d67f305d0301134347d4b50e",
+    "mtime": 1797941836.100934,
+    "ast_hash": "5e4a9e25cad70ae55199336ef132f138",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/store/__tests__/useUpdateStore.test.ts": {
@@ -1045,8 +1005,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/vite.config.ts": {
-    "mtime": 1797174180.7411036,
-    "ast_hash": "97811a1c44ed53b87b841b4b0f3645fb",
+    "mtime": 1797941747.5598898,
+    "ast_hash": "b338175e0b02946041e12e1e5d942b90",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/vitest.config.ts": {
@@ -1510,8 +1470,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/hooks/useNetworkStatus.ts": {
-    "mtime": 1787287387.5624905,
-    "ast_hash": "f51cd68c95ad22c2fdbde9fc9b1e5fa2",
+    "mtime": 1797941853.3366373,
+    "ast_hash": "dbb9f565fc4d77b6236712046d3c7c33",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/offlineQueue.ts": {
@@ -1525,8 +1485,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/contexts/__tests__/AppContext.test.tsx": {
-    "mtime": 1797856061.0799654,
-    "ast_hash": "178ca7cee7e8e63f804b2bd9d3e4b86b",
+    "mtime": 1797942066.7869906,
+    "ast_hash": "2606f5ee9abd5aea89f1d0488c401536",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/__tests__/reminderService.test.ts": {
@@ -1555,18 +1515,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/quotesService.ts": {
-    "mtime": 1793468786.6592538,
-    "ast_hash": "f9e9b4ce74db838d4eb94e69a719e0d7",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/components/BatteryOptimizationGate.test.tsx": {
-    "mtime": 1788269335.499398,
-    "ast_hash": "3c307e62bcf8ae002affd49dadc12a37",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/components/BatteryOptimizationGate.tsx": {
-    "mtime": 1791301621.3128262,
-    "ast_hash": "c718de0028425086f358cbdcf456b385",
+    "mtime": 1797941902.8985016,
+    "ast_hash": "79b26b5eea4d8e22f1e7576c1ab726d6",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/utils/dynamicSchedule.js": {
@@ -1650,8 +1600,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/test/resilience.test.tsx": {
-    "mtime": 1788122979.513411,
-    "ast_hash": "0c34a68ddd9f199a1c226d03afed08eb",
+    "mtime": 1797942066.791991,
+    "ast_hash": "79def09f3a42ab62f55620062e540838",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/__tests__/offlineQueue.test.ts": {
@@ -1755,8 +1705,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/pages/__tests__/AddReminderPage.test.tsx": {
-    "mtime": 1788609805.5536711,
-    "ast_hash": "67e9d32449c427c45df03d6fb35a5abf",
+    "mtime": 1797942066.7849905,
+    "ast_hash": "76479ff682f4de44118192c0b392187b",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/__tests__/BottomNav.test.tsx": {
@@ -1765,8 +1715,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/pushNotificationService.ts": {
-    "mtime": 1792510239.9096632,
-    "ast_hash": "27e47cf031172ad3bf8cbe5391668809",
+    "mtime": 1797941812.7459786,
+    "ast_hash": "85558852cb55749757b9722719a14bea",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/__tests__/DawaGPTOffline.test.tsx": {
@@ -1780,8 +1730,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/intelligence/MobileWatchdogResolveButton.tsx": {
-    "mtime": 1792510377.7110496,
-    "ast_hash": "4d0c642d85c24ba64cf0842f007f6ce5",
+    "mtime": 1797941903.2365441,
+    "ast_hash": "83459bbe9c4dadeb15d19d449ea1a53c",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/intelligence/__tests__/MobileWatchdogResolveButton.test.tsx": {
@@ -2025,8 +1975,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/soundService.ts": {
-    "mtime": 1795240864.4315352,
-    "ast_hash": "6f4cd6085137c173ccbc415e8a0473c3",
+    "mtime": 1797942088.1484106,
+    "ast_hash": "a1fd230519a6019c2c15e1db51c6b985",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/pharmacy/PharmacyLocationSearch.tsx": {
@@ -2085,8 +2035,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/mapTileService.ts": {
-    "mtime": 1793273184.063594,
-    "ast_hash": "9555e3d86cef02bf73800661c679369e",
+    "mtime": 1797941812.7719831,
+    "ast_hash": "280a537f7f944a61b349f8c981a52f83",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/pharmacyFeedbackService.ts": {
@@ -2219,14 +2169,9 @@
     "ast_hash": "f134839be917089115e8173708dc934b",
     "semantic_hash": ""
   },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/components/__tests__/StoreUpdateModal.test.tsx": {
-    "mtime": 1793885794.1173747,
-    "ast_hash": "82962acda93e2355788e26eba481c321",
-    "semantic_hash": ""
-  },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/__tests__/update.test.ts": {
-    "mtime": 1790845530.1619728,
-    "ast_hash": "2c8f0e0b44fe0e9130d37456d2b946f4",
+    "mtime": 1797942066.7529883,
+    "ast_hash": "272c54aa5b23a1c741e46af85dd0fbb1",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/ui/date-picker.tsx": {
@@ -2345,8 +2290,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/DawaGPTOfflineModal.tsx": {
-    "mtime": 1792504008.591997,
-    "ast_hash": "7c23614f65dc66928857066d674256e4",
+    "mtime": 1797941903.2155416,
+    "ast_hash": "92b9c480a315d6a085ed448391d3efb6",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/components/__tests__/DawaGPTOfflineModal.test.tsx": {
@@ -2775,8 +2720,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/pdfReportService.ts": {
-    "mtime": 1797926720.8389044,
-    "ast_hash": "e82f39e25fd0613849f16fef3b83209e",
+    "mtime": 1797941812.7749836,
+    "ast_hash": "53a3ef2de99c6421970884d9034d723e",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/pharmacyLocationStore.ts": {
@@ -3115,8 +3060,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/hooks/useNativeExperience.ts": {
-    "mtime": 1795240867.4947784,
-    "ast_hash": "ec9587cafcd4a66b9ed2109dc97c8697",
+    "mtime": 1797941853.2906303,
+    "ast_hash": "c2b8abc4247a61d10d087068dacb6550",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/preloadScreenImages.ts": {
@@ -3127,26 +3072,6 @@
   "/home/iammbayo/Documents/Projects/dawa-lens/src/lib/screenMedia.ts": {
     "mtime": 1794864422.6638062,
     "ast_hash": "aa1fd1684b059c7dda60ec4441352aa9",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeCamera.ts": {
-    "mtime": 1795238439.9816031,
-    "ast_hash": "2333e067f418401b021a877f8f294eb3",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeHaptics.ts": {
-    "mtime": 1795238397.520398,
-    "ast_hash": "789fde10828e9d55f3df99fb5af5d582",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeNavigation.ts": {
-    "mtime": 1795238432.4525435,
-    "ast_hash": "5d9f0cbe2bfe71dcc424acb84d49cc73",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeSound.ts": {
-    "mtime": 1795238415.8502185,
-    "ast_hash": "d0ed4a189bfcc00f03d4cb839f62c7f4",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/banner-design/SKILL.md": {
@@ -3832,11 +3757,6 @@
   "/home/iammbayo/Documents/Projects/dawa-lens/google-services.json": {
     "mtime": 1795786924.0,
     "ast_hash": "1fa82d1340e13c13cefdc34f3df3ca11",
-    "semantic_hash": ""
-  },
-  "/home/iammbayo/Documents/Projects/dawa-lens/src/plugins/nativeCrashlytics.ts": {
-    "mtime": 1795816944.3228962,
-    "ast_hash": "6a853eefd0ed3e397866acc56778af74",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/.agents/skills/extension-to-functions-codebase/SKILL.md": {

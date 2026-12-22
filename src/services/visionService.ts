@@ -4,11 +4,8 @@
  * 1. Custom Edge HTR (`dawa_htr_int8.onnx` via onnxruntime-web + Rust EMLU matcher):
  *    Runs on-device MobileNetV3-Small--BiLSTM--CTC inference (~6 ms/word) to read
  *    handwritten prescriptions and East African dosing shorthand (`2x3`, `3x1`, `5/7`, `BD`, `TDS`).
- * 2. Native OS OCR (Android ML Kit / iOS Vision) for dense printed packaging text.
- * 3. Tesseract.js Web Worker fallback on web browsers.
+ * 2. Tesseract.js Web Worker fallback on web browsers.
  */
-import { Capacitor } from "@capacitor/core";
-import { NativeOcr } from "@/plugins/nativeOcr";
 import { tellWorker, askWorker } from "@/lib/workerBridge";
 import {
   preloadEdgeHtrModel,
@@ -35,7 +32,6 @@ function getOcrWorker(): Worker {
  */
 export function preloadOCRModel(): void {
   preloadEdgeHtrModel();
-  if (Capacitor.isNativePlatform()) return;
   tellWorker(getOcrWorker(), "preload");
 }
 
@@ -75,20 +71,6 @@ export async function extractTextFromImage(imageUrl: string): Promise<string> {
       "[visionService] Edge HTR ONNX unavailable or skipped, falling back to OCR:",
       edgeErr
     );
-  }
-
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const { text } = await NativeOcr.recognizeText({ imageData: imageUrl });
-      const trimmed = text.trim();
-      if (trimmed) return trimmed;
-    } catch (err) {
-      // Native OCR unavailable (e.g. emulator without Play Services) — fall through
-      console.warn(
-        "[visionService] Native OCR failed, falling back to Tesseract:",
-        err
-      );
-    }
   }
 
   // Web / fallback path: delegate to the off-thread Tesseract.js worker

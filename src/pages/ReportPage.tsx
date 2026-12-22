@@ -38,8 +38,6 @@ import { storage } from "@/lib/storage";
 import { format, subDays, isSameDay } from "date-fns";
 import { toDate } from "@/lib/utils";
 import { calculateVitalitySummary, type VitalityDataPoint } from "@/lib/vitalityUtils";
-import { Capacitor } from "@capacitor/core";
-import { Share } from "@capacitor/share";
 import {
   Dialog,
   DialogContent,
@@ -50,7 +48,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { MedicalReportContent } from "@/components/MedicalReportContent";
 import { toast } from "sonner";
 import { usePatientScope } from "@/hooks/usePatientScope";
-import type { NativeReportData } from "@/plugins/nativePdf";
 import {
   precompileReport,
   downloadOrSharePdf,
@@ -372,7 +369,6 @@ export default function ReportPage() {
   const [previewScale, setPreviewScale] = useState(1);
   const [previewContentHeight, setPreviewContentHeight] = useState(2280);
   const previewContentRef = useRef<HTMLDivElement | null>(null);
-  const isNative = Capacitor.isNativePlatform();
 
   useEffect(() => {
     if (!showPreview) return;
@@ -604,44 +600,6 @@ export default function ReportPage() {
     return `DawaLens-Report-${safePatientName}-${format(new Date(), "yyyyMMdd")}.pdf`;
   }, [safePatientName]);
 
-  const nativeReportData = useMemo<NativeReportData>(() => {
-    return {
-      patientName,
-      patientAge,
-      dateRange: `${format(subDays(new Date(), 6), "MMM d")}–${format(
-        new Date(),
-        "MMM d, yyyy"
-      )}`,
-      adherenceScore,
-      chartData: chartData.map((d) => ({
-        name: d.name,
-        adherence: d.adherence,
-        mood: d.mood ?? null,
-        energy: d.energy ?? null,
-      })),
-      medicines: medicinesLast7Days.map((m) => ({
-        name: m.name,
-        dosage: m.dosage,
-        daysRemaining: undefined,
-      })),
-      topSymptoms: emotionalStats?.topSymptoms ?? [],
-      averageMood: emotionalStats?.avgMood ?? 0,
-      averageEnergy: emotionalStats?.avgEnergy ?? 0,
-      generatedAt: new Date().toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      }),
-    };
-  }, [
-    patientName,
-    patientAge,
-    adherenceScore,
-    chartData,
-    medicinesLast7Days,
-    emotionalStats,
-  ]);
-
   // Speculative Background Pre-compilation:
   // Prepares the PDF in memory while the user is viewing the report.
   // When the user taps Download, it delivers immediately with 0ms wait.
@@ -655,13 +613,13 @@ export default function ReportPage() {
       if (typeof window !== "undefined" && "requestIdleCallback" in window) {
         (window as any).requestIdleCallback(
           () => {
-            precompileReport(reportSignature, element, reportFileName, nativeReportData);
+            precompileReport(reportSignature, element, reportFileName);
           },
           { timeout: 1500 }
         );
       } else {
         timer = setTimeout(() => {
-          precompileReport(reportSignature, element, reportFileName, nativeReportData);
+          precompileReport(reportSignature, element, reportFileName);
         }, 300);
       }
     };
@@ -672,7 +630,7 @@ export default function ReportPage() {
       clearTimeout(initialTimer);
       if (timer) clearTimeout(timer);
     };
-  }, [reportSignature, reportFileName, nativeReportData]);
+  }, [reportSignature, reportFileName]);
 
   const handleDownloadPDF = async () => {
     if (downloading) return;
@@ -694,18 +652,12 @@ export default function ReportPage() {
         container: element,
         fileName: reportFileName,
         patientName,
-        nativeReportData,
       });
 
       if (toastId) {
-        toast.success(
-          isNative ? "Care Report downloaded & ready to share!" : "Care Report generated successfully!",
-          { id: toastId }
-        );
+        toast.success("Care Report generated successfully!", { id: toastId });
       } else {
-        toast.success(
-          isNative ? "Care Report downloaded & ready to share!" : "Care Report downloaded!"
-        );
+        toast.success("Care Report downloaded!");
       }
     } catch (err) {
       console.error("PDF generation failed", err);
@@ -735,22 +687,14 @@ export default function ReportPage() {
       }`;
 
     try {
-      if (isNative) {
-        await Share.share({
+      if (typeof navigator !== "undefined" && navigator.share) {
+        await navigator.share({
           title: `Care Report - ${patientName}`,
           text: shareText,
-          dialogTitle: "Share Care Report",
         });
       } else {
-        if (navigator.share) {
-          await navigator.share({
-            title: `Care Report - ${patientName}`,
-            text: shareText,
-          });
-        } else {
-          await navigator.clipboard.writeText(shareText);
-          alert("Report summary copied to clipboard!");
-        }
+        await navigator.clipboard.writeText(shareText);
+        alert("Report summary copied to clipboard!");
       }
     } catch (err) {
       console.error("Share failed", err);

@@ -1,5 +1,3 @@
-import { Capacitor } from "@capacitor/core";
-import { Network } from "@capacitor/network";
 import * as pmtiles from "pmtiles";
 import type * as maplibregl from "maplibre-gl";
 
@@ -177,18 +175,7 @@ export const COMPOSITE_PHARMACY_MAP_STYLE: maplibregl.StyleSpecification = {
  */
 export async function checkMapConnectivity(timeoutMs = 3500): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
-    if (!Capacitor.isNativePlatform()) {
-      return false;
-    }
-  }
-
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const status = await Network.getStatus();
-      if (!status.connected) return false;
-    } catch {
-      // Fall through to probe
-    }
+    return false;
   }
 
   // In unit test environments (jsdom/vitest) without real network fetch, trust navigator.onLine
@@ -231,7 +218,6 @@ export function subscribeToMapNetworkChanges(
   onStatusChange: (connected: boolean) => void
 ): () => void {
   let cancelled = false;
-  let nativeHandle: { remove: () => Promise<void> } | null = null;
 
   const handleOnline = () => {
     if (!cancelled) onStatusChange(true);
@@ -245,34 +231,11 @@ export function subscribeToMapNetworkChanges(
     window.addEventListener("offline", handleOffline);
   }
 
-  if (Capacitor.isNativePlatform()) {
-    Network.getStatus()
-      .then((status) => {
-        if (!cancelled) onStatusChange(status.connected);
-      })
-      .catch(() => {});
-
-    Network.addListener("networkStatusChange", (status) => {
-      if (!cancelled) onStatusChange(status.connected);
-    })
-      .then((handle) => {
-        if (cancelled) {
-          handle.remove().catch(() => {});
-        } else {
-          nativeHandle = handle;
-        }
-      })
-      .catch(() => {});
-  }
-
   return () => {
     cancelled = true;
     if (typeof window !== "undefined") {
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
-    }
-    if (nativeHandle) {
-      nativeHandle.remove().catch(() => {});
     }
   };
 }

@@ -335,21 +335,9 @@ class SoundService {
   }
 
   /**
-   * Preloads all bundled `res/raw/mixkit_*.mp3` chimes into Android's hardware SoundPool
-   * during idle startup so dose-taken and UI confirmations play in < 5ms.
+   * No-op on web (native SoundPool preloading removed with Capacitor).
    */
-  public async preloadNativeSounds(): Promise<void> {
-    try {
-      const { Capacitor } = await import("@capacitor/core");
-      if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
-      const { NativeSound } = await import("@/plugins/nativeSound");
-      await NativeSound.preload({
-        resources: AVAILABLE_SOUNDS.map((s) => s.androidResource),
-      });
-    } catch {
-      // Non-fatal: falls back to HTML5 Audio
-    }
-  }
+  public async preloadNativeSounds(): Promise<void> {}
 
   /**
    * Stop any sound currently playing.
@@ -365,14 +353,6 @@ class SoundService {
       this.currentAudio = null;
     }
     this.currentPlayingId = null;
-    // Also stop any active Android SoundPool stream asynchronously
-    import("@capacitor/core")
-      .then(({ Capacitor }) => {
-        if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
-          return import("@/plugins/nativeSound").then(({ NativeSound }) => NativeSound.stop());
-        }
-      })
-      .catch(() => {});
   }
 
   /**
@@ -426,63 +406,9 @@ class SoundService {
   }
 
   /**
-   * Mirrors sound preferences to native Android SharedPreferences via NativeAlarm.saveSoundPrefs
-   * (Option A). This enables AlarmReceiver and MissedDoseWorker to apply custom sounds when
-   * the app is killed, backgrounded, or the device is offline. Also creates/updates per-category
-   * channels with the correct sound URI and deletes any stale channels.
+   * No-op on web (native SharedPreferences mirroring removed with Capacitor).
    */
-  public async saveSoundPrefsToNative(): Promise<void> {
-    try {
-      const { Capacitor } = await import("@capacitor/core");
-      if (!Capacitor.isNativePlatform()) return;
-
-      const { NativeAlarm } = await import("@/plugins/nativeAlarm");
-      const prefs = this.getPreferences();
-
-      // Build resource-name map for Kotlin SoundPrefsReader
-      const categoryResourceMap: Record<string, string> = {};
-      for (const cat of Object.keys(prefs.categories) as SoundCategoryKey[]) {
-        const soundId = prefs.categories[cat];
-        if (!prefs.enabled || soundId === "silent") {
-          categoryResourceMap[cat] = "silent";
-        } else if (soundId === "default") {
-          categoryResourceMap[cat] = "default";
-        } else {
-          const soundDef = AVAILABLE_SOUNDS.find((s) => s.id === soundId);
-          categoryResourceMap[cat] = soundDef?.androidResource || "default";
-        }
-      }
-
-      // Read previous active channel IDs for cleanup
-      let previousChannelIds: string[] = [];
-      try {
-        const raw = localStorage.getItem(CHANNEL_ACTIVE_KEY);
-        if (raw) previousChannelIds = JSON.parse(raw);
-      } catch { /* ignore */ }
-
-      const activeChannelIds: string[] = [];
-      for (const cat of Object.keys(prefs.categories) as SoundCategoryKey[]) {
-        activeChannelIds.push(this.getChannelIdForCategory(cat));
-      }
-
-      // Identify stale channels to delete
-      const staleChannelIds = previousChannelIds.filter((id) => !activeChannelIds.includes(id));
-
-      // Persist active channels list
-      try {
-        localStorage.setItem(CHANNEL_ACTIVE_KEY, JSON.stringify(activeChannelIds));
-      } catch { /* ignore */ }
-
-      // Call Option-A bridge: native layer creates channels, writes SharedPreferences, deletes stale channels
-      await (NativeAlarm as any).saveSoundPrefs({
-        enabled: prefs.enabled,
-        categories: JSON.stringify(categoryResourceMap),
-        staleChannelIds: JSON.stringify(staleChannelIds),
-      });
-    } catch (e) {
-      // Non-fatal: native layer falls back to system default sound
-    }
-  }
+  public async saveSoundPrefsToNative(): Promise<void> {}
 
   /**
    * Play the configured sound for a category, with an automatic timed retry
@@ -559,32 +485,6 @@ class SoundService {
       0,
       Math.min(1, volumeOverride !== undefined ? volumeOverride : prefs.volume)
     );
-
-    // Fast path on native Android: play preloaded res/raw asset directly via SoundPool
-    // (<5ms latency, zero HTML5 autoplay blocks, never pauses user's background music).
-    try {
-      const { Capacitor } = await import("@capacitor/core");
-      if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android") {
-        const { NativeSound } = await import("@/plugins/nativeSound");
-        const res = await NativeSound.play({
-          resource: soundDef.androidResource,
-          volume: targetVolume,
-        });
-        if (res?.played) {
-          this.currentPlayingId = soundId;
-          this.notifyListeners();
-          setTimeout(() => {
-            if (this.currentPlayingId === soundId) {
-              this.currentPlayingId = null;
-              this.notifyListeners();
-            }
-          }, 1200);
-          return true;
-        }
-      }
-    } catch {
-      // Fall through cleanly to HTML5 Audio
-    }
 
     try {
       if (typeof window === "undefined" || typeof Audio === "undefined") {
@@ -663,7 +563,7 @@ class SoundService {
   }
 
   /**
-   * Get the sound string suitable for @capacitor/local-notifications.
+   * Get the sound resource string for a notification category.
    * Returns undefined for "default", "silent", or empty, ensuring Android
    * system default ringtone is used without seeking a nonexistent raw/default file.
    */

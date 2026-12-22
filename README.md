@@ -15,9 +15,9 @@
 [![Rust](https://img.shields.io/badge/Rust-JNI%20Search-DEA584?style=flat-square&logo=rust&logoColor=black)](rust/README.md)
 [![Firebase](https://img.shields.io/badge/Firebase-Firestore%20%26%20Auth-FFCA28?style=flat-square&logo=firebase&logoColor=black)](https://firebase.google.com/)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D24.14-339933?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Live Web App](https://img.shields.io/badge/Live%20App-dawalens256.vercel.app-10b981?style=flat-square&logo=vercel&logoColor=white)](https://dawalens256.vercel.app)
+[![Live Web App](https://img.shields.io/badge/Live%20App-dawalens.web.app-10b981?style=flat-square&logo=firebase&logoColor=white)](https://dawalens.web.app)
 
-[Explore the Live App](https://dawalens256.vercel.app) · [What It Does](#-what-dawa-lens-does) · [Under the Hood](#-how-it-works-under-the-hood) · [Quick Start](#-getting-started) · [Rust Offline Engine](rust/README.md)
+[Explore the Live App](https://dawalens.web.app) · [What It Does](#-what-dawa-lens-does) · [Under the Hood](#-how-it-works-under-the-hood) · [Quick Start](#-getting-started) · [Rust Offline Engine](rust/README.md)
 
 </div>
 
@@ -353,6 +353,6 @@ cd rust && ./build-android.sh
 <div align="center">
 
 **Built with care for patients and families across Uganda.**  
-© 2026 Dawa Lens Team · [Live Web App](https://dawalens256.vercel.app)
+© 2026 Dawa Lens Team · [Live Web App](https://dawalens.web.app)
 
 </div>

@@ -43,9 +43,6 @@ import {
   computeCurrentStreak,
   scheduleStreakNotification,
 } from "../services/quotesService";
-import { LocalNotifications } from "@capacitor/local-notifications";
-import { Capacitor } from "@capacitor/core";
-import { NativeAlarm } from "@/plugins/nativeAlarm";
 import { toast } from "../hooks/use-toast";
 import { calculateRefillStatus } from "../services/refillService";
 import { initPushNotifications } from "../services/pushNotificationService";
@@ -649,28 +646,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  // Sync AdherenceGuardianService on Android so the countdown notification only
-  // appears when at least one active medication reminder is enabled.
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
-    const hasActiveReminders = reminders.some((r) => r.enabled);
-    (async () => {
-      try {
-        const { NativeService: NS } = await import("../services/nativeService");
-        const isRunning = await NS.isGuardianServiceRunning();
-        if (hasActiveReminders) {
-          if (!isRunning) {
-            await NS.startGuardianService();
-          }
-        } else if (isRunning) {
-          await NS.stopGuardianService();
-        }
-      } catch (guardianErr) {
-        console.warn("[AppContext] Guardian sync check failed:", guardianErr);
-      }
-    })();
-  }, [reminders]);
-
   const setIsProfessionalMode = useCallback(
     async (v: boolean) => {
       setIsProfessionalModeState(v);
@@ -922,92 +897,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // directly into SQLite dawa_lens.db table `dose_logs`. When the app launches or
   // comes to the foreground, reconcile those records into React state and cloud Firestore.
   const reconcileOfflineDoseLogs = useCallback(async () => {
-    if (!Capacitor.isNativePlatform()) return;
-    try {
-      const sqliteLogs = await localPersistence.doseLogs.getAll().catch(() => []);
-      if (!sqliteLogs || sqliteLogs.length === 0) return;
-
-      setDoseLogs((currentLogs) => {
-        // Valid reminders check: only retain sqlite logs whose reminderId exists in active reminders (if reminderId is present)
-        const validReminderIds = new Set(remindersRef.current.map((r) => r.id));
-        const filteredSqliteLogs = sqliteLogs.filter((sl) => {
-          if (!sl.reminderId) return true;
-          return validReminderIds.has(sl.reminderId);
-        });
-
-        // Also clean up any phantom 'missed' logs in currentLogs that belong to deleted reminders
-        const cleanedCurrentLogs = currentLogs.filter((cl) => {
-          if (!cl.reminderId) return true;
-          if (cl.action === "missed" && !validReminderIds.has(cl.reminderId)) {
-            return false;
-          }
-          return true;
-        });
-
-        const existingIds = new Set(cleanedCurrentLogs.map((l) => l.id));
-        const missingFromMemory = filteredSqliteLogs.filter((sl) => {
-          if (existingIds.has(sl.id)) return false;
-          return !cleanedCurrentLogs.some(
-            (cl) =>
-              cl.reminderId === sl.reminderId &&
-              cl.scheduledTime === sl.scheduledTime &&
-              cl.action === sl.action
-          );
-        });
-
-        const hasOrphanedSqliteLogs = filteredSqliteLogs.length < sqliteLogs.length;
-        const hadCleanedLogs = cleanedCurrentLogs.length < currentLogs.length;
-
-        if (missingFromMemory.length === 0) {
-          if (cleanedCurrentLogs.length !== sqliteLogs.length || hasOrphanedSqliteLogs || hadCleanedLogs) {
-            localPersistence.doseLogs.replaceAll(cleanedCurrentLogs).catch(console.warn);
-            storage.setItem(CLOUD_CACHE_LOGS_KEY, cleanedCurrentLogs);
-          }
-          return cleanedCurrentLogs;
-        }
-
-        const merged = [...cleanedCurrentLogs, ...missingFromMemory];
-        storage.setItem(CLOUD_CACHE_LOGS_KEY, merged);
-        localPersistence.doseLogs.replaceAll(merged).catch(console.warn);
-
-        if (storageMode === "cloud" && currentUserId) {
-          for (const newLog of missingFromMemory) {
-            const serverPayload = {
-              ...newLog,
-              userId: currentUserId,
-              idempotencyKey: newLog.id,
-            };
-            if (hasNetwork()) {
-              doseLogsApi.create(serverPayload as any).catch((err) => {
-                console.warn("[AppContext] Failed to upload offline dose log to Firestore, enqueuing:", err);
-                enqueueOp({
-                  type: "add-dose-log",
-                  collection: "doseLogs",
-                  docId: newLog.id,
-                  data: serverPayload,
-                  userId: currentUserId,
-                });
-                setPendingOfflineOps(getPendingCount());
-              });
-            } else {
-              enqueueOp({
-                type: "add-dose-log",
-                collection: "doseLogs",
-                docId: newLog.id,
-                data: serverPayload,
-                userId: currentUserId,
-              });
-              setPendingOfflineOps(getPendingCount());
-            }
-          }
-        }
-
-        return merged;
-      });
-    } catch (err) {
-      console.warn("[AppContext] reconcileOfflineDoseLogs failed:", err);
-    }
-  }, [currentUserId, storageMode]);
+    // Offline SQLite reconciliation removed with Capacitor.
+  }, []);
 
   // ─── Network status + offline queue flush ──────────────────────────────────
   // Listen for connectivity changes. When the device comes back online, flush
@@ -1141,29 +1032,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.error("Logout failed", err);
     }
 
-    // Actively cancel native alarms and pending local notifications
-    if (Capacitor.isNativePlatform()) {
-      if (NativeAlarm.cancelReminderAlarms) {
-        NativeAlarm.cancelReminderAlarms().catch((err) =>
-          console.warn("[AppContext] Failed to cancel reminder alarms on logout:", err)
-        );
-      } else {
-        NativeAlarm.cancelAllAlarms({ remindersOnly: true }).catch((err) =>
-          console.warn("[AppContext] Failed to cancel reminder alarms on logout:", err)
-        );
-      }
-      try {
-        const pending = await LocalNotifications.getPending();
-        if (pending.notifications && pending.notifications.length > 0) {
-          await LocalNotifications.cancel({
-            notifications: pending.notifications.map((n) => ({ id: n.id })),
-          });
-        }
-      } catch (cancelErr) {
-        console.warn("[AppContext] Failed to cancel pending LocalNotifications on logout:", cancelErr);
-      }
-    }
-
     // Wipe all missed dose alert deduplication flags from localStorage
     try {
       const keysToRemove: string[] = [];
@@ -1242,9 +1110,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // --- Local mode: one-shot load from IndexedDB ---
     if (storageMode === "local") {
       const loadLocal = async () => {
-        if (Capacitor.isNativePlatform()) {
-          await initLocalPersistence();
-        }
         const [pMeds, pRems, pLogs, pPatients, pWell, pAudit] = await Promise.all([
           localPersistence.medicines.getAll(),
           localPersistence.reminders.getAll(),
@@ -1382,9 +1247,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     const loadData = async () => {
       try {
-        if (Capacitor.isNativePlatform()) {
-          await initLocalPersistence();
-        }
         await Promise.all([loadProfile(), loadCache()]);
         await reconcileOfflineDoseLogs();
       } catch (err) {
@@ -1394,34 +1256,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     };
     loadData();
-
-    if (Capacitor.isNativePlatform()) {
-      if (currentUserId) {
-        initPushNotifications(currentUserId).catch((err) =>
-          console.warn("[AppContext] Failed to initialize push notifications:", err)
-        );
-      }
-
-      // Sync AdherenceGuardianService only when active reminders exist
-      if (Capacitor.getPlatform() === "android") {
-        const hasActiveReminders = reminders.some((r) => r.enabled);
-        (async () => {
-          try {
-            const { NativeService: NS } = await import("../services/nativeService");
-            const isRunning = await NS.isGuardianServiceRunning();
-            if (hasActiveReminders) {
-              if (!isRunning) {
-                await NS.startGuardianService();
-              }
-            } else if (isRunning) {
-              await NS.stopGuardianService();
-            }
-          } catch (guardianErr) {
-            console.warn("[AppContext] Guardian sync check failed:", guardianErr);
-          }
-        })();
-      }
-    }
 
     // 3. Set up real-time Firestore listeners — these auto-sync across web + Kotlin Android
     const userDocRef = doc(db, "users", currentUserId);
@@ -1938,11 +1772,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       console.warn("[AppContext] Failed to update reminder locally:", e);
     }
 
-    // If disabled, eagerly cancel single reminder alarm instantly
-    if (finalUpdates.enabled === false && Capacitor.isNativePlatform()) {
-      cancelSingleReminder(id).catch(console.warn);
-    }
-
     // 2. Optimistic UI update & cache sync
     setReminders((p) => {
       const next = p.map((r) => (r.id === id ? { ...r, ...finalUpdates } : r));
@@ -1995,14 +1824,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteReminder = async (id: string) => {
-    // 0. Eagerly cancel exact OS alarm and clear delivered notifications for this reminder
-    if (Capacitor.isNativePlatform()) {
-      cancelSingleReminder(id).catch((err) =>
-        console.warn("[AppContext] Failed to cancelSingleReminder:", err)
-      );
-    }
-
-    // 1. Save locally instantly (SQLite row removed before any notification logic)
+    // 1. Save locally instantly
     try {
       await localPersistence.reminders.remove(id);
     } catch (e) {
@@ -2016,21 +1838,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
       storage.setItem(CLOUD_CACHE_REMS_KEY, nextReminders);
       return nextReminders;
     });
-
-    // 3. Eagerly cancel & reschedule OS-level notifications so pending alarms
-    //    for this reminder are cleared immediately — before the useEffect has a
-    //    chance to fire on the next render cycle.
-    if (Capacitor.isNativePlatform()) {
-      const activeScopedReminders = nextReminders.filter((r) => {
-        if (selectedPatientId === null || selectedPatientId === "host") {
-          return !r.patientId || r.patientId === "host";
-        }
-        return r.patientId === selectedPatientId;
-      });
-      scheduleReminders(activeScopedReminders, doseLogs, medicines).catch((err) =>
-        console.warn("[AppContext] Failed to reschedule notifications after delete:", err)
-      );
-    }
 
     if (storageMode === "local") {
       return;

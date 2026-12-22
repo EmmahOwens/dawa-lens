@@ -4,6 +4,8 @@ import { MobileWatchdogResolveButton } from "../MobileWatchdogResolveButton";
 import { NativeService } from "@/services/nativeService";
 
 vi.mock("@/services/nativeService", () => ({
+  ImpactStyle: { Light: "LIGHT", Medium: "MEDIUM", Heavy: "HEAVY" },
+  NotificationType: { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" },
   NativeService: {
     haptics: {
       impact: vi.fn(),

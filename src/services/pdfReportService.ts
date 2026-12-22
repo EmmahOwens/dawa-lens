@@ -1,15 +1,11 @@
 import jsPDF from "jspdf";
 import html2canvas from "html2canvas";
-import { Capacitor } from "@capacitor/core";
-import { Share } from "@capacitor/share";
-import { Filesystem, Directory } from "@capacitor/filesystem";
 
 export interface PreparedPdfResult {
   signature: string;
   pdf: jsPDF;
   blob: Blob;
   fileName: string;
-  nativeUri?: string;
   createdAt: number;
 }
 
@@ -289,54 +285,13 @@ export function precompileReport(
   activeCompilationSignature = signature;
   activeCompilationPromise = (async () => {
     try {
-      let nativeUri: string | undefined = undefined;
-
-      // Compile via optimized report engine
       const { pdf, blob } = await compilePdfFromElement(container, fileName);
-
-      // On native platform (Android & iOS), write to Documents (download) and Cache (share)
-      if (Capacitor.isNativePlatform()) {
-        try {
-          const base64Data = await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const res = reader.result as string;
-              resolve(res.split(",")[1] || "");
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
-
-          // 1. Write to Documents directory for permanent device storage
-          try {
-            await Filesystem.writeFile({
-              path: fileName,
-              data: base64Data,
-              directory: Directory.Documents,
-              recursive: true,
-            });
-          } catch (docErr) {
-            console.warn("[pdfReportService] Writing to Documents folder failed:", docErr);
-          }
-
-          // 2. Write to Cache directory for immediate FileProvider sharing
-          const cacheFile = await Filesystem.writeFile({
-            path: fileName,
-            data: base64Data,
-            directory: Directory.Cache,
-          });
-          nativeUri = cacheFile.uri;
-        } catch (fsErr) {
-          console.warn("[pdfReportService] Native filesystem write failed:", fsErr);
-        }
-      }
 
       const prepared: PreparedPdfResult = {
         signature,
         pdf,
         blob,
         fileName,
-        nativeUri,
         createdAt: Date.now(),
       };
 
@@ -377,73 +332,13 @@ export async function downloadOrSharePdf({
     }
   }
 
-  // Delivery
-  if (Capacitor.isNativePlatform()) {
-    let targetUri = prepared.nativeUri;
-
-    // Fallback if not written during precompile
-    if (!targetUri) {
-      try {
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            const res = reader.result as string;
-            resolve(res.split(",")[1] || "");
-          };
-          reader.onerror = reject;
-          reader.readAsDataURL(prepared.blob);
-        });
-
-        try {
-          await Filesystem.writeFile({
-            path: fileName,
-            data: base64Data,
-            directory: Directory.Documents,
-            recursive: true,
-          });
-        } catch {}
-
-        const cacheFile = await Filesystem.writeFile({
-          path: fileName,
-          data: base64Data,
-          directory: Directory.Cache,
-        });
-        targetUri = cacheFile.uri;
-      } catch (err) {
-        console.warn("[pdfReportService] Cache write fallback error:", err);
-      }
-    }
-
-    if (targetUri) {
-      try {
-        await Share.share({
-          title: "Care Report",
-          text: `Medical Report for ${patientName}`,
-          url: targetUri,
-          dialogTitle: "Save or Share Report",
-        });
-        return;
-      } catch (shareErr: any) {
-        const msg = String(shareErr?.message || shareErr || "").toLowerCase();
-        // If the user cancelled or dismissed the share sheet, treat as success/complete
-        if (msg.includes("cancel") || msg.includes("dismiss")) {
-          return;
-        }
-        console.warn("[pdfReportService] Native share failed, falling back to pdf.save():", shareErr);
-      }
-    }
-
-    // Fallback on native if share uri unavailable
-    prepared.pdf.save(fileName);
-  } else {
-    // Web: Instant blob trigger
-    const blobUrl = URL.createObjectURL(prepared.blob);
-    const link = document.createElement("a");
-    link.href = blobUrl;
-    link.download = fileName;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-  }
+  // Delivery: instant web blob download
+  const blobUrl = URL.createObjectURL(prepared.blob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
 /**

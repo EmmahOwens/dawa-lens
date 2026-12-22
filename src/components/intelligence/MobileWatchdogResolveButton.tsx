@@ -2,7 +2,7 @@ import React from "react";
 import { motion } from "framer-motion";
 import { Bot, ArrowRight } from "@/lib/icons";
 import { NativeService } from "@/services/nativeService";
-import { ImpactStyle } from "@capacitor/haptics";
+import { ImpactStyle } from "@/services/nativeService";
 
 export interface MobileWatchdogResolveButtonProps {
   onClick: () => void;

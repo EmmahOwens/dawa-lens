@@ -69,42 +69,6 @@ vi.mock("framer-motion", () => ({
   }),
 }));
 
-// Mock @capacitor/core — isNativePlatform() returns FALSE (web platform)
-vi.mock("@capacitor/core", () => ({
-  Capacitor: {
-    isNativePlatform: vi.fn(() => false),
-    registerPlugin: vi.fn(),
-  },
-  registerPlugin: vi.fn(() => ({ startScan: vi.fn() })),
-}));
-
-// Mock @capacitor/camera
-const mockCheckPermissions = vi.fn();
-const mockGetPhoto = vi.fn();
-vi.mock("@capacitor/camera", () => ({
-  Camera: {
-    checkPermissions: (...args: unknown[]) => mockCheckPermissions(...args),
-    requestPermissions: vi.fn().mockResolvedValue({ camera: "granted" }),
-    getPhoto: (...args: unknown[]) => mockGetPhoto(...args),
-  },
-  CameraResultType: { DataUrl: "dataUrl" },
-  CameraSource: { Photos: "PHOTOS" },
-}));
-
-// Mock @capacitor/haptics (used by NativeService → PermissionRequest)
-vi.mock("@capacitor/haptics", () => ({
-  Haptics: {
-    impact: vi.fn().mockResolvedValue(undefined),
-    notification: vi.fn().mockResolvedValue(undefined),
-    vibrate: vi.fn().mockResolvedValue(undefined),
-    selectionStart: vi.fn().mockResolvedValue(undefined),
-    selectionChanged: vi.fn().mockResolvedValue(undefined),
-    selectionEnd: vi.fn().mockResolvedValue(undefined),
-  },
-  ImpactStyle: { Light: "LIGHT", Medium: "MEDIUM", Heavy: "HEAVY" },
-  NotificationType: { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" },
-}));
-
 // ─── getUserMedia mock ────────────────────────────────────────────────────────
 
 // Torch-capable track mock (used by flashlight tests)
@@ -318,53 +282,6 @@ describe("Preservation — Behavior 3: Web file upload navigation", () => {
       });
 
       vi.unstubAllGlobals();
-    },
-    10_000
-  );
-});
-
-// ─── Behavior 4: Capacitor gallery upload (Req 3.4) ─────────────────────────
-
-describe("Preservation — Behavior 4: Capacitor gallery upload via CapCamera", () => {
-  it(
-    "TC4: should call CapCamera.getPhoto with CameraSource.Photos and navigate to /results",
-    async () => {
-      // Override isNativePlatform to return true ONLY for upload path
-      // Actually the component checks isNativePlatform inside handleFileUpload
-      // We need native=true for the upload branch but we're in web context for overall render.
-      // Per the task: "Capacitor gallery upload → CapCamera.getPhoto" is a PRESERVED behavior.
-      // The handleFileUpload function uses Capacitor.isNativePlatform() to branch.
-      // On web (false), it uses FileReader. On native (true) it uses CapCamera.getPhoto.
-      //
-      // The preservation test for gallery upload needs native=true inside handleFileUpload.
-      // We temporarily override it for just this scenario:
-      const { Capacitor } = await import("@capacitor/core");
-      vi.mocked(Capacitor.isNativePlatform)
-        .mockReturnValueOnce(false) // initial showWebScanner = !false = true (render)
-        .mockReturnValue(true); // subsequent calls = native (upload branch)
-
-      const fakeDataUrl = "data:image/jpeg;base64,/9j/gallery==";
-      mockGetPhoto.mockResolvedValue({ dataUrl: fakeDataUrl });
-
-      render(<ScanPage />);
-      await waitFor(() => expect(mockGetUserMedia).toHaveBeenCalled());
-
-      // Simulate click on the upload label (which calls triggerNativeUpload)
-      const uploadLabel = document.querySelector("label") as HTMLLabelElement;
-      expect(uploadLabel).not.toBeNull();
-      fireEvent.click(uploadLabel);
-
-      await waitFor(() => {
-        expect(mockGetPhoto).toHaveBeenCalledWith(
-          expect.objectContaining({ source: "PHOTOS" })
-        );
-        expect(mockNavigate).toHaveBeenCalledWith("/results", {
-          state: { imageUrl: fakeDataUrl, mode: "pill" },
-        });
-      });
-
-      // Reset mock
-      vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
     },
     10_000
   );

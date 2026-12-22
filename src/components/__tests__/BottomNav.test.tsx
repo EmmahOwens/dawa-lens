@@ -59,6 +59,8 @@ vi.mock("@/contexts/AppContext", () => ({
 }));
 
 vi.mock("@/services/nativeService", () => ({
+  ImpactStyle: { Light: "LIGHT", Medium: "MEDIUM", Heavy: "HEAVY" },
+  NotificationType: { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" },
   NativeService: {
     haptics: {
       impact: vi.fn(),

@@ -52,8 +52,6 @@ import { useTranslation } from "react-i18next";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useMoodTheme, MOOD_THEME_META, type MoodLevel } from "@/hooks/useMoodTheme";
 import ConfirmationDialog from "@/components/ConfirmationDialog";
-import { Capacitor } from "@capacitor/core";
-import { App as CapApp } from "@capacitor/app";
 import { NativeService } from "@/services/nativeService";
 import { NotificationSoundSettings } from "@/components/settings/NotificationSoundSettings";
 import {
@@ -302,43 +300,13 @@ export default function SettingsPage() {
   }, []);
 
   const fetchReliabilityData = useCallback(async () => {
-    if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== "android") return;
-    try {
-      const [info, running, canExact] = await Promise.all([
-        NativeService.getDeviceOemInfo?.(),
-        NativeService.isGuardianServiceRunning?.(),
-        NativeService.canScheduleExactAlarms?.(),
-      ]);
-      if (info) {
-        setOemInfo(info);
-        if (info.isTranssion) setSelectedOemGuide("transsion");
-        else if (info.isXiaomi) setSelectedOemGuide("xiaomi");
-        else if (info.isSamsung) setSelectedOemGuide("samsung");
-        else setSelectedOemGuide("standard");
-      }
-      if (running !== undefined) setGuardianActive(running);
-      if (canExact !== undefined) setExactAlarmsAllowed(canExact);
-    } catch (e) {
-      console.warn("Failed to fetch reliability data:", e);
-    }
+    // Native Android reliability settings are not applicable on web.
   }, []);
 
   useEffect(() => {
     let isMounted = true;
     checkBatteryStatus();
     fetchReliabilityData();
-
-    let removeListener: (() => void) | undefined;
-    if (Capacitor.isNativePlatform()) {
-      CapApp.addListener("appStateChange", ({ isActive }) => {
-        if (isActive && isMounted) {
-          checkBatteryStatus();
-          fetchReliabilityData();
-        }
-      }).then((handle) => {
-        removeListener = () => handle?.remove?.();
-      });
-    }
 
     const onFocus = () => {
       if (isMounted) {
@@ -351,7 +319,6 @@ export default function SettingsPage() {
 
     return () => {
       isMounted = false;
-      removeListener?.();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
       batteryTimersRef.current.forEach(clearTimeout);
@@ -361,46 +328,11 @@ export default function SettingsPage() {
 
   const handleTestAlarm = async () => {
     if (testCountdown !== null) return;
-    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
-    if (!isNativeAndroid) {
-      toast({
-        title: "Test Alarm (Android Native)",
-        description:
-          "On Android, this schedules an authoritative native alarm for 10 seconds to verify lockscreen/background wakeups.",
-      });
-      return;
-    }
-
-    try {
-      const scheduled = await NativeService.scheduleTestAlarm(10);
-      if (scheduled) {
-        setTestCountdown(10);
-        toast({
-          title: "Test Alarm Scheduled! (10s)",
-          description: "Lock your phone or close the app now. Your test alarm will ring in 10 seconds.",
-        });
-
-        let current = 10;
-        testTimerRef.current = setInterval(() => {
-          current -= 1;
-          if (current <= 0) {
-            if (testTimerRef.current) clearInterval(testTimerRef.current);
-            testTimerRef.current = null;
-            setTestCountdown(null);
-          } else {
-            setTestCountdown(current);
-          }
-        }, 1000);
-      } else {
-        toast({
-          title: "Scheduling Failed",
-          description: "Could not schedule the native test alarm. Check exact alarm permissions.",
-          variant: "destructive",
-        });
-      }
-    } catch (err) {
-      console.warn("Test alarm error:", err);
-    }
+    toast({
+      title: "Test Alarm (Android Native)",
+      description:
+        "On Android, this schedules an authoritative native alarm for 10 seconds to verify lockscreen/background wakeups.",
+    });
   };
 
   const handlePreviewSelectedTouchpoint = () => {
@@ -431,7 +363,7 @@ export default function SettingsPage() {
     batteryTimersRef.current.forEach(clearTimeout);
     batteryTimersRef.current = [];
 
-    const isNativeAndroid = Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+    const isNativeAndroid = false;
     if (isNativeAndroid) {
       toast({
         title: "Device Battery Settings",

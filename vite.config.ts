@@ -36,23 +36,14 @@ export default defineConfig(({ mode }) => ({
             return 'quotes-data';
           }
           if (id.includes('node_modules')) {
-            if (id.includes('@capacitor') || id.includes('@capgo')) {
-              return 'capacitor-core';
-            }
             if (id.includes('firebase')) {
               return 'firebase-bundle';
-            }
-            if (id.includes('lucide-react')) {
-              return 'icons';
             }
             if (id.includes('@radix-ui')) {
               return 'ui-kit';
             }
             if (id.includes('maplibre-gl')) {
               return 'maplibre';
-            }
-            if (id.includes('three')) {
-              return 'three-bundle';
             }
             if (id.includes('tesseract.js')) {
               return 'tesseract-bundle';
@@ -62,9 +53,6 @@ export default defineConfig(({ mode }) => ({
             }
             if (id.includes('jspdf') || id.includes('html2canvas')) {
               return 'pdf-bundle';
-            }
-            if (id.includes('recharts') || id.includes('d3-')) {
-              return 'charts-bundle';
             }
             if (id.includes('framer-motion')) {
               return 'motion-bundle';

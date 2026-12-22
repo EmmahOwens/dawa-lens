@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { LucideIcon, X } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { NativeService } from "@/services/nativeService";
-import { ImpactStyle } from "@capacitor/haptics";
+import { ImpactStyle } from "@/services/nativeService";
 
 interface PermissionRequestProps {
   isOpen: boolean;

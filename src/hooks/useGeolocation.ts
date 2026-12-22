@@ -1,7 +1,4 @@
 import { useState, useEffect, useCallback } from "react";
-import { Geolocation } from "@capacitor/geolocation";
-import { Capacitor } from "@capacitor/core";
-import { NativeLocation } from "@/plugins/nativeLocation";
 import {
   saveLastKnownLocation,
   getLastKnownLocation,
@@ -26,7 +23,6 @@ const DEFAULT_LOCATION: UserLocation = {
 
 /**
  * Reverse-geocode lat/lng to a country name using the free Nominatim API.
- * Falls back to the browser Intl API timezone heuristic on failure.
  */
 async function reverseGeocode(
   lat: number,
@@ -47,11 +43,21 @@ async function reverseGeocode(
     }
   } catch (err) {
     console.warn(
-      "Reverse geocoding failed, falling back to timezone heuristic:",
+      "Reverse geocoding failed, falling back to default:",
       err
     );
   }
   return null;
+}
+
+function getBrowserPosition(options: PositionOptions): Promise<GeolocationPosition> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      reject(new Error("Geolocation is not supported by this browser"));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
 }
 
 function getInitialLocation(): UserLocation | null {
@@ -77,7 +83,7 @@ export interface UseGeolocationOptions {
 
 /**
  * Hook that requests location permission and returns the user's current
- * country based on GPS coordinates + reverse geocoding.
+ * country based on browser GPS coordinates + reverse geocoding.
  */
 export function useGeolocation(options: UseGeolocationOptions = {}) {
   const { autoRequest = true } = options;
@@ -89,72 +95,13 @@ export function useGeolocation(options: UseGeolocationOptions = {}) {
     setStatus("requesting");
     setError(null);
 
-    // On native: use cached country lookup (battery-efficient, 30-min TTL)
-    if (Capacitor.isNativePlatform()) {
-      try {
-        const result = await NativeLocation.getCachedCountry();
-        const loc: UserLocation = {
-          latitude: result.lat,
-          longitude: result.lng,
-          country: result.country,
-          countryCode: result.countryCode,
-        };
-        cachedLocation = loc;
-        cachedStatus = "granted";
-        setLocation(loc);
-        setStatus("granted");
-        setError(null);
-        saveLastKnownLocation(loc);
-        return;
-      } catch (err) {
-        console.warn(
-          "[useGeolocation] NativeLocation failed, falling back to web path:",
-          err
-        );
-        // Fall through to existing GPS + Nominatim path
-      }
-    }
-
     try {
-      // ── Check / request permission ──────────────────────────────────────
-      if (Capacitor.isNativePlatform()) {
-        let perm = await Geolocation.checkPermissions();
-        if (
-          perm.location === "prompt" ||
-          perm.location === "prompt-with-rationale"
-        ) {
-          perm = await Geolocation.requestPermissions({
-            permissions: ["location"],
-          });
-        }
-        if (perm.location === "denied") {
-          const prev = getLastKnownLocation();
-          const fallbackLoc: UserLocation = prev
-            ? {
-                latitude: prev.latitude,
-                longitude: prev.longitude,
-                country: prev.country ?? "Uganda",
-                countryCode: prev.countryCode ?? "UG",
-              }
-            : DEFAULT_LOCATION;
-          cachedLocation = fallbackLoc;
-          cachedStatus = "denied";
-          setLocation(fallbackLoc);
-          setStatus("denied");
-          setError("Location permission denied");
-          return;
-        }
-      }
-
-      // ── Get position ────────────────────────────────────────────────────
-      const position = await Geolocation.getCurrentPosition({
+      const position = await getBrowserPosition({
         enableHighAccuracy: false,
         timeout: 10_000,
       });
 
       const { latitude, longitude } = position.coords;
-
-      // ── Reverse geocode to country ──────────────────────────────────────
       const geo = await reverseGeocode(latitude, longitude);
 
       const userLoc: UserLocation = {
@@ -171,7 +118,6 @@ export function useGeolocation(options: UseGeolocationOptions = {}) {
       saveLastKnownLocation(userLoc);
     } catch (err) {
       console.error("Geolocation error:", err);
-      // Fall back to previous location if possible, or Kampala if first-time user
       const prev = getLastKnownLocation();
       const fallbackLoc: UserLocation = prev
         ? {
@@ -197,7 +143,6 @@ export function useGeolocation(options: UseGeolocationOptions = {}) {
     }
   }, []);
 
-  // Auto-request on mount if enabled
   useEffect(() => {
     if (autoRequest && !cachedLocation) {
       requestLocation();

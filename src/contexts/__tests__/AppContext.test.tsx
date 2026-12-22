@@ -20,26 +20,6 @@ vi.mock("../../lib/firebase", () => ({
   db: {},
 }));
 
-// Mock Capacitor
-vi.mock("@capacitor/core", () => ({
-  Capacitor: {
-    isNativePlatform: () => false,
-    getPlatform: () => "web",
-  },
-  registerPlugin: vi.fn().mockReturnValue({}),
-}));
-
-vi.mock("@capacitor/local-notifications", () => ({
-  LocalNotifications: {
-    checkPermissions: vi.fn().mockResolvedValue({ display: "granted" }),
-    requestPermissions: vi.fn().mockResolvedValue({ display: "granted" }),
-    schedule: vi.fn(),
-    cancel: vi.fn(),
-    getPending: vi.fn().mockResolvedValue({ notifications: [] }),
-    registerActionTypes: vi.fn(),
-  },
-}));
-
 // Mock localPersistence
 const mockLocalMedsGetAll = vi.fn().mockResolvedValue([]);
 const mockLocalRemsGetAll = vi.fn().mockResolvedValue([]);

@@ -16,12 +16,9 @@ import { useApp } from "@/contexts/AppContext";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
-import { LocalNotifications } from "@capacitor/local-notifications";
-import { Capacitor } from "@capacitor/core";
 import { Bell } from "@/lib/icons";
 import PermissionRequest from "@/components/PermissionRequest";
-import { NativeService } from "@/services/nativeService";
-import { ImpactStyle } from "@capacitor/haptics";
+import { NativeService, ImpactStyle } from "@/services/nativeService";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 
 interface LocationState {
@@ -282,36 +279,18 @@ export default function AddReminderPage() {
       return;
     }
 
-    // Skip permission gate when offline — the reminder will be saved locally
-    // and notifications are scheduled on-device via NativeAlarm regardless.
-    if (Capacitor.isNativePlatform() && isOnline) {
-      const perm = await LocalNotifications.checkPermissions();
-      if (perm.display !== 'granted') {
-        setShowPermissionModal(true);
-        return; // Stop and show modal
-      }
-    }
-
     await executeSave();
   };
 
   const handleRequestPermission = async () => {
     NativeService.haptics.impact(ImpactStyle.Heavy);
     try {
-      const req = await LocalNotifications.requestPermissions();
-      setShowPermissionModal(false);
-      if (req.display === 'granted') {
-        await executeSave();
-      } else {
-        toast({
-          title: "Notifications Disabled",
-          description: "We'll save the reminder, but you won't get notifications until enabled in settings.",
-          variant: "destructive",
-        });
-        await executeSave();
+      if (typeof window !== "undefined" && "Notification" in window) {
+        await Notification.requestPermission();
       }
     } catch (e) {
       console.error("Permission request failed:", e);
+    } finally {
       setShowPermissionModal(false);
       await executeSave();
     }
@@ -412,16 +391,6 @@ export default function AddReminderPage() {
             ? `For ${contextPatientName}: ${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`
             : `${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`,
         });
-
-        // Verify battery optimization exemption on Android
-        if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android') {
-          const isIgnored = await NativeService.isBatteryOptimizationIgnored();
-          if (!isIgnored) {
-            setTimeout(async () => {
-              await NativeService.requestBatteryOptimizationExemption();
-            }, 600);
-          }
-        }
       }
       navigate("/reminders");
     } catch {

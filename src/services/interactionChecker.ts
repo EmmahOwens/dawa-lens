@@ -3,8 +3,6 @@ import {
   InteractionListResponse,
   ParsedInteraction,
 } from "../types/interactions";
-import { Capacitor } from "@capacitor/core";
-import { NativeSearch } from "@/plugins/nativeSearch";
 import {
   evaluateClinicalInteraction,
   deduplicateMedicationList,
@@ -351,24 +349,6 @@ export async function getSpellingSuggestions(term: string): Promise<string[]> {
   if (!term || term.trim().length < 2) return [];
 
   const localSuggestions = getLocalDrugSuggestions(term);
-
-  // On native: try the offline Rust index first (instant, no network)
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const { available } = await NativeSearch.isAvailable();
-      if (available) {
-        const { results } = await NativeSearch.fuzzySearch({
-          query: term,
-          limit: 8,
-        });
-        if (results.length > 0) {
-          return Array.from(new Set([...localSuggestions, ...results.map((r) => r.name)])).slice(0, 8);
-        }
-      }
-    } catch {
-      // Fall through
-    }
-  }
 
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return localSuggestions;

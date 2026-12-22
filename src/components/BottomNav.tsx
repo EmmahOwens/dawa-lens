@@ -4,36 +4,15 @@ import { Home, Camera, Bell, History, Settings } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { useApp } from "@/contexts/AppContext";
-import { NativeService } from "@/services/nativeService";
-import { ImpactStyle } from "@capacitor/haptics";
-import { Keyboard } from "@capacitor/keyboard";
-import { Capacitor } from "@capacitor/core";
+import { NativeService, ImpactStyle } from "@/services/nativeService";
 
 // Custom hook to detect when the bottom navigation bar should be hidden
 function useSmartHideBottomNav() {
   const location = useLocation();
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
 
-  // 1. Keyboard visibility (Capacitor native)
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-
-    const showPromise = Keyboard.addListener("keyboardWillShow", () => {
-      setIsKeyboardVisible(true);
-    });
-    const hidePromise = Keyboard.addListener("keyboardWillHide", () => {
-      setIsKeyboardVisible(false);
-    });
-
-    return () => {
-      showPromise.then((h) => h.remove()).catch(() => {});
-      hidePromise.then((h) => h.remove()).catch(() => {});
-    };
-  }, []);
-
-  // 2. Input focus (Universal)
+  // 1. Input focus (Universal)
   useEffect(() => {
     const handleFocusChange = () => {
       const activeEl = document.activeElement;
@@ -104,7 +83,7 @@ function useSmartHideBottomNav() {
     location.pathname.includes("/new") ||
     location.pathname.includes("/edit");
 
-  return isKeyboardVisible || isInputFocused || isDialogOpen || isFormRoute;
+  return isInputFocused || isDialogOpen || isFormRoute;
 }
 
 export default function BottomNav() {

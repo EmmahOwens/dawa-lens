@@ -84,21 +84,9 @@ vi.mock("@/hooks/useNetworkStatus", () => ({
   }),
 }));
 
-vi.mock("@capacitor/core", () => ({
-  Capacitor: {
-    isNativePlatform: () => false,
-    getPlatform: () => "web",
-  },
-}));
-
-vi.mock("@capacitor/local-notifications", () => ({
-  LocalNotifications: {
-    checkPermissions: vi.fn().mockResolvedValue({ display: "granted" }),
-    requestPermissions: vi.fn().mockResolvedValue({ display: "granted" }),
-  },
-}));
-
 vi.mock("@/services/nativeService", () => ({
+  ImpactStyle: { Light: "LIGHT", Medium: "MEDIUM", Heavy: "HEAVY" },
+  NotificationType: { Success: "SUCCESS", Warning: "WARNING", Error: "ERROR" },
   NativeService: {
     haptics: { impact: vi.fn() },
     isBatteryOptimizationIgnored: vi.fn().mockResolvedValue(true),
