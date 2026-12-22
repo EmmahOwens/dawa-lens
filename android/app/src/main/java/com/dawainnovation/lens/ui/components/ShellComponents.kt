@@ -3,11 +3,7 @@ package com.dawainnovation.lens.ui.components
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.BlurMaskFilter
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint as AndroidPaint
-import android.graphics.RenderEffect as AndroidRenderEffect
-import android.graphics.Shader
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -68,37 +64,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PointMode
-import androidx.compose.ui.graphics.RenderEffect as ComposeRenderEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.GlobalPositionAwareModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.invalidateDraw
-import androidx.compose.ui.node.requireGraphicsContext
-import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -115,226 +91,14 @@ import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-class BackdropBlurState {
-    var contentLayer: GraphicsLayer? = null
-    var sourceRootOffset: Offset = Offset.Zero
-    var sourceDrawInvalidator: (() -> Unit)? = null
-    var effectDrawInvalidator: (() -> Unit)? = null
-
-    fun invalidateEffect() {
-        effectDrawInvalidator?.invoke()
-    }
-
-    fun invalidateAll() {
-        sourceDrawInvalidator?.invoke()
-        effectDrawInvalidator?.invoke()
-    }
-}
-
-@Composable
-fun rememberBackdropBlurState(): BackdropBlurState = remember { BackdropBlurState() }
-
-fun Modifier.backdropBlurSource(
-    state: BackdropBlurState,
-    backgroundColor: Color,
-): Modifier = this.then(BackdropBlurSourceElement(state = state, backgroundColor = backgroundColor))
-
-private data class BackdropBlurSourceElement(
-    val state: BackdropBlurState,
-    val backgroundColor: Color,
-) : ModifierNodeElement<BackdropBlurSourceNode>() {
-    override fun create(): BackdropBlurSourceNode =
-        BackdropBlurSourceNode(state = state, backgroundColor = backgroundColor)
-
-    override fun update(node: BackdropBlurSourceNode) {
-        node.updateConfig(newState = state, newBackgroundColor = backgroundColor)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "backdropBlurSource"
-        properties["backgroundColor"] = backgroundColor
-    }
-}
-
-private class BackdropBlurSourceNode(
-    private var state: BackdropBlurState,
-    private var backgroundColor: Color,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
-
-    private var layer: GraphicsLayer? = null
-
-    override fun onAttach() {
-        val created = requireGraphicsContext().createGraphicsLayer()
-        layer = created
-        state.contentLayer = created
-        state.sourceDrawInvalidator = ::invalidateDraw
-    }
-
-    override fun onDetach() {
-        state.sourceDrawInvalidator = null
-        if (state.contentLayer === layer) {
-            state.contentLayer = null
-        }
-        layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
-        layer = null
-    }
-
-    fun updateConfig(newState: BackdropBlurState, newBackgroundColor: Color) {
-        val stateChanged = state !== newState
-        val colorChanged = backgroundColor != newBackgroundColor
-        if (stateChanged) {
-            state.sourceDrawInvalidator = null
-            if (state.contentLayer === layer) {
-                state.contentLayer = null
-            }
-            state = newState
-            state.contentLayer = layer
-            state.sourceDrawInvalidator = ::invalidateDraw
-        }
-        backgroundColor = newBackgroundColor
-        if (stateChanged || colorChanged) {
-            invalidateDraw()
-        }
-    }
-
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        val nextOffset = coordinates.positionInWindow()
-        if (state.sourceRootOffset != nextOffset) {
-            state.sourceRootOffset = nextOffset
-            state.invalidateEffect()
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        val targetLayer = layer
-        if (targetLayer != null && size.width > 0f && size.height > 0f) {
-            targetLayer.record {
-                drawRect(color = backgroundColor)
-                this@draw.drawContent()
-            }
-            drawLayer(targetLayer)
-            state.invalidateEffect()
-        } else {
-            drawContent()
-        }
-    }
-}
-
-fun Modifier.backdropBlurEffect(
-    state: BackdropBlurState,
-    renderEffect: ComposeRenderEffect?,
-    overscanPx: Int,
-): Modifier = this.then(
-    BackdropBlurEffectElement(
-        state = state,
-        renderEffect = renderEffect,
-        overscanPx = overscanPx,
-    )
-)
-
-private data class BackdropBlurEffectElement(
-    val state: BackdropBlurState,
-    val renderEffect: ComposeRenderEffect?,
-    val overscanPx: Int,
-) : ModifierNodeElement<BackdropBlurEffectNode>() {
-    override fun create(): BackdropBlurEffectNode = BackdropBlurEffectNode(
-        state = state,
-        renderEffect = renderEffect,
-        overscanPx = overscanPx,
-    )
-
-    override fun update(node: BackdropBlurEffectNode) {
-        node.updateConfig(
-            newState = state,
-            newRenderEffect = renderEffect,
-            newOverscanPx = overscanPx,
-        )
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "backdropBlurEffect"
-        properties["overscanPx"] = overscanPx
-    }
-}
-
-private class BackdropBlurEffectNode(
-    private var state: BackdropBlurState,
-    private var renderEffect: ComposeRenderEffect?,
-    private var overscanPx: Int,
-) : Modifier.Node(), DrawModifierNode, GlobalPositionAwareModifierNode {
-
-    private var blurLayer: GraphicsLayer? = null
-    private var effectRootOffset: Offset = Offset.Zero
-
-    override fun onAttach() {
-        blurLayer = requireGraphicsContext().createGraphicsLayer()
-        state.effectDrawInvalidator = ::invalidateDraw
-    }
-
-    override fun onDetach() {
-        state.effectDrawInvalidator = null
-        blurLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
-        blurLayer = null
-    }
-
-    fun updateConfig(
-        newState: BackdropBlurState,
-        newRenderEffect: ComposeRenderEffect?,
-        newOverscanPx: Int,
-    ) {
-        val stateChanged = state !== newState
-        val effectChanged = renderEffect != newRenderEffect
-        val overscanChanged = overscanPx != newOverscanPx
-        if (stateChanged) {
-            state.effectDrawInvalidator = null
-            state = newState
-            state.effectDrawInvalidator = ::invalidateDraw
-        }
-        renderEffect = newRenderEffect
-        overscanPx = newOverscanPx
-        if (stateChanged || effectChanged || overscanChanged) {
-            invalidateDraw()
-        }
-    }
-
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        val nextOffset = coordinates.positionInWindow()
-        if (effectRootOffset != nextOffset) {
-            effectRootOffset = nextOffset
-            invalidateDraw()
-        }
-    }
-
-    override fun ContentDrawScope.draw() {
-        val sourceLayer = state.contentLayer
-        val targetLayer = blurLayer
-        val effect = renderEffect
-        if (effect != null && sourceLayer != null && targetLayer != null && size.width > 0f && size.height > 0f) {
-            val overscanW = (size.width.roundToInt() + overscanPx * 2).coerceAtLeast(1)
-            val overscanH = (size.height.roundToInt() + overscanPx * 2).coerceAtLeast(1)
-            val dx = -(effectRootOffset.x - state.sourceRootOffset.x) + overscanPx.toFloat()
-            val dy = -(effectRootOffset.y - state.sourceRootOffset.y) + overscanPx.toFloat()
-            targetLayer.record(size = IntSize(overscanW, overscanH)) {
-                clipRect(0f, 0f, overscanW.toFloat(), overscanH.toFloat()) {
-                    translate(left = dx, top = dy) {
-                        drawLayer(sourceLayer)
-                    }
-                }
-            }
-            targetLayer.renderEffect = effect
-            targetLayer.clip = true
-            translate(left = -overscanPx.toFloat(), top = -overscanPx.toFloat()) {
-                drawLayer(targetLayer)
-            }
-        }
-        drawContent()
-    }
-}
 
 data class DockNavItem(
     val route: String,
@@ -351,7 +115,7 @@ fun FloatingBottomDock(
     haptics: NativeHapticsManager,
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
-    backdropBlurState: BackdropBlurState? = null,
+    hazeState: HazeState? = null,
 ) {
     val imeVisible = WindowInsets.isImeVisible
     val hiddenRoutes = setOf("scan", "welcome", "auth", "onboarding", "add_reminder")
@@ -359,7 +123,6 @@ fun FloatingBottomDock(
 
     val palette = DawaTheme.palette
     val view = LocalView.current
-    val density = LocalDensity.current
     val context = LocalContext.current
 
     val items = remember(pendingReminderCount) {
@@ -382,22 +145,31 @@ fun FloatingBottomDock(
     ) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Box(modifier = Modifier.widthIn(max = 312.dp).fillMaxWidth()) {
-                // 1:1 `.frosted-bottom-dock` Liquid-Glass Rim + Live GPU Backdrop Blur (`saturate(185%) blur(20dp)`)
+                // 1:1 `.frosted-bottom-dock` Liquid-Glass Rim + Live GPU Backdrop Blur via Haze (`blur(20dp)`)
                 val isLowRam = remember(context) {
                     (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
                 }
                 val hasHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    backdropBlurState != null &&
+                    hazeState != null &&
                     !isLowRam
-                val overscanPx = remember(density) { with(density) { 48.dp.roundToPx() } }
-                val frostVeilBrush = remember(palette.isDark, hasHardwareBlur) {
+                val dockHazeStyle = remember(palette.background, hasHardwareBlur) {
+                    HazeStyle(
+                        backgroundColor = palette.background,
+                        tints = emptyList(),
+                        blurRadius = 20.dp,
+                        noiseFactor = if (hasHardwareBlur) 0.04f else 0f,
+                        fallbackTint = HazeTint.Unspecified,
+                    )
+                }
+                val frostVeilBrush = remember(palette.isDark, hasHardwareBlur, isLowRam) {
                     if (!hasHardwareBlur) {
-                        val solid = if (palette.isDark) {
-                            Color(0xFF18181D).copy(alpha = 0.96f)
+                        val alpha = if (isLowRam) 0.96f else 0.88f
+                        val fallback = if (palette.isDark) {
+                            Color(0xFF18181D).copy(alpha = alpha)
                         } else {
-                            Color.White.copy(alpha = 0.96f)
+                            Color.White.copy(alpha = alpha)
                         }
-                        Brush.verticalGradient(listOf(solid, solid))
+                        Brush.verticalGradient(listOf(fallback, fallback))
                     } else if (palette.isDark) {
                         Brush.verticalGradient(
                             colorStops = arrayOf(
@@ -425,18 +197,6 @@ fun FloatingBottomDock(
                     Color.White.copy(alpha = 0.18f)
                 } else {
                     Color.White.copy(alpha = 0.88f)
-                }
-
-                val dockBlurRenderEffect = remember(density, hasHardwareBlur) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasHardwareBlur) {
-                        val blurPx = with(density) { 20.dp.toPx() }
-                        val blur = AndroidRenderEffect.createBlurEffect(blurPx, blurPx, Shader.TileMode.MIRROR)
-                        val satMatrix = ColorMatrix().apply { setSaturation(1.85f) }
-                        val saturate = AndroidRenderEffect.createColorFilterEffect(ColorMatrixColorFilter(satMatrix))
-                        AndroidRenderEffect.createChainEffect(saturate, blur).asComposeRenderEffect()
-                    } else {
-                        null
-                    }
                 }
 
                 // Frosted Capsule Container with exterior-only Gaussian drop shadow
@@ -485,11 +245,10 @@ fun FloatingBottomDock(
                         }
                         .clip(DawaShapes.pill)
                         .then(
-                            if (backdropBlurState != null && dockBlurRenderEffect != null) {
-                                Modifier.backdropBlurEffect(
-                                    state = backdropBlurState,
-                                    renderEffect = dockBlurRenderEffect,
-                                    overscanPx = overscanPx,
+                            if (hazeState != null && hasHardwareBlur) {
+                                Modifier.hazeEffect(
+                                    state = hazeState,
+                                    style = dockHazeStyle,
                                 )
                             } else {
                                 Modifier
@@ -497,7 +256,7 @@ fun FloatingBottomDock(
                         )
                         .border(1.dp, outerBorderColor, DawaShapes.pill),
                 ) {
-                    // Layer 1: Multi-stop Frosted Glass Veil + Micro-Grain + curved `inset 0 1px 0` specular rim
+                    // Layer 1: Multi-stop Frosted Glass Veil + curved `inset 0 1px 0` specular rim
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -505,21 +264,6 @@ fun FloatingBottomDock(
                             .drawWithCache {
                                 val r = size.height / 2f
                                 val strokePx = 1.dp.toPx()
-                                val grainStroke = 1.dp.toPx()
-                                val grainPts = ArrayList<Offset>(180)
-                                var seed = 0x41C6CE57L
-                                repeat(180) {
-                                    seed = (seed * 25214903917L + 11L) and ((1L shl 48) - 1)
-                                    val gx = ((seed ushr 16).toInt() and 0xFFFF) / 65535f
-                                    seed = (seed * 25214903917L + 11L) and ((1L shl 48) - 1)
-                                    val gy = ((seed ushr 16).toInt() and 0xFFFF) / 65535f
-                                    grainPts.add(Offset(gx * size.width, gy * size.height))
-                                }
-                                val grainColor = if (palette.isDark) {
-                                    Color.White.copy(alpha = 0.035f)
-                                } else {
-                                    Color.White.copy(alpha = 0.06f)
-                                }
                                 val specBrush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0.00f to topInsetSpecular,
@@ -528,13 +272,6 @@ fun FloatingBottomDock(
                                     )
                                 )
                                 onDrawBehind {
-                                    drawPoints(
-                                        points = grainPts,
-                                        pointMode = PointMode.Points,
-                                        color = grainColor,
-                                        strokeWidth = grainStroke,
-                                        cap = StrokeCap.Round,
-                                    )
                                     drawRoundRect(
                                         brush = specBrush,
                                         topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),

@@ -7,7 +7,7 @@ This project follows an applied \textbf{Design Science Research (DSR)} methodolo
 \begin{enumerate}[noitemsep,topsep=2pt]
   \item \textbf{Dataset Preparation:} Acquiring and preprocessing open-access handwritten prescription corpora (RxHandBD and Doctor's Handwritten Prescription BD) for character-level training, while compiling a locally collected Ugandan EMLU handwritten test set.
   \item \textbf{Model Architecture and Training:} Modifying a pretrained MobileNetV3-Small backbone for sequence feature extraction, attaching a BiLSTM encoder and CTC head, and training on the prescription dataset.
-  \item \textbf{Edge Quantization and System Integration:} Compressing the trained model to INT8 ONNX format and integrating it with the compiled Rust EMLU lexicon decoder, Rust indigenous food-drug interaction engine, local relational datastore, and native Kotlin exact-alarm watchdog.
+  \item \textbf{Edge Quantization and Dual-Client Integration:} Compressing the trained model to INT8 ONNX format and integrating it with the shared compiled Rust core (Android JNI \texttt{libdawa\_search.so} and WebAssembly) across both the native Kotlin and Jetpack Compose Android application (Room/AES-256 SQLCipher and exact-alarm watchdog) and the standalone React/Vite web application (\texttt{onnxruntime-web} and IndexedDB).
   \item \textbf{Quantitative Benchmarking:} Comparing the quantized model and Rust decoder against a Tesseract.js baseline on the held-out test split, alongside Doze alarm jitter and rule recall tests on entry-level Android devices.
   \item \textbf{Field Usability Validation:} Conducting a focused two-week evaluation ($N=30$) with outpatients and community pharmacists using the standardized System Usability Scale (SUS) \cite{brooke1996sus}.
 \end{enumerate}
@@ -61,7 +61,7 @@ The recognition pipeline comprises four stages:
     \label{eq:ctc_loss}
   \end{equation}
   where $y$ is the ground-truth drug or dosage string, $\pi$ is a valid frame-level alignment path, and $\mathcal{B}$ collapses repeated symbols and blanks.
-  \item \textbf{Compiled Rust EMLU Lexicon Decoder (\texttt{libdawa\_search.so}):} Beam-search CTC candidates pass into a native Rust library compiled for Android JNI (\texttt{arm64-v8a}, \texttt{armeabi-v7a}) and WebAssembly. The module computes sub-millisecond Jaro-Winkler similarity \cite{winkler1990string} against the Uganda Essential Medicines List (EMLU) and RxNorm canonical formulary, snapping minor character errors (e.g., \texttt{"Ciproflaxcn"} $\to$ \texttt{"Ciprofloxacin"}) while a deterministic parser extracts strengths (\texttt{500mg}) and clinical shorthand (\texttt{OD}, \texttt{BD}, \texttt{TDS}, \texttt{2x3}). Users always review and confirm extracted fields before saving.
+  \item \textbf{Compiled Rust EMLU Lexicon Decoder (\texttt{dawa-search}):} Beam-search CTC candidates pass into a native Rust library compiled both for Android JNI (\texttt{libdawa\_search.so} targeting \texttt{arm64-v8a}, \texttt{armeabi-v7a}, and \texttt{x86\_64}) and for WebAssembly (\texttt{wasm32-unknown-unknown}) in the web client. The module computes sub-millisecond Jaro-Winkler similarity \cite{winkler1990string} against the Uganda Essential Medicines List (EMLU) and RxNorm canonical formulary, snapping minor character errors (e.g., \texttt{"Ciproflaxcn"} $\to$ \texttt{"Ciprofloxacin"}) while a deterministic parser (\texttt{EastAfricanDosageParser.kt} on Android; \texttt{eastAfricanDosageParser.ts} on Web) extracts strengths (\texttt{500mg}) and clinical shorthand (\texttt{OD}, \texttt{BD}, \texttt{TDS}, \texttt{2x3}). Users always review and confirm extracted fields before saving.
 \end{enumerate}
 
 \subsection{Fine-Tuning Protocol and INT8 Edge Quantization}
@@ -72,29 +72,29 @@ Training is implemented in PyTorch using a two-phase transfer-learning schedule:
   \item \textbf{Phase 2 (Full Fine-Tuning, up to 50 epochs):} Unfreeze the full backbone with a lower backbone learning rate ($2\times 10^{-4}$), Cosine Annealing learning rate decay, gradient norm clipping ($\|\nabla\|_2 \le 5.0$), and early stopping triggered if validation CER fails to improve for 8 consecutive epochs.
 \end{itemize}
 
-Once the best FP32 checkpoint is selected on the validation set, the network is exported to ONNX and compressed via static \textbf{INT8 quantization} (and Quantization-Aware Training if PTQ degrades CER by more than $1.0$ percentage point) \cite{jacob2018quantization}. Quantization targets a deployable model footprint $\le 15\,\text{MB}$ and median inference latency $\le 500\,\text{ms}$ per cropped word on an entry-level ARM Android CPU via ONNX Runtime Mobile.
+Once the best FP32 checkpoint is selected on the validation set, the network is exported to ONNX (\texttt{dawa\_htr\_int8.onnx}) and compressed via static \textbf{INT8 quantization} (and Quantization-Aware Training if PTQ degrades CER by more than $1.0$ percentage point) \cite{jacob2018quantization}. Quantization targets a deployable model footprint $\le 15\,\text{MB}$ and median inference latency $\le 500\,\text{ms}$ per cropped word. The single quantized artifact executes offline both on native Android via \textbf{ONNX Runtime Android} (\texttt{EdgeHtrEngine.kt}) and in the standalone web application via \textbf{ONNX Runtime Web} (\texttt{edgeHtrService.ts}).
 
-\section{Offline-First System Architecture}
+\section{Dual-Client Offline-First System Architecture}
 \label{sec:architecture}
 
-The trained edge HTR model operates inside a three-pillar Android architecture engineered for zero network dependency (Figure~\ref{fig:architecture}).
+The trained edge HTR model operates inside a \textbf{dual-client offline-first architecture} comprising a pure native \textbf{Kotlin and Jetpack Compose Android application} and a standalone \textbf{React 18, TypeScript, and Vite 8 web application} (Figure~\ref{fig:architecture}). Both clients execute independently with zero network dependency and share the same quantized neural model and compiled Rust clinical core.
 
 \begin{figure}[!htbp]
   \centering
   \includegraphics[width=0.96\textwidth,keepaspectratio]{figures/system_architecture.png}
-  \caption{Three-pillar offline-first Android architecture of Dawa Lens.}
+  \caption{Dual-client offline-first architecture of Dawa Lens (native Kotlin Android and standalone web application).}
   \label{fig:architecture}
 \end{figure}
 
 \begin{itemize}[noitemsep,topsep=2pt]
-  \item \textbf{Pillar 1: Edge Handwritten Prescription Recognition:} Captures prescription or blister-strip photos from the handset camera, runs preprocessing and INT8 ONNX inference locally, resolves canonical drug identities through \texttt{libdawa\_search.so}, and parses dosing frequency for user confirmation.
-  \item \textbf{Pillar 2: Compiled Offline Clinical Safety Engine:} Executes a deterministic Rust rule module (\texttt{rust/src/interaction.rs}) compiled to JNI/WASM. Every added drug is cross-checked in under $1\,\text{ms}$ against active regimen drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}) calibrated from FAO nutrition tables and Uganda Clinical Guidelines \cite{fao2019food, moh2023guidelines}. Graded alerts (Levels 1--3) supply required meal-spacing windows (e.g., $\pm 2$ hours).
-  \item \textbf{Pillar 3: Deterministic Offline Scheduler and Persistence:} Stores regimens and dose logs locally in Room backed by AES-256 SQLCipher encryption. Native Kotlin components (\texttt{NativeRecurrenceEngine.kt}, \texttt{AdherenceGuardianService.kt}, and \texttt{NativeActionReceiver.kt}) schedule exact OS alarms using \texttt{AlarmManager.setExactAndAllowWhileIdle()} and process \textit{Take}, \textit{Snooze}, or \textit{Skip} notification taps directly without launching a cloud session or heavy browser process.
+  \item \textbf{Pillar 1: Edge Handwritten Prescription Recognition:} Captures prescription or blister-strip photos via CameraX on native Android (\texttt{EdgeHtrEngine.kt}, ONNX Runtime Android) or browser image ingestion on the web app (\texttt{edgeHtrService.ts}, ONNX Runtime Web). Both clients run identical CLAHE preprocessing and \texttt{dawa\_htr\_int8.onnx} inference locally, resolve canonical drug identities through the shared Rust EMLU decoder (JNI \texttt{libdawa\_search.so} / WebAssembly), and parse dosing frequency (\texttt{EastAfricanDosageParser.kt} / \texttt{eastAfricanDosageParser.ts}) for user confirmation.
+  \item \textbf{Pillar 2: Compiled Offline Clinical Safety Engine:} Executes a shared deterministic Rust rule module (\texttt{rust/src/interaction.rs}) compiled to Android JNI and WebAssembly. Every added drug is cross-checked in under $1\,\text{ms}$ against active regimen drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}) calibrated from FAO nutrition tables and Uganda Clinical Guidelines \cite{fao2019food, moh2023guidelines}. Graded alerts (Levels 1--3) supply required meal-spacing windows (e.g., $\pm 2$ hours).
+  \item \textbf{Pillar 3: Deterministic Offline Scheduler and Persistence:} On the native Kotlin Android app, Room backed by AES-256 SQLCipher (\texttt{DawaDatabase.kt}, with its database passphrase wrapped by Android Keystore AES-GCM) stores regimens and dose logs locally. Native Kotlin components (\texttt{NativeRecurrenceEngine.kt}, \texttt{AdherenceGuardianService.kt}, \texttt{NativeActionReceiver.kt}, and \texttt{BootReceiver.kt}) schedule Direct-Boot and Doze-safe exact OS alarms using \texttt{AlarmManager.setExactAndAllowWhileIdle()} and handle \textit{Take}, \textit{Snooze}, or \textit{Skip} notification taps directly without launching a cloud session. On the standalone web app, Zustand, TanStack Query, and IndexedDB (\texttt{idb-keyval}) maintain local offline medication cabinets and schedules for browser-based patient and pharmacist review.
 \end{itemize}
 
 \section{Development Stack and Technologies}
 
-Table~\ref{tab:tools_technologies} lists the machine learning frameworks, native Android libraries, and testing tools used in the study.
+Table~\ref{tab:tools_technologies} lists the machine learning frameworks, native Android libraries, web application technologies, and testing tools used in the study.
 
 \begin{table}[!htbp]
   \centering
@@ -108,13 +108,15 @@ Table~\ref{tab:tools_technologies} lists the machine learning frameworks, native
     \midrule
     \textbf{ML Training} & Python 3.11, PyTorch, OpenCV, Albumentations & Dataset preprocessing, MobileNetV3--BiLSTM--CTC training, and augmentation. \\
     \midrule
-    \textbf{Edge Inference} & ONNX, ONNX Runtime Android (INT8) & Model export, 8-bit integer quantization, and offline Android CPU inference. \\
+    \textbf{Edge Inference} & ONNX, ONNX Runtime Android \& Web (INT8) & Model export, 8-bit integer quantization, and offline CPU/Wasm inference. \\
     \midrule
     \textbf{Clinical Core} & Rust (\texttt{cargo-ndk}, JNI / Wasm) & Compiled sub-ms Jaro-Winkler EMLU lexicon matcher and food-drug/DDI engine. \\
     \midrule
-    \textbf{Android Native} & Kotlin, Jetpack Compose, Android AlarmManager & Exact-alarm recurrence engine, foreground watchdog, and lock-screen actions. \\
+    \textbf{Android Native} & Kotlin, Jetpack Compose, Hilt, CameraX, AlarmManager & Pure native Android UI, camera capture, exact-alarm recurrence engine, foreground watchdog, and lock-screen actions. \\
     \midrule
-    \textbf{Local Persistence} & Room, AES-256 SQLCipher, CameraX & Encrypted on-device storage, camera capture, and scan confirmation workflow. \\
+    \textbf{Web Application} & React 18, TypeScript, Vite 8, Zustand, TanStack Query & Standalone offline-capable browser client executing INT8 ONNX and Rust Wasm for patient and pharmacist access. \\
+    \midrule
+    \textbf{Local Persistence} & Room + AES-256 SQLCipher (Android); IndexedDB / \texttt{idb-keyval} (Web) & Encrypted on-device relational storage on Android and local offline browser persistence on the web app. \\
     \midrule
     \textbf{Evaluation} & Vitest, Python \texttt{jiwer}/scikit-learn, Android Profiler & Automated CER/WER/F1 ablation, unit tests, Doze timing, and battery profiling. \\
     \bottomrule

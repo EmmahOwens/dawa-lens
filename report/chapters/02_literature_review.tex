@@ -28,7 +28,7 @@ Adverse drug reactions frequently arise from Drug-Drug Interactions (DDIs) and D
 
 \subsection{Deterministic Android Alarm Execution Under Doze}
 
-Modern Android releases restrict background timers and network access when a handset enters Doze or App Standby mode to conserve battery \cite{android2024doze}. Vendor customizations on budget devices common in Uganda further terminate background WebView processes. Reliable medication reminders therefore require native exact-alarm scheduling via \texttt{AlarmManager.setExactAndAllowWhileIdle()} backed by a lightweight foreground service and local persistent storage.
+Modern Android releases restrict background timers and network access when a handset enters Doze or App Standby mode to conserve battery \cite{android2024doze}. Vendor customizations on budget devices common in Uganda further terminate background non-native and browser-based processes. Reliable medication reminders therefore require a native Kotlin Android implementation using exact-alarm scheduling via \texttt{AlarmManager.setExactAndAllowWhileIdle()} backed by a lightweight foreground watchdog service and encrypted local persistent storage (Room with AES-256 SQLCipher).
 
 \section{Review of Related Empirical Studies and Existing Systems}
 

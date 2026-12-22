@@ -1,6 +1,9 @@
 package com.dawainnovation.lens.feature.reminders
 
 import android.app.TimePickerDialog
+import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -93,6 +96,7 @@ import com.dawainnovation.lens.ui.components.ScreenHeroImage
 import com.dawainnovation.lens.ui.components.SpringDoseCheckbox
 import com.dawainnovation.lens.ui.components.specularGlassSheen
 import com.dawainnovation.lens.ui.icons.DawaIcons
+import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.launch
@@ -1451,11 +1455,13 @@ fun AddReminderScreen(
     }
     var repeatSchedule by remember(existing) {
         mutableStateOf(
-            existing?.repeatSchedule ?: if (timeSlots.size > 1) "custom" else "daily"
+            when {
+                existing == null -> "daily"
+                existing.repeatSchedule == "daily" && timeSlots.size > 1 -> "custom"
+                existing.repeatSchedule in listOf("once", "daily", "custom") -> existing.repeatSchedule
+                else -> if (timeSlots.size > 1) "custom" else "daily"
+            }
         )
-    }
-    var repeatDays by remember(existing) {
-        mutableStateOf(existing?.repeatDays ?: listOf(1, 2, 3, 4, 5))
     }
     var colorKey by remember(existing) { mutableStateOf(existing?.color ?: "blue") }
     var iconKey by remember(existing) { mutableStateOf(existing?.icon ?: "pill") }
@@ -1490,6 +1496,17 @@ fun AddReminderScreen(
                 if (dose.isBlank() && matched.dosage.isNotBlank()) dose = matched.dosage
                 matched.color?.let { colorKey = it }
                 matched.icon?.let { iconKey = it }
+                val freqRaw = matched.frequencyPerDay
+                if (freqRaw != null && freqRaw > 0.0) {
+                    val freq = freqRaw.roundToInt().coerceIn(1, 6)
+                    if (freq > 1) {
+                        repeatSchedule = "custom"
+                        timeSlots = ScheduleLogic.distributeScheduleTimes(timeSlots.firstOrNull() ?: "08:00", freq)
+                    } else {
+                        repeatSchedule = "daily"
+                        timeSlots = listOf(timeSlots.firstOrNull() ?: "08:00")
+                    }
+                }
             }
         }
     }
@@ -1514,18 +1531,6 @@ fun AddReminderScreen(
     val parsedStockTotal = stockTotal.toDoubleOrNull()
     val parsedStockPerDose = (stockPerDose.toDoubleOrNull() ?: 1.0).coerceAtLeast(0.1)
     val isStockOverCapacity = parsedStockQty != null && parsedStockTotal != null && parsedStockTotal > 0.0 && parsedStockQty > parsedStockTotal
-
-    fun distributeTimes(startTime: String, freq: Int): List<String> {
-        val parts = startTime.split(":")
-        val h = parts.getOrNull(0)?.toIntOrNull() ?: 8
-        val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
-        val count = freq.coerceIn(1, 6)
-        val intervalMins = (24.0 * 60.0) / count
-        return (0 until count).map { i ->
-            val tot = ((h * 60 + m + (i * intervalMins).roundToInt()) % 1440 + 1440) % 1440
-            String.format(Locale.US, "%02d:%02d", tot / 60, tot % 60)
-        }
-    }
 
     val activeAccent = medicineAccentForKey(colorKey)
     val activeIcon = medicineIconForKey(iconKey)
@@ -1781,10 +1786,16 @@ fun AddReminderScreen(
                                     if (med.dosage.isNotBlank()) dose = med.dosage
                                     med.color?.let { colorKey = it }
                                     med.icon?.let { iconKey = it }
-                                    val freq = (med.frequencyPerDay ?: 1.0).toInt().coerceAtLeast(1)
-                                    if (freq > 1) {
-                                        repeatSchedule = "custom"
-                                        timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", freq)
+                                    val freqRaw = med.frequencyPerDay
+                                    if (freqRaw != null && freqRaw > 0.0) {
+                                        val freq = freqRaw.roundToInt().coerceIn(1, 6)
+                                        if (freq > 1) {
+                                            repeatSchedule = "custom"
+                                            timeSlots = ScheduleLogic.distributeScheduleTimes(timeSlots.firstOrNull() ?: "08:00", freq)
+                                        } else {
+                                            repeatSchedule = "daily"
+                                            timeSlots = listOf(timeSlots.firstOrNull() ?: "08:00")
+                                        }
                                     }
                                 }
                             },
@@ -1907,115 +1918,121 @@ fun AddReminderScreen(
             }
         }
 
-        // 03 / Schedule & Timing Card
+        // 03 / Schedule & Timing Card (matches web AddReminderPage.tsx 1:1)
         EditorialCard(contentPadding = PaddingValues(22.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 EditorialEyebrow(index = "03", label = "Schedule & Timing", dotColor = Color(0xFF6366F1))
 
-                // Repeat Frequency Selector
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf(
-                        "once" to "ONCE",
-                        "daily" to "DAILY",
-                        "weekly" to "WEEKLY",
-                        "custom" to "CUSTOM",
-                    ).forEach { (key, label) ->
-                        val sel = repeatSchedule == key
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    repeatSchedule = key
-                                    if (key in listOf("once", "daily") && timeSlots.size > 1) {
-                                        timeSlots = listOf(timeSlots.first())
-                                    }
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (sel) palette.primary.copy(alpha = 0.12f) else palette.muted.copy(alpha = 0.30f),
-                            border = BorderStroke(1.dp, if (sel) palette.primary.copy(alpha = 0.40f) else palette.border.copy(alpha = 0.6f)),
-                        ) {
-                            Box(modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp), contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = label,
-                                    style = typo.monoEyebrow.copy(
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (sel) palette.primary else palette.mutedForeground,
-                                    ),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                // Block 1: Time / Scheduled Times
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (repeatSchedule == "custom") "Scheduled Times" else "Time",
+                            style = typo.labelMedium.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.mutedForeground,
+                            ),
+                        )
+                        if (repeatSchedule == "custom" && timeSlots.size > 1) {
+                            Text(
+                                text = "Auto-filled every ${ScheduleLogic.formatIntervalSummary(timeSlots.size)} from start",
+                                style = typo.caption.copy(
+                                    fontSize = 11.sp,
+                                    color = palette.mutedForeground,
+                                ),
+                            )
                         }
                     }
-                }
 
-                // Multi-dose frequency presets (1x..6x) when custom
-                if (repeatSchedule == "custom") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("DOSES PER DAY (AUTO-SPACED)", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            (1..6).forEach { f ->
-                                val sel = timeSlots.size == f
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .clickable {
-                                            timeSlots = distributeTimes(timeSlots.firstOrNull() ?: "08:00", f)
-                                        },
-                                    shape = RoundedCornerShape(11.dp),
-                                    color = if (sel) palette.primary else palette.muted.copy(alpha = 0.30f),
-                                    border = BorderStroke(1.dp, if (sel) palette.primary else palette.border),
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "${f}x",
-                                            style = typo.caption.copy(
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (sel) Color.White else palette.mutedForeground,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Weekday Selector when weekly or custom
-                if (repeatSchedule == "weekly" || repeatSchedule == "custom") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("ACTIVE DAYS", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            DAY_LABELS.forEachIndexed { dayIdx, dLabel ->
-                                val picked = repeatDays.contains(dayIdx)
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(if (picked) palette.primary else palette.secondary)
-                                        .clickable {
-                                            repeatDays = if (picked && repeatDays.size > 1) {
-                                                repeatDays - dayIdx
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        timeSlots.forEachIndexed { idx, slot ->
+                            ScheduleTimePickerPill(
+                                time24h = slot,
+                                onClick = {
+                                    val parts = slot.split(":")
+                                    val curH = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 0..23 } ?: 8
+                                    val curM = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, m ->
+                                            val formatted = String.format(Locale.US, "%02d:%02d", h, m)
+                                            if (idx == 0 && (timeSlots.size > 1 || repeatSchedule == "custom")) {
+                                                timeSlots = ScheduleLogic.distributeScheduleTimes(formatted, timeSlots.size)
                                             } else {
-                                                (repeatDays + dayIdx).distinct().sorted()
+                                                val next = timeSlots.toMutableList()
+                                                next[idx] = formatted
+                                                timeSlots = next
                                             }
                                         },
+                                        curH,
+                                        curM,
+                                        DateFormat.is24HourFormat(context),
+                                    ).show()
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // Block 2: Repeat Schedule (ONCE / DAILY / FREQUENCY)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Repeat Schedule",
+                        style = typo.labelMedium.copy(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.mutedForeground,
+                        ),
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        listOf(
+                            "once" to "ONCE",
+                            "daily" to "DAILY",
+                            "custom" to "FREQUENCY",
+                        ).forEach { (key, label) ->
+                            val sel = repeatSchedule == key
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        repeatSchedule = key
+                                        if (key != "custom" && timeSlots.size > 1) {
+                                            timeSlots = listOf(timeSlots.first())
+                                        } else if (key == "custom" && timeSlots.size <= 1) {
+                                            timeSlots = ScheduleLogic.distributeScheduleTimes(
+                                                timeSlots.firstOrNull() ?: "08:00",
+                                                2,
+                                            )
+                                        }
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (sel) palette.primary.copy(alpha = 0.10f) else palette.card,
+                                border = BorderStroke(
+                                    width = if (sel) 1.25.dp else 1.dp,
+                                    color = if (sel) palette.primary.copy(alpha = 0.40f) else palette.border.copy(alpha = 0.70f),
+                                ),
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        text = dLabel.take(1),
-                                        color = if (picked) Color.White else palette.foreground,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = label,
+                                        style = typo.labelMedium.copy(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.7.sp,
+                                            color = if (sel) palette.primary else palette.mutedForeground,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
@@ -2023,136 +2040,84 @@ fun AddReminderScreen(
                     }
                 }
 
-                // Scheduled Time Slots
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                // Block 3: Frequency selector (1x..6x) revealed when FREQUENCY is selected
+                AnimatedVisibility(visible = repeatSchedule == "custom") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "SCHEDULED TIMES",
-                            style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            text = "Frequency (Doses per day)",
+                            style = typo.labelMedium.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.mutedForeground,
+                            ),
                         )
-                        Surface(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .clip(CircleShape)
-                                .clickable {
-                                    TimePickerDialog(
-                                        context,
-                                        { _, h, m ->
-                                            val formatted = String.format(Locale.US, "%02d:%02d", h, m)
-                                            if (!timeSlots.contains(formatted)) {
-                                                timeSlots = (timeSlots + formatted).sorted()
-                                                if (timeSlots.size > 1 && repeatSchedule == "daily") {
-                                                    repeatSchedule = "custom"
-                                                }
-                                            }
-                                        },
-                                        20,
-                                        0,
-                                        true,
-                                    ).show()
-                                },
-                            shape = CircleShape,
-                            color = palette.primary.copy(alpha = 0.10f),
-                            border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.25f)),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(DawaIcons.Plus, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
-                                Text("Add Time", style = typo.caption.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.primary), maxLines = 1, softWrap = false)
-                            }
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        timeSlots.forEachIndexed { idx, slot ->
-                            Surface(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable {
-                                        val parts = slot.split(":")
-                                        val curH = parts.getOrNull(0)?.toIntOrNull() ?: 8
-                                        val curM = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                                        TimePickerDialog(
-                                            context,
-                                            { _, h, m ->
-                                                val formatted = String.format(Locale.US, "%02d:%02d", h, m)
-                                                if (idx == 0 && timeSlots.size > 1) {
-                                                    timeSlots = distributeTimes(formatted, timeSlots.size)
-                                                } else {
-                                                    val next = timeSlots.toMutableList()
-                                                    next[idx] = formatted
-                                                    timeSlots = next.distinct().sorted()
-                                                }
-                                            },
-                                            curH,
-                                            curM,
-                                            true,
-                                        ).show()
-                                    },
-                                shape = CircleShape,
-                                color = palette.primary.copy(alpha = 0.12f),
-                                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.35f)),
-                            ) {
-                                Row(
+                            (1..6).forEach { f ->
+                                val sel = timeSlots.size == f
+                                Surface(
                                     modifier = Modifier
+                                        .weight(1f)
                                         .height(42.dp)
-                                        .padding(start = 14.dp, end = if (timeSlots.size > 1) 6.dp else 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                ) {
-                                    Icon(DawaIcons.Clock, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
-                                    Text(slot, style = typo.monoEyebrow.copy(color = palette.primary, fontSize = 12.sp))
-                                    if (timeSlots.size > 1) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .clickable { timeSlots = timeSlots.filterIndexed { i, _ -> i != idx } },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = DawaIcons.ClosePlain,
-                                                contentDescription = "Remove slot",
-                                                tint = palette.primary,
-                                                modifier = Modifier.size(14.dp),
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            timeSlots = ScheduleLogic.distributeScheduleTimes(
+                                                timeSlots.firstOrNull() ?: "08:00",
+                                                f,
                                             )
-                                        }
+                                        },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (sel) palette.primary else palette.muted.copy(alpha = 0.22f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (sel) palette.primary else palette.border.copy(alpha = 0.70f),
+                                    ),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${f}x",
+                                            style = typo.labelMedium.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontFeatureSettings = "tnum",
+                                                color = if (sel) Color.White else palette.mutedForeground,
+                                            ),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
                                     }
                                 }
                             }
                         }
+                        Text(
+                            text = "Example: 2 pills taken 3 times a day",
+                            style = typo.caption.copy(
+                                fontSize = 11.sp,
+                                fontStyle = FontStyle.Italic,
+                                color = palette.mutedForeground,
+                            ),
+                        )
                     }
+                }
 
-                    if (hasOverlap) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF59E0B).copy(alpha = 0.12f),
-                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                if (hasOverlap) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = "Within 10 minutes of another active reminder for this profile.",
-                                    style = typo.caption.copy(fontSize = 12.sp, color = palette.foreground),
-                                )
-                            }
+                            Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = amber, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "Within 10 minutes of another active reminder for this profile.",
+                                style = typo.caption.copy(fontSize = 12.sp, color = palette.foreground),
+                            )
                         }
                     }
                 }
@@ -2392,7 +2357,7 @@ fun AddReminderScreen(
                             dose = dose.trim(),
                             time = timeSlots.joinToString(","),
                             repeatSchedule = repeatSchedule,
-                            repeatDays = if (repeatSchedule in listOf("weekly", "custom")) repeatDays else null,
+                            repeatDays = null,
                             notes = notes.trim().ifBlank { null },
                             enabled = existing?.enabled ?: true,
                             createdAt = existing?.createdAt.orEmpty(),
@@ -2453,5 +2418,97 @@ fun AddReminderScreen(
         }
 
         Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun ScheduleTimePickerPill(
+    time24h: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = DawaTheme.palette
+    val typo = DawaTheme.typography
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.985f else 1f,
+        animationSpec = DawaMotion.tactileSpring(),
+        label = "scheduleTimePillScale",
+    )
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        shape = CircleShape,
+        color = palette.card,
+        border = BorderStroke(1.dp, palette.border.copy(alpha = 0.85f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(palette.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = DawaIcons.Clock,
+                        contentDescription = null,
+                        tint = palette.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Text(
+                    text = ScheduleLogic.formatTime12Hour(time24h),
+                    style = typo.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = palette.foreground,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = palette.secondary,
+                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.8f)),
+            ) {
+                Text(
+                    text = time24h.ifBlank { "08:00" },
+                    style = typo.monoSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.mutedForeground,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }

@@ -13,7 +13,7 @@
 
   <!-- System Boundary -->
   <rect x="215" y="48" width="530" height="368" rx="10" fill="#f8fafc" stroke="#1e293b" stroke-width="1.8"/>
-  <text x="480" y="72" text-anchor="middle" class="sys">Dawa Lens Offline-First Mobile System</text>
+  <text x="480" y="72" text-anchor="middle" class="sys">Dawa Lens Offline-First System (Kotlin Android &amp; Web)</text>
 
   <!-- Actor Left: Outpatient -->
   <circle cx="95" cy="182" r="16" fill="none" stroke="#0f172a" stroke-width="2"/>

@@ -17,7 +17,7 @@ Table~\ref{tab:workplan_milestones} details the 32-week engineering schedule acr
     \midrule
     \textbf{Phase 2: Model Training} & Weeks 7--14 \newline (Jan--Mar 2027) & Fine-tune MobileNetV3-Small--BiLSTM--CTC in PyTorch, tune hyperparameters, run INT8 ONNX quantization (PTQ/QAT). & Trained FP32 \& Quantized INT8 ONNX Model ($\le 15\,\text{MB}$). \\
     \midrule
-    \textbf{Phase 3: Edge Integration} & Weeks 15--22 \newline (Mar--Apr 2027) & Integrate ONNX Runtime Mobile with Rust EMLU decoder (\texttt{libdawa\_search.so}), Rust food-drug engine, and Kotlin Doze-safe alarms. & Offline-First Android Prototype APK (3 Core Subsystems). \\
+    \textbf{Phase 3: Edge Integration} & Weeks 15--22 \newline (Mar--Apr 2027) & Integrate \texttt{dawa\_htr\_int8.onnx} and Rust core (JNI/Wasm) into the native Kotlin Android app (Jetpack Compose, Room/SQLCipher, Doze-safe alarms) and standalone React/Vite web app (ONNX Runtime Web, IndexedDB). & Native Android APK \& Offline Web Client (3 Core Subsystems). \\
     \midrule
     \textbf{Phase 4: Evaluation} & Weeks 23--28 \newline (May--Jun 2027) & Run held-out ablation vs.~Tesseract.js (CER/WER/F1), Android Doze/battery stress tests, and 2-week SUS pilot ($N=30$). & Ablation Benchmark Results and Usability Dataset. \\
     \midrule
@@ -40,7 +40,7 @@ Participating pharmacists ($N=5$) will assess four technical items during field 
 
 \section{Local On-Device Data Schema}
 
-Table~\ref{tab:data_dictionary} summarizes the local relational stores supporting the three scoped offline subsystems.
+Table~\ref{tab:data_dictionary} summarizes the local relational stores supporting the three scoped offline subsystems. On the native Kotlin Android application, these entities are persisted in Room backed by AES-256 SQLCipher (\texttt{DawaDatabase.kt}), while the standalone web application mirrors the same records offline in browser IndexedDB (\texttt{idb-keyval}).
 
 \begin{table}[!htbp]
   \centering

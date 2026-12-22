@@ -7,7 +7,7 @@ Outpatient care across Uganda relies heavily on paper exercise books, loose hand
 
 This paper-based workflow breaks down quickly when patients manage multiple chronic conditions at once. Hypertension and type-2 diabetes often co-occur with HIV/AIDS, Tuberculosis (TB), and recurrent malaria \cite{moh2023guidelines, muddu2021hypertension}. Outpatients on polypharmacy regimens must track overlapping dose intervals, tablet strengths, and meal-spacing rules while deciphering hurried clinician handwriting and unlabelled foil strips cut from bulk boxes \cite{parker2016health}.
 
-Two technical gaps make existing mobile adherence tools unreliable in this setting. First, printed-text optical character recognition (OCR) libraries such as Tesseract \cite{smith2007tesseract} perform poorly on cursive handwritten prescriptions, while cloud vision models fail during cellular blackouts and consume costly mobile data bundles \cite{kintu2021development}. Second, commercial reminder apps omit local dietary pharmacology. Standard clinical references focus on Western foods such as grapefruit \cite{bailey2013grapefruit}, whereas Ugandan staples carry documented pharmacokinetic risks: steamed green bananas (\textit{Matooke}) contain 350--450\,mg of potassium per 100\,g and can trigger hyperkalemia with ACE inhibitors, while sun-dried silver fish (\textit{Mukene}) supplies calcium and iron cations that chelate ciprofloxacin and tetracyclines \cite{fao2019food, bushra2011food}. On top of connectivity losses, aggressive battery managers on budget Android phones (including Tecno and Infinix handsets) routinely kill background web timers, silencing scheduled reminders \cite{android2024doze}.
+Two technical gaps make existing mobile adherence tools unreliable in this setting. First, printed-text optical character recognition (OCR) libraries such as Tesseract \cite{smith2007tesseract} perform poorly on cursive handwritten prescriptions, while cloud vision models fail during cellular blackouts and consume costly mobile data bundles \cite{kintu2021development}. Second, commercial reminder apps omit local dietary pharmacology. Standard clinical references focus on Western foods such as grapefruit \cite{bailey2013grapefruit}, whereas Ugandan staples carry documented pharmacokinetic risks: steamed green bananas (\textit{Matooke}) contain 350--450\,mg of potassium per 100\,g and can trigger hyperkalemia with ACE inhibitors, while sun-dried silver fish (\textit{Mukene}) supplies calcium and iron cations that chelate ciprofloxacin and tetracyclines \cite{fao2019food, bushra2011food}. On top of connectivity losses, aggressive battery managers on budget Android phones (including Tecno and Infinix handsets) routinely kill background browser timers, silencing scheduled reminders \cite{android2024doze}.
 
 Addressing these problems requires an offline-first mobile architecture built around a domain-adapted edge deep learning model for handwritten prescriptions, a local clinical interaction engine calibrated for Ugandan diets, and an operating-system-resilient reminder scheduler.
 
@@ -24,7 +24,7 @@ Medication non-adherence and dosing errors remain major causes of preventable tr
 
 \subsection{General Objective}
 
-The general objective of this study is to develop and evaluate a lightweight edge deep learning pipeline integrated into an offline-first Android system (\textbf{Dawa Lens}) for handwritten medical prescription recognition, localized Ugandan food-drug screening, and reliable medication adherence scheduling.
+The general objective of this study is to develop and evaluate a lightweight edge deep learning pipeline integrated into an offline-first dual-client system (\textbf{Dawa Lens})---combining a native Kotlin and Jetpack Compose Android application with a standalone React/Vite web application---for handwritten medical prescription recognition, localized Ugandan food-drug screening, and reliable medication adherence scheduling.
 
 \subsection{Specific Objectives}
 
@@ -32,7 +32,7 @@ The study will achieve the general objective through four specific objectives:
 \begin{enumerate}[label=(\roman*),noitemsep,topsep=2pt]
   \item To preprocess and combine the open-access RxHandBD and Doctor's Handwritten Prescription BD corpora for character-level sequence training, alongside compiling a locally collected Ugandan EMLU handwritten test set for cross-regional evaluation.
   \item To fine-tune and quantize a lightweight neural Handwritten Text Recognition (HTR) model (MobileNetV3-Small--BiLSTM--CTC) paired with a compiled Rust Uganda Essential Medicines List (EMLU) lexicon decoder for offline mobile inference.
-  \item To integrate the edge HTR pipeline into an Android application running locally without internet, combining a Rust engine for Ugandan dietary and drug interactions with an exact-alarm reminder scheduler that survives system sleep.
+  \item To integrate the edge HTR pipeline and shared Rust (JNI/Wasm) clinical engine into a native Kotlin and Jetpack Compose Android application---featuring Room with AES-256 SQLCipher and a Doze-resilient exact-alarm scheduler---alongside a companion offline-capable React and Vite web application.
   \item To benchmark the trained model against Tesseract.js using Character Error Rate (CER), Word Error Rate (WER), drug-entity F1-score, model footprint, and latency, alongside alarm timing reliability and usability (SUS) on budget Android devices.
 \end{enumerate}
 
@@ -42,7 +42,7 @@ Four research questions correspond directly to the specific objectives:
 \begin{enumerate}[label=RQ\arabic*:,noitemsep,topsep=2pt]
   \item What image preprocessing and data augmentation pipeline best prepares public handwritten prescription corpora (RxHandBD and Doctor's Handwritten Prescription BD) and local Ugandan EMLU samples for lightweight sequence learning?
   \item How accurately and rapidly can an INT8-quantized MobileNetV3-Small--BiLSTM--CTC model coupled with a Rust EMLU fuzzy decoder recognize handwritten drug names and dosage shorthand on entry-level Android hardware compared to Tesseract.js?
-  \item How reliably can a local relational store, a compiled Rust interaction engine, and native Android exact-alarm APIs deliver food-drug screening and on-time reminders under total network disconnection and Android Doze standby?
+  \item How reliably can a shared compiled Rust JNI/Wasm interaction engine, encrypted local storage (Room with AES-256 SQLCipher), and native Kotlin exact-alarm APIs deliver food-drug screening and on-time reminders under total network disconnection and Android Doze standby?
   \item What level of usability and clinical acceptability does the integrated three-pillar offline system achieve among Ugandan outpatients and community pharmacists?
 \end{enumerate}
 
@@ -62,7 +62,7 @@ Table~\ref{tab:rq_alignment} maps each research question to its objective, techn
     \midrule
     \textbf{RQ2} & Obj.~(ii): Edge HTR Model & Transfer-learned MobileNetV3-Small--BiLSTM--CTC, INT8 ONNX export, and Rust EMLU matcher & $\text{CER} < 8\%$, drug-entity $\text{F1} \ge 0.90$, model size $\le 15\,\text{MB}$, latency $\le 500\,\text{ms}$/word. \\
     \midrule
-    \textbf{RQ3} & Obj.~(iii): Offline System & Compiled Rust interaction engine + local store + Kotlin exact-alarm watchdog & 100\% offline rule recall, 100\% offline uptime, Doze alarm jitter $\Delta t \le 1.0\,\text{s}$. \\
+    \textbf{RQ3} & Obj.~(iii): Offline System & Shared Rust JNI/Wasm engine + Room/SQLCipher + Kotlin exact-alarm watchdog (plus Web IndexedDB) & 100\% offline rule recall, 100\% offline uptime, Doze alarm jitter $\Delta t \le 1.0\,\text{s}$. \\
     \midrule
     \textbf{RQ4} & Obj.~(iv): Evaluation & Held-out ablation vs.~Tesseract.js, Doze tests, and SUS pilot ($N=30$) & Statistically lower CER than Tesseract.js and mean SUS score $\ge 75/100$. \\
     \bottomrule
@@ -77,13 +77,13 @@ The study contributes to three groups: (1)~\textbf{Outpatients} receive automate
 
 \section{Scope and Delimitations}
 
-To complete the research rigorously within one academic year (2026/2027) at Soroti University, the scope is restricted to three core engineering subsystems operating entirely offline on Android:
+To complete the research rigorously within one academic year (2026/2027) at Soroti University, the scope is restricted to three core engineering subsystems operating entirely offline across a pure native Kotlin Android application and a companion standalone web application:
 \begin{enumerate}[noitemsep,topsep=2pt]
   \item \textbf{Edge Handwritten Prescription Recognition:} Training and INT8 quantization of a character-level MobileNetV3-Small--BiLSTM--CTC model on the RxHandBD \cite{islam2026rxhandbd} and Doctor's Handwritten Prescription BD \cite{mia2024prescription} datasets, paired with the compiled Rust EMLU fuzzy decoder (\texttt{libdawa\_search.so}), dosage shorthand parser, and evaluation on a locally collected Ugandan EMLU test set (with parallel inquiry to Makerere AI Health Lab for any institutional Ugandan prescription records).
   \item \textbf{Offline Clinical Interaction Screening:} A compiled Rust rule engine screening recognized regimens against active cabinet drugs (RxNorm-aligned DDI and therapeutic duplication rules) and five documented Ugandan dietary profiles (\textit{Matooke}, \textit{Mukene}, \textit{Kalo}, groundnut sauce, and \textit{Nakati/Dodo}).
-  \item \textbf{Deterministic Offline Reminder Scheduling:} Local relational storage paired with native Kotlin exact-alarm APIs (\texttt{AlarmManager.setExactAndAllowWhileIdle()}) and a foreground watchdog service engineered to survive OEM battery restrictions.
+  \item \textbf{Deterministic Offline Reminder Scheduling and Dual-Client Persistence:} On the native Kotlin and Jetpack Compose Android client, Room backed by AES-256 SQLCipher pairs with native exact-alarm APIs (\texttt{AlarmManager.setExactAndAllowWhileIdle()}) and a foreground watchdog service engineered to survive OEM battery restrictions. On the companion standalone React and Vite web application, \texttt{onnxruntime-web}, compiled Rust WebAssembly, and local IndexedDB (\texttt{idb-keyval}) provide offline browser access for patients and community pharmacists.
 \end{enumerate}
 
-The following features are explicitly excluded from the research and evaluation scope of this proposal: cloud-based conversational AI assistants, multi-user cloud caregiver synchronization, GPS pharmacy locators, travel timezone maps, standalone web clinical reporting portals, robotic dispensing hardware, and autonomous medical prescribing. Field usability testing is bounded to outpatient and community pharmacist participants ($N=30$) in Soroti Municipality and Kampala.
+The following features are explicitly excluded from the research and evaluation scope of this proposal: cloud-based conversational AI assistants, multi-user cloud caregiver synchronization, GPS pharmacy locators, travel timezone maps, robotic dispensing hardware, and autonomous medical prescribing. Field usability testing is bounded to outpatient and community pharmacist participants ($N=30$) in Soroti Municipality and Kampala.
 
 The rest of this proposal is organized as follows: Chapter~\ref{ch:litreview} reviews related empirical studies and defines the research gap, Chapter~\ref{ch:methodology} details the dataset preparation, model architecture, training, quantization, and testing protocols, Chapter~\ref{ch:conclusion} concludes the proposal, and the Appendices contain the project workplan, data dictionary, usability instrument, and dietary rule matrix.

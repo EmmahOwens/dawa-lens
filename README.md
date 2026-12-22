@@ -8,7 +8,7 @@
 
 **A personal pharmacist in your pocket, built for patients and families in Uganda.**
 
-[![Version](https://img.shields.io/badge/version-2.0.0-0ea5e9?style=flat-square)](package.json)
+[![Version](https://img.shields.io/badge/version-2.0.4-0ea5e9?style=flat-square)](package.json)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](android/)
@@ -33,8 +33,8 @@ Most pill reminder apps treat medication safety like an alarm clock problem. The
 
 - **Point your camera at a pill or blister strip** to see what it is, what strength it carries, and how to take it.
 - **Check interactions with everyday Ugandan meals**—like knowing that calcium-rich *mukene* (silver fish) can block ciprofloxacin absorption, or that potassium-rich *matooke* needs caution alongside certain blood pressure drugs.
-- **Keep alarms alive on real Android phones** (including Tecno, Infinix, Xiaomi, or Samsung handsets) using a native Kotlin foreground watchdog that operating system battery savers do not silently kill.
-- **Work without mobile data** by running OCR in a background WebWorker, fuzzy-matching drug names in under a millisecond through a compiled Rust library (`libdawa_search.so`), and evaluating clinical rules on the device when the network drops.
+- **Keep alarms alive on real Android phones** (including Tecno, Infinix, Xiaomi, or Samsung handsets) using a native Kotlin adherence engine (`AlarmManager.setAlarmClock`, Direct-Boot persistence, and the `AdherenceGuardianService` foreground watchdog) that operating system battery savers do not silently kill.
+- **Work without mobile data across both clients** — on Android via `CameraX` + **Google ML Kit OCR** + **ONNX Runtime**, **Room + SQLCipher AES-256** storage, and a compiled Rust JNI library (`libdawa_search.so`) for sub-millisecond fuzzy drug matching; on Web via a `Tesseract.js` WebWorker, IndexedDB, and local clinical rules.
 
 <br />
 
@@ -49,7 +49,9 @@ Most pill reminder apps treat medication safety like an alarm clock problem. The
 
 ### 1. Visual Pill & Prescription Scanner
 Instead of typing long chemical names by hand, you can snap a photo of a pill, blister foil, or prescription slip.
-- **On-device OCR**: A dedicated `Tesseract.js` WebWorker reads packaging text, strengths (like `500mg`), expiry dates, and NDA/NAFDAC registration numbers without freezing the screen.
+- **On-device OCR & Edge ML**:
+  - **Android (Native)**: `CameraX` + **Google ML Kit Text Recognition** + **ONNX Runtime** edge handwriting recognition (`EdgeHtrEngine` & `EastAfricanDosageParser`) read blister packs, strengths (like `500mg`), expiry dates, and scribbled clinic prescriptions (`2 x 3`) completely offline.
+  - **Web**: A dedicated `Tesseract.js` WebWorker reads packaging text and registration numbers off the main thread without freezing the screen.
 - **Cloud Vision Cascade**: When you are online, multimodal models (Llama Vision via Groq and Google Gemini 2.0/2.5 Flash) inspect pill imprints and physical markings. If the connection takes longer than 2.5 seconds, Dawa Lens falls back to its local rule engine so you are never left waiting.
 - **Sub-millisecond Rust Fuzzy Search**: Misspelled or partially read OCR strings pass through `dawa-search`, a native Rust library compiled to Android JNI that runs Jaro-Winkler similarity against the Uganda Essential Medicines List (EMLU) and WHO Model List.
 
@@ -95,7 +97,7 @@ Caregiving is rarely a solo job. One sibling might buy the refills in Kampala wh
 
 ### 5. NDA Uganda Licensed Pharmacy Locator & Travel Map
 - **1,800+ Verified NDA Pharmacies**: Scraped and geo-indexed from the official National Drug Authority (NDA) Uganda register. You can sort licensed pharmacies by Haversine distance even when offline and log refills straight into your `MedVault`.
-- **Timezone Drift Protection**: Crossing timezones on an 8-hour antibiotic or antiretroviral schedule can cause accidental double-dosing. The `TravelMap` companion (built on `MapLibre GL` and offline `PMTiles`) recalculates dose intervals as you travel.
+- **Timezone Drift Protection**: Crossing timezones on an 8-hour antibiotic or antiretroviral schedule can cause accidental double-dosing. The `TravelMap` companion (built on **MapLibre Android SDK** with bundled offline GeoJSON on Kotlin Android, and **MapLibre GL + PMTiles** on Web) recalculates dose intervals as you travel.
 
 ---
 
@@ -107,19 +109,19 @@ Caregiving is rarely a solo job. One sibling might buy the refills in Kampala wh
 
 <br />
 
-Hybrid WebView wrappers often fail at medication reminders because mobile operating systems aggressively kill background web views to save battery. Dawa Lens ships a 100% native Android app (`android/`) alongside the Web app (`src/`), splitting the workload across four layers:
+Capacitor and hybrid WebView wrappers have been **removed** because mobile operating systems aggressively kill background web views to save battery. Dawa Lens now ships **two standalone clients** — a pure **Kotlin + Jetpack Compose** Android app (`android/`) and a **React + TypeScript** Web app (`src/`) — backed by a shared **Express API gateway** and **Cloud Firestore** schema:
 
 1. **Native Kotlin + Jetpack Compose Android App (`android/`)**:
-   - Pure Jetpack Compose 120Hz UI with Direct-Boot medication alarms, SQLCipher AES-256 encrypted Room storage, and offline MapLibre GL pharmacy/travel vector maps.
-   - `AdherenceGuardianService.kt` runs as an Android foreground service (`FOREGROUND_SERVICE_TYPE_DATA_SYNC`) that survives Xiaomi MIUI, Samsung OneUI, and Transsion (Tecno/Infinix HiOS) battery killers.
-   - `NativeRecurrenceEngine.kt` schedules exact OS-level alarms via `AlarmManager.setExactAndAllowWhileIdle()`.
-   - `NativeActionReceiver.kt` handles **Take**, **Snooze (15m)**, and **Skip** taps directly from the notification tray or lockscreen full-screen alarm.
-2. **Rust JNI Search (`rust/`)**:
-   - `libdawa_search.so` compiles for `arm64-v8a`, `armeabi-v7a`, and `x86_64`, matching noisy OCR text against essential medicines in under a millisecond with zero network calls.
-3. **Offline-First Client (`src/`)**:
-   - React 18, TypeScript 5.8, Zustand, TanStack Query v5, and encrypted IndexedDB storage keep the app usable with zero connectivity and sync deltas to Firestore once a connection returns.
-4. **Express API & Multi-Provider AI Gateway (`server/`)**:
-   - Shields API keys, enforces token-bucket rate limits and Helmet CSP headers, and routes clinical queries across Groq, Google Gemini, Cerebras, SambaNova, or OpenFDA.
+   - **UI & State**: Pure Jetpack Compose (Material 3, 120Hz GPU backdrop blur, predictive back, Navigation Compose) wired with **Hilt DI** and Kotlin Coroutines/`StateFlow` (`DawaRepository`).
+   - **Encrypted Offline Storage & Sync**: **Room + SQLCipher (AES-256 WAL)** with an Android KeyStore (`AES/GCM/NoPadding`) wrapped passphrase, DataStore Preferences, and **WorkManager (`CloudSyncWorker`)** syncing deltas to Cloud Firestore.
+   - **Direct-Boot Medication Alarms & OEM Survival**: `NativeAlarmManager` schedules exact alarms via `AlarmManager.setAlarmClock(...)` (with `setAndAllowWhileIdle` fallback), `NativeRecurrenceEngine` computes the next occurrence, `NativeRecurrenceStore` mirrors minimal non-PII schedules in device-protected storage for `BootReceiver` (`LOCKED_BOOT_COMPLETED`), `AdherenceGuardianService` runs as a `specialUse` foreground watchdog (`FOREGROUND_SERVICE_SPECIAL_USE`), `NativeActionReceiver` handles lock-screen **Take / Snooze / Skip**, and `MissedDoseWorker` (WorkManager) provides a 15-minute safety net.
+   - **On-Device ML, Maps & Network**: `CameraX` + **ML Kit OCR** + **ONNX Runtime**, **MapLibre Android SDK** with bundled offline Uganda NDA & world GeoJSON assets, **Retrofit + OkHttp (SSE)** directly to `/api/v1`, Firebase Auth + Credential Manager (Google Sign-In), FCM, Crashlytics (with NDK symbols), and a one-time `CapacitorUpgradeMigrator` for seamless in-place OTA upgrades from legacy v1.x installs.
+2. **Rust Native Engine (`rust/`)**:
+   - `libdawa_search.so` (compiled via `cargo-ndk` for `arm64-v8a`, `armeabi-v7a`, and `x86_64`) is invoked directly from Kotlin via JNI (`NativeSearchEngine` / `NativeSearchPlugin`) for sub-millisecond Jaro-Winkler EMLU/WHO drug matching, offline interaction checks, pharmacy proximity, and scheduling utilities.
+3. **Standalone Web App (`src/`)**:
+   - React 18, TypeScript 5.8, Vite 8, Zustand, TanStack Query v5, `Tesseract.js` WebWorker, `MapLibre GL`, and IndexedDB offline persistence — sharing the same Firestore data model and Express `/api/v1` backend as the Kotlin Android app.
+4. **Express API Gateway & Multi-Provider AI Cascade (`server/`)**:
+   - Node.js `>= 24.14` + Express gateway with Firebase Admin JWT verification, Zod validation, Helmet CSP headers, and route-level rate limiting routing across Groq, Google Gemini, OpenFDA, and NIH RxNorm.
 
 <details>
 <summary><strong>📐 View Full System Architecture Diagram (Mermaid)</strong></summary>
@@ -143,40 +145,29 @@ Hybrid WebView wrappers often fail at medication reminders because mobile operat
   }
 }}%%
 flowchart TD
-    subgraph ClientUI ["📱 Presentation & UI Layer · React 18 + Vite 8"]
-        UI_Dash(["<b>📊 Dashboard & Analytics</b><br/><span style='font-size:10px;color:#94a3b8'>Tailwind CSS 3.4 · Radix UI · Framer Motion</span>"]):::client
-        UI_Vault["<b>💊 MedVault & Refills</b><br/><span style='font-size:10px;color:#94a3b8'>Uganda NDA Directory · Geo-Locator</span>"]:::client
-        UI_Scan["<b>📷 Visual Scanner Studio</b><br/><span style='font-size:10px;color:#94a3b8'>Blister Pack & Pill Capture · WebWorker OCR</span>"]:::focal
-        UI_Chat["<b>🧠 DawaGPT Assistant</b><br/><span style='font-size:10px;color:#94a3b8'>Context-Aware · English / Luganda / Swahili</span>"]:::client
-        UI_Travel["<b>✈️ TravelMap Companion</b><br/><span style='font-size:10px;color:#94a3b8'>MapLibre GL · Timezone Drift Recomputation</span>"]:::client
-        UI_Family["<b>👨‍👩‍👧 Family Hub</b><br/><span style='font-size:10px;color:#94a3b8'>Multi-Dependent · Caregiver Sync</span>"]:::client
+    subgraph AndroidApp ["📱 Native Android App · Kotlin 2.1 + Jetpack Compose + Hilt"]
+        A_UI(["<b>Compose UI & Navigation</b><br/><span style='font-size:10px;color:#c084fc'>Dashboard · MedVault · Scan Studio · DawaGPT · TravelMap · Family Hub · Settings</span>"]):::native
+        A_Adh[["<b>Direct-Boot Adherence Engine</b><br/><span style='font-size:10px;color:#c084fc'>AdherenceGuardianService (specialUse) · NativeAlarmManager (setAlarmClock)</span><br/><span style='font-size:10px;color:#c084fc'>NativeRecurrenceEngine · Boot/Action Receivers · MissedDoseWorker</span>"]]:::native
+        A_ML[["<b>On-Device ML & Native Core</b><br/><span style='font-size:10px;color:#c084fc'>CameraX + ML Kit OCR + ONNX Runtime</span><br/><span style='font-size:10px;color:#c084fc'>libdawa_search.so (Rust JNI) · MapLibre Android SDK</span>"]]:::focal
+        A_Data[("<b>Encrypted Local Data & Sync</b><br/><span style='font-size:10px;color:#34d399'>Room + SQLCipher AES-256 · DataStore</span><br/><span style='font-size:10px;color:#34d399'>DawaRepository · CloudSyncWorker (WorkManager)</span>")]:::offline
     end
 
-    subgraph AndroidLayer ["⚡ Native Android & Rust Core · Kotlin + Jetpack Compose + JNI"]
-        K_Guardian[["<b>🛡️ AdherenceGuardianService</b><br/><span style='font-size:10px;color:#c084fc'>Foreground Watchdog · Persistent Notification</span>"]]:::native
-        K_Engine[["<b>⏰ NativeRecurrenceEngine</b><br/><span style='font-size:10px;color:#c084fc'>On-Device AlarmManager · Exact Alarms</span>"]]:::native
-        K_Receiver[["<b>🎯 NativeActionReceiver</b><br/><span style='font-size:10px;color:#c084fc'>Headless Action: Take / Snooze / Skip</span>"]]:::native
-        K_Rust[["<b>🦀 libdawa_search.so (Rust)</b><br/><span style='font-size:10px;color:#c084fc'>Sub-ms Jaro-Winkler EMLU Fuzzy Match</span>"]]:::native
+    subgraph WebApp ["🌐 Web App · React 18 + TypeScript + Vite 8"]
+        W_UI(["<b>Web UI</b><br/><span style='font-size:10px;color:#94a3b8'>Tailwind CSS · Radix UI · Framer Motion · MapLibre GL</span>"]):::client
+        W_Offline[("<b>Web Offline Tier</b><br/><span style='font-size:10px;color:#34d399'>TanStack Query v5 · Zustand · IndexedDB</span><br/><span style='font-size:10px;color:#34d399'>Tesseract.js OCR Worker · LocalClinicalAssessment</span>")]:::offlineHighlight
     end
 
-    subgraph OfflineSync ["💾 Client State & Offline Persistence Tier"]
-        S_Query[("<b>⚡ State & Query Cache</b><br/><span style='font-size:10px;color:#34d399'>TanStack Query v5 · Zustand Store</span>")]:::offline
-        S_Storage[("<b>🗄️ Local Storage</b><br/><span style='font-size:10px;color:#34d399'>IndexedDB · Capacitor Preferences</span>")]:::offline
-        S_Fallback{{"<b>🔬 LocalClinicalAssessment</b><br/><span style='font-size:10px;color:#34d399'>Offline Fallback · Diet & Drug Rules</span>"}}:::offlineHighlight
-        S_OCR[["<b>📜 Tesseract.js OCR Worker</b><br/><span style='font-size:10px;color:#34d399'>Isolated Background WebWorker Thread</span>"]]:::offline
-    end
-
-    subgraph BackendAPI ["🚀 Backend API Gateway · Node.js 24 + Express 4.21"]
-        API_Gate[["<b>🛡️ Express API Gateway</b><br/><span style='font-size:10px;color:#fbbf24'>Rate Limiter · Helmet Security Headers</span>"]]:::gateway
-        API_Auth["<b>🔑 Firebase Admin JWT Guard</b><br/><span style='font-size:10px;color:#fbbf24'>Token & Scope Verification</span>"]:::gateway
-        API_Cascade[["<b>🔀 Multi-Tier AI Cascade</b><br/><span style='font-size:10px;color:#fbbf24'>Groq · Gemini · 2.5s Timeout Fallback</span>"]]:::gateway
+    subgraph BackendAPI ["🚀 Express API Gateway · Node.js 24 + Express"]
+        API_Gate[["<b>Express Gateway</b><br/><span style='font-size:10px;color:#fbbf24'>Helmet · Zod · Route Rate Limiter</span>"]]:::gateway
+        API_Auth["<b>Firebase Admin JWT Guard</b><br/><span style='font-size:10px;color:#fbbf24'>Token & Scope Verification</span>"]:::gateway
+        API_Cascade[["<b>Multi-Tier AI Cascade</b><br/><span style='font-size:10px;color:#fbbf24'>Groq · Gemini Flash · &lt;2.5s Offline Fallback</span>"]]:::gateway
     end
 
     subgraph ExternalServices ["☁️ Cloud Infrastructure & Clinical Registries"]
-        C_Firestore[("<b>🔥 Cloud Firestore</b><br/><span style='font-size:10px;color:#818cf8'>Delta Sync · Role-Based Security Rules</span>")]:::cloud
-        C_Gemini[["<b>🤖 Groq & Google Gemini Flash</b><br/><span style='font-size:10px;color:#818cf8'>Multimodal Pill & Imprint Detection</span>"]]:::cloud
-        C_RxNorm[("<b>🏛️ NIH RxNorm & OpenFDA</b><br/><span style='font-size:10px;color:#818cf8'>Clinical Drug Interaction Matrix</span>")]:::cloud
-        C_NDA[("<b>🇺🇬 Uganda NDA Registry</b><br/><span style='font-size:10px;color:#818cf8'>1,800+ Licensed Pharmacies Directory</span>")]:::cloud
+        C_Firestore[("<b>Cloud Firestore & Firebase</b><br/><span style='font-size:10px;color:#818cf8'>Delta Sync · Auth · FCM · Crashlytics</span>")]:::cloud
+        C_Gemini[["<b>Groq & Google Gemini Flash</b><br/><span style='font-size:10px;color:#818cf8'>Multimodal Pill & Imprint Detection</span>"]]:::cloud
+        C_RxNorm[("<b>NIH RxNorm & OpenFDA</b><br/><span style='font-size:10px;color:#818cf8'>Clinical Drug Interaction Matrix</span>")]:::cloud
+        C_NDA[("<b>Uganda NDA Pharmacy Registry</b><br/><span style='font-size:10px;color:#818cf8'>1,800+ Licensed Pharmacies Directory</span>")]:::cloud
     end
 
     classDef client fill:#0f172a,stroke:#38bdf8,stroke-width:1.5px,color:#f8fafc;
@@ -187,27 +178,28 @@ flowchart TD
     classDef gateway fill:#2a1a05,stroke:#f59e0b,stroke-width:1.5px,color:#f8fafc;
     classDef cloud fill:#0d1836,stroke:#60a5fa,stroke-width:1.5px,color:#f8fafc;
 
-    style ClientUI fill:#080d1a,stroke:#0284c7,stroke-width:1.5px,stroke-dasharray: 4 2,color:#38bdf8;
-    style AndroidLayer fill:#10091d,stroke:#9333ea,stroke-width:1.5px,stroke-dasharray: 4 2,color:#c084fc;
-    style OfflineSync fill:#061410,stroke:#059669,stroke-width:1.5px,stroke-dasharray: 4 2,color:#34d399;
+    style AndroidApp fill:#10091d,stroke:#9333ea,stroke-width:1.5px,stroke-dasharray: 4 2,color:#c084fc;
+    style WebApp fill:#080d1a,stroke:#0284c7,stroke-width:1.5px,stroke-dasharray: 4 2,color:#38bdf8;
     style BackendAPI fill:#140e04,stroke:#d97706,stroke-width:1.5px,stroke-dasharray: 4 2,color:#fbbf24;
     style ExternalServices fill:#091024,stroke:#4f46e5,stroke-width:1.5px,stroke-dasharray: 4 2,color:#818cf8;
 
-    ClientUI -->|Local Queries| OfflineSync
-    AndroidLayer -->|SQLCipher Room & JNI| OfflineSync
+    A_UI --> A_Data
+    A_UI --> A_Adh
+    A_UI --> A_ML
+    A_Data <==>|"HTTPS Delta Sync"| C_Firestore
+    A_UI -->|"Retrofit / OkHttp SSE"| API_Gate
 
-    OfflineSync --> S_Storage
-    S_Storage <==>|HTTPS Delta Sync| C_Firestore
-    OfflineSync -->|Authenticated REST| API_Gate
+    W_UI --> W_Offline
+    W_Offline <==>|"HTTPS Delta Sync"| C_Firestore
+    W_Offline -->|"Authenticated REST"| API_Gate
 
     API_Gate --> API_Auth
     API_Gate --> API_Cascade
 
-    API_Cascade -->|Multimodal Inference| C_Gemini
-    API_Cascade -->|Interaction Lookup| C_RxNorm
-    UI_Scan -.->|Fallback <2.5s| S_Fallback
-    UI_Scan -->|Background Worker| S_OCR
-    UI_Vault -->|Haversine Proximity Query| C_NDA
+    API_Cascade -->|"Multimodal Inference"| C_Gemini
+    API_Cascade -->|"Interaction Lookup"| C_RxNorm
+    A_ML -.->|"Offline GeoJSON"| C_NDA
+    W_Offline -.->|"Haversine Proximity Query"| C_NDA
 ```
 
 </details>
@@ -230,8 +222,14 @@ dawa-lens/
 │       ├── middleware/           # Firebase JWT verification, rate limiters, error handlers
 │       ├── routes/               # REST endpoints (/api/v1/vision, /ai, /fda, /medicines, etc.)
 │       └── index.js              # Express entrypoint and security middleware
-├── android/               # Pure Kotlin + Jetpack Compose Android app (120Hz UI, SQLCipher, Direct-Boot alarms)
-├── rust/                         # Rust crate (dawa-search) for sub-ms offline Jaro-Winkler search
+├── android/                      # Standalone Kotlin + Jetpack Compose Android app (minSdk 24, targetSdk 36)
+│   └── app/src/main/java/com/dawainnovation/lens/
+│       ├── adherence/            # Direct-Boot alarms, AdherenceGuardianService (specialUse), WorkManager
+│       ├── core/                 # Room + SQLCipher DB, DawaRepository, Retrofit/SSE API, ML Kit/ONNX, Rust JNI
+│       ├── feature/              # Compose screens (dashboard, reminders, scan, medications, dawagpt, pharmacy, clinical, settings)
+│       ├── messaging/            # Firebase Cloud Messaging service
+│       └── ui/                   # Editorial theme tokens, components, Iconly vectors, Navigation Compose shell
+├── rust/                         # Rust crate (dawa-search: search, interaction, pharmacy, scheduler, crypto) -> libdawa_search.so
 ├── scripts/                      # Python scrapers & data fusion scripts for NDA Uganda pharmacies
 └── firestore.rules               # Role-based Firestore security rules
 ```
@@ -336,6 +334,7 @@ cd rust && ./build-android.sh
 | `npm run scrape:nda` | `/` | Refresh the licensed pharmacy list from the Uganda NDA registry |
 | `npm run deploy:web` | `/` | Build and deploy the web app to Firebase Hosting |
 | `./gradlew assembleDebug` | `/android` | Build Debug APKs for the native Kotlin Android app |
+| `./gradlew :app:testDebugUnitTest` | `/android` | Run Kotlin JUnit unit tests |
 | `./gradlew assembleRelease` | `/android` | Build R8-shrunk Release APKs + `SHA256SUMS.txt` |
 | `npm run dev` | `/server` | Run the Express API server with Nodemon |
 | `npm start` | `/server` | Run the Express API server in production mode |

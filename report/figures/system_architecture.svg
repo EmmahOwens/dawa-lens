@@ -1,97 +1,156 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="540" viewBox="0 0 1100 540">
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="600" viewBox="0 0 1100 600">
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b"/>
     </marker>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#047857"/>
+    </marker>
     <style>
       .title { font: 700 17px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
       .sub { font: 400 12px 'DejaVu Sans', Arial, sans-serif; fill: #475569; }
-      .box-t { font: 700 13px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
-      .box-s { font: 400 11px 'DejaVu Sans', Arial, sans-serif; fill: #334155; }
-      .tag { font: 700 11px 'DejaVu Sans', Arial, sans-serif; fill: #1d4ed8; }
-      .tag-g { font: 700 11px 'DejaVu Sans', Arial, sans-serif; fill: #047857; }
-      .tag-p { font: 700 11px 'DejaVu Sans', Arial, sans-serif; fill: #6d28d9; }
+      .panel-t { font: 700 13px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
+      .box-t { font: 700 12px 'DejaVu Sans', Arial, sans-serif; fill: #0f172a; }
+      .box-s { font: 400 10.5px 'DejaVu Sans', Arial, sans-serif; fill: #334155; }
+      .tag-b { font: 700 10.5px 'DejaVu Sans', Arial, sans-serif; fill: #1d4ed8; }
+      .tag-g { font: 700 10.5px 'DejaVu Sans', Arial, sans-serif; fill: #047857; }
+      .tag-p { font: 700 10.5px 'DejaVu Sans', Arial, sans-serif; fill: #6d28d9; }
+      .tag-s { font: 700 10.5px 'DejaVu Sans', Arial, sans-serif; fill: #0f766e; }
+      .mono { font: 600 10px 'DejaVu Sans Mono', monospace; fill: #334155; }
     </style>
   </defs>
-  <rect width="1100" height="540" fill="#ffffff"/>
+  <rect width="1100" height="600" fill="#ffffff"/>
 
-  <text x="550" y="30" text-anchor="middle" class="title">Dawa Lens Offline-First Three-Pillar Mobile System Architecture</text>
-  <text x="550" y="49" text-anchor="middle" class="sub">Zero-Network-Dependency Android Execution Across Edge ML, Compiled Rust Safety Logic, and Native Kotlin Alarms</text>
+  <text x="550" y="29" text-anchor="middle" class="title">Dawa Lens Dual-Client Offline-First System Architecture</text>
+  <text x="550" y="48" text-anchor="middle" class="sub">Native Kotlin + Jetpack Compose Android App &amp; Standalone React/Vite Web App Sharing One INT8 ONNX Model and Rust Core</text>
 
-  <!-- Left Hardware Inputs -->
-  <rect x="24" y="88" width="205" height="78" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
-  <text x="126" y="114" text-anchor="middle" class="box-t">Smartphone Camera</text>
-  <text x="126" y="133" text-anchor="middle" class="box-s">Handwritten Rx &amp; Blister</text>
-  <text x="126" y="149" text-anchor="middle" class="box-s">Strip Image Capture</text>
+  <!-- ==================== LEFT CLIENT: NATIVE KOTLIN ANDROID ==================== -->
+  <rect x="24" y="68" width="320" height="504" rx="10" fill="#f8fafc" stroke="#1d4ed8" stroke-width="2"/>
+  <rect x="24" y="68" width="320" height="36" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <rect x="24" y="92" width="320" height="12" fill="#eff6ff"/>
+  <line x1="24" y1="104" x2="344" y2="104" stroke="#bfdbfe" stroke-width="1.2"/>
+  <text x="184" y="91" text-anchor="middle" class="panel-t" fill="#1e3a8a">NATIVE KOTLIN ANDROID APP</text>
 
-  <rect x="24" y="218" width="205" height="78" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
-  <text x="126" y="244" text-anchor="middle" class="box-t">Touch UI &amp; Confirmation</text>
-  <text x="126" y="263" text-anchor="middle" class="box-s">Review Extracted Drug,</text>
-  <text x="126" y="279" text-anchor="middle" class="box-s">Log Dose (Take/Snooze/Skip)</text>
+  <rect x="42" y="118" width="284" height="66" rx="7" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+  <text x="184" y="138" text-anchor="middle" class="box-t">Jetpack Compose UI (120 Hz)</text>
+  <text x="184" y="155" text-anchor="middle" class="box-s">Pure Native Android • Hilt DI • Material 3</text>
+  <text x="184" y="171" text-anchor="middle" class="box-s">Prescription Review &amp; Safety Alert Screens</text>
 
-  <rect x="24" y="348" width="205" height="78" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
-  <text x="126" y="374" text-anchor="middle" class="box-t">Hardware RTC &amp; OS Clock</text>
-  <text x="126" y="393" text-anchor="middle" class="box-s">Exact Interrupt Wakeup</text>
-  <text x="126" y="409" text-anchor="middle" class="box-s">Under Android Deep Doze</text>
+  <rect x="42" y="198" width="284" height="74" rx="7" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.3"/>
+  <text x="184" y="217" text-anchor="middle" class="tag-b">CAMERA &amp; EDGE ML RUNTIME</text>
+  <text x="184" y="235" text-anchor="middle" class="box-t">CameraX + ONNX Runtime Android</text>
+  <text x="184" y="252" text-anchor="middle" class="box-s">EdgeHtrEngine.kt • EastAfricanDosageParser.kt</text>
+  <text x="184" y="266" text-anchor="middle" class="mono">JNI: libdawa_search.so (arm64/v7/x86_64)</text>
 
-  <!-- Central Android Device Box -->
-  <rect x="275" y="70" width="545" height="445" rx="10" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
-  <text x="547" y="95" text-anchor="middle" class="box-t">ON-DEVICE ANDROID RUNTIME (100% OFFLINE CAPABLE)</text>
+  <rect x="42" y="286" width="284" height="120" rx="7" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5"/>
+  <text x="184" y="305" text-anchor="middle" class="tag-p">DOZE-SAFE EXACT ALARM ENGINE</text>
+  <text x="184" y="324" text-anchor="middle" class="box-t">NativeRecurrenceEngine.kt</text>
+  <text x="184" y="340" text-anchor="middle" class="box-s">AlarmManager.setExactAndAllowWhileIdle()</text>
+  <text x="184" y="357" text-anchor="middle" class="box-s">AdherenceGuardianService (Watchdog)</text>
+  <text x="184" y="374" text-anchor="middle" class="box-s">BootReceiver.kt (Direct-Boot Recovery)</text>
+  <text x="184" y="391" text-anchor="middle" class="box-s">NativeActionReceiver.kt (Take / Snooze / Skip)</text>
 
-  <!-- Pillar 1 -->
-  <rect x="298" y="110" width="499" height="112" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
-  <text x="314" y="130" class="tag">PILLAR 1: EDGE HANDWRITTEN PRESCRIPTION RECOGNITION</text>
-  <text x="314" y="151" class="box-t">ONNX Runtime Android + Compiled Rust Decoder (libdawa_search.so)</text>
-  <text x="314" y="170" class="box-s">• Image preprocessing (CLAHE, binarization, ROI normalization to 64x256)</text>
-  <text x="314" y="187" class="box-s">• Fine-tuned INT8 MobileNetV3-Small + BiLSTM + CTC neural HTR inference</text>
-  <text x="314" y="204" class="box-s">• Sub-ms Jaro-Winkler EMLU lexicon correction + dosage shorthand parser (BD, TDS, 2x3)</text>
+  <rect x="42" y="420" width="284" height="72" rx="7" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+  <text x="184" y="440" text-anchor="middle" class="box-t">Encrypted On-Device Persistence</text>
+  <text x="184" y="458" text-anchor="middle" class="box-s">Room + AES-256 SQLCipher (DawaDatabase)</text>
+  <text x="184" y="475" text-anchor="middle" class="box-s">Keystore AES-GCM Wrapped Passphrase</text>
 
-  <!-- Pillar 2 -->
-  <rect x="298" y="244" width="499" height="112" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.6"/>
-  <text x="314" y="264" class="tag-g">PILLAR 2: OFFLINE CLINICAL INTERACTION ENGINE (RUST JNI / WASM)</text>
-  <text x="314" y="285" class="box-t">Deterministic Rule Engine (rust/src/interaction.rs)</text>
-  <text x="314" y="304" class="box-s">• Indigenous Ugandan food-drug checks: Matooke, Mukene, Kalo, G-nut sauce, Nakati/Dodo</text>
-  <text x="314" y="321" class="box-s">• Active-cabinet drug-drug interaction (DDI) &amp; therapeutic duplication screening</text>
-  <text x="314" y="338" class="box-s">• Graded clinical alerts (Level 1-3) + mandatory meal-spacing interval outputs (+/- 2h)</text>
+  <rect x="42" y="506" width="284" height="50" rx="7" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.2"/>
+  <text x="184" y="527" text-anchor="middle" class="box-t">Lock-Screen &amp; Audio Alert</text>
+  <text x="184" y="544" text-anchor="middle" class="box-s">High-Priority Chime • Zero-Network Logging</text>
 
-  <!-- Pillar 3 -->
-  <rect x="298" y="378" width="499" height="118" rx="8" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.6"/>
-  <text x="314" y="398" class="tag-p">PILLAR 3: DETERMINISTIC OFFLINE SCHEDULER &amp; PERSISTENCE</text>
-  <text x="314" y="419" class="box-t">Native Kotlin Watchdog + Local Relational Datastore</text>
-  <text x="314" y="438" class="box-s">• NativeRecurrenceEngine.kt: AlarmManager.setExactAndAllowWhileIdle()</text>
-  <text x="314" y="455" class="box-s">• AdherenceGuardianService.kt: Foreground service surviving OEM battery killers</text>
-  <text x="314" y="472" class="box-s">• NativeActionReceiver.kt + Room / AES-256 SQLCipher: Headless logging</text>
+  <!-- ==================== CENTER: SHARED 3-PILLAR CORE ==================== -->
+  <rect x="372" y="68" width="356" height="504" rx="10" fill="#f8fafc" stroke="#0f172a" stroke-width="2"/>
+  <rect x="372" y="68" width="356" height="36" rx="10" fill="#0f172a"/>
+  <rect x="372" y="92" width="356" height="12" fill="#0f172a"/>
+  <text x="550" y="91" text-anchor="middle" class="panel-t" style="fill:#ffffff;">SHARED OFFLINE CORE ARTIFACTS</text>
 
-  <!-- Vertical flow between pillars -->
-  <line x1="547" y1="222" x2="547" y2="242" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
-  <line x1="547" y1="356" x2="547" y2="376" stroke="#1e293b" stroke-width="2" marker-end="url(#arr)"/>
+  <!-- Pillar 1 Shared -->
+  <rect x="392" y="122" width="316" height="132" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
+  <text x="550" y="143" text-anchor="middle" class="tag-b">PILLAR 1: EDGE PRESCRIPTION HTR MODEL</text>
+  <text x="550" y="164" text-anchor="middle" class="box-t">dawa_htr_int8.onnx (&lt;= 15 MB)</text>
+  <text x="550" y="182" text-anchor="middle" class="box-s">• CLAHE Preprocessing -&gt; 64 x 256 Grayscale Tensor</text>
+  <text x="550" y="199" text-anchor="middle" class="box-s">• MobileNetV3-Small + 2-Layer BiLSTM + CTC Head</text>
+  <text x="550" y="216" text-anchor="middle" class="box-s">• Beam Search + East African Shorthand Parser</text>
+  <text x="550" y="233" text-anchor="middle" class="mono">BD / TDS / OD / 2x3 / 5/7 / 500mg</text>
 
-  <!-- Right Outputs -->
-  <rect x="866" y="102" width="210" height="86" rx="7" fill="#f8fafc" stroke="#334155" stroke-width="1.5"/>
-  <text x="971" y="127" text-anchor="middle" class="box-t">Local EMLU &amp; Rule Store</text>
-  <text x="971" y="146" text-anchor="middle" class="box-s">On-Device Flash Storage</text>
-  <text x="971" y="162" text-anchor="middle" class="box-s">Uganda EMLU + RxNorm</text>
-  <text x="971" y="178" text-anchor="middle" class="box-s">Rules + Adherence Logs</text>
+  <!-- Pillar 2 Shared -->
+  <rect x="392" y="274" width="316" height="136" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.6"/>
+  <text x="550" y="295" text-anchor="middle" class="tag-g">PILLAR 2: COMPILED RUST CLINICAL CORE</text>
+  <text x="550" y="316" text-anchor="middle" class="box-t">dawa-search Crate (JNI &amp; WebAssembly)</text>
+  <text x="550" y="334" text-anchor="middle" class="box-s">• rust/src/search.rs: Jaro-Winkler EMLU Matcher (&lt; 1 ms)</text>
+  <text x="550" y="351" text-anchor="middle" class="box-s">• rust/src/interaction.rs: RxNorm DDI &amp; Duplication</text>
+  <text x="550" y="368" text-anchor="middle" class="box-s">• 5 Ugandan Diets: Matooke, Mukene, Kalo,</text>
+  <text x="550" y="384" text-anchor="middle" class="box-s">  Groundnut Sauce &amp; Nakati / Dodo</text>
+  <text x="550" y="400" text-anchor="middle" class="mono">Graded Alerts (Level 1-3) + +/- 2h Spacing</text>
 
-  <rect x="866" y="236" width="210" height="86" rx="7" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
-  <text x="971" y="261" text-anchor="middle" class="box-t">Safety Warnings UI</text>
-  <text x="971" y="280" text-anchor="middle" class="box-s">Food-Drug &amp; DDI Alerts</text>
-  <text x="971" y="296" text-anchor="middle" class="box-s">(e.g., Avoid Mukene +/- 2h</text>
-  <text x="971" y="312" text-anchor="middle" class="box-s">with Ciprofloxacin)</text>
+  <!-- Pillar 3 Shared -->
+  <rect x="392" y="430" width="316" height="122" rx="8" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.6"/>
+  <text x="550" y="451" text-anchor="middle" class="tag-p">PILLAR 3: SCHEMA &amp; ADHERENCE CONTRACT</text>
+  <text x="550" y="472" text-anchor="middle" class="box-t">Shared Local Relational Model</text>
+  <text x="550" y="490" text-anchor="middle" class="box-s">• medications • scan_history</text>
+  <text x="550" y="507" text-anchor="middle" class="box-s">• reminders • adherence_logs</text>
+  <text x="550" y="524" text-anchor="middle" class="box-s">• Deterministic State Machine:</text>
+  <text x="550" y="540" text-anchor="middle" class="mono">SCHEDULED -&gt; TRIGGERED -&gt; LOGGED</text>
 
-  <rect x="866" y="370" width="210" height="86" rx="7" fill="#f5f3ff" stroke="#6d28d9" stroke-width="1.5"/>
-  <text x="971" y="395" text-anchor="middle" class="box-t">Audio &amp; Notification Alert</text>
-  <text x="971" y="414" text-anchor="middle" class="box-s">High-Priority Alarm Chime</text>
-  <text x="971" y="430" text-anchor="middle" class="box-s">&amp; Lock-Screen Tray</text>
-  <text x="971" y="446" text-anchor="middle" class="box-s">(Take / Snooze / Skip)</text>
+  <!-- ==================== RIGHT CLIENT: STANDALONE WEB APP ==================== -->
+  <rect x="756" y="68" width="320" height="504" rx="10" fill="#f8fafc" stroke="#0f766e" stroke-width="2"/>
+  <rect x="756" y="68" width="320" height="36" rx="10" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+  <rect x="756" y="92" width="320" height="12" fill="#f0fdfa"/>
+  <line x1="756" y1="104" x2="1076" y2="104" stroke="#99f6e4" stroke-width="1.2"/>
+  <text x="916" y="91" text-anchor="middle" class="panel-t" style="fill:#115e59;">STANDALONE WEB APPLICATION</text>
 
-  <!-- Left Arrows -->
-  <line x1="229" y1="127" x2="296" y2="155" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
-  <line x1="229" y1="257" x2="296" y2="295" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
-  <line x1="229" y1="387" x2="296" y2="435" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <rect x="774" y="118" width="284" height="66" rx="7" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+  <text x="916" y="138" text-anchor="middle" class="box-t">React 18 + TypeScript + Vite 8</text>
+  <text x="916" y="155" text-anchor="middle" class="box-s">Standalone Browser Client</text>
+  <text x="916" y="171" text-anchor="middle" class="box-s">Patient &amp; Pharmacist Review Interface</text>
 
-  <!-- Right Arrows -->
-  <line x1="797" y1="155" x2="864" y2="145" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
-  <line x1="797" y1="295" x2="864" y2="279" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
-  <line x1="797" y1="435" x2="864" y2="413" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+  <rect x="774" y="198" width="284" height="74" rx="7" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.3"/>
+  <text x="916" y="217" text-anchor="middle" class="tag-b">BROWSER EDGE ML RUNTIME</text>
+  <text x="916" y="235" text-anchor="middle" class="box-t">ONNX Runtime Web (Wasm)</text>
+  <text x="916" y="252" text-anchor="middle" class="box-s">edgeHtrService.ts • Dosage Parser</text>
+  <text x="916" y="266" text-anchor="middle" class="mono">Target: wasm32-unknown-unknown</text>
+
+  <rect x="774" y="286" width="284" height="120" rx="7" fill="#ecfdf5" stroke="#047857" stroke-width="1.4"/>
+  <text x="916" y="305" text-anchor="middle" class="tag-s">CLIENT STATE &amp; LOCAL RULES</text>
+  <text x="916" y="324" text-anchor="middle" class="box-t">Zustand + TanStack Query v5</text>
+  <text x="916" y="341" text-anchor="middle" class="box-s">Offline Clinical Screening via Compiled</text>
+  <text x="916" y="357" text-anchor="middle" class="box-s">Rust WebAssembly Module (dawaWasm.ts)</text>
+  <text x="916" y="374" text-anchor="middle" class="box-s">Zero Server Calls for Scanning or</text>
+  <text x="916" y="390" text-anchor="middle" class="box-s">Ugandan Food-Drug Rule Checks</text>
+
+  <rect x="774" y="420" width="284" height="72" rx="7" fill="#ffffff" stroke="#334155" stroke-width="1.4"/>
+  <text x="916" y="440" text-anchor="middle" class="box-t">Offline Browser Persistence</text>
+  <text x="916" y="458" text-anchor="middle" class="box-s">IndexedDB via idb-keyval (src/lib/storage.ts)</text>
+  <text x="916" y="475" text-anchor="middle" class="box-s">Local Cabinet, Scan History &amp; Schedules</text>
+
+  <rect x="774" y="506" width="284" height="50" rx="7" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.2"/>
+  <text x="916" y="527" text-anchor="middle" class="box-t">Desktop &amp; Clinic Browser Access</text>
+  <text x="916" y="544" text-anchor="middle" class="box-s">Cross-Platform Review &amp; Regimen Entry</text>
+
+  <!-- ==================== CONNECTORS ==================== -->
+  <!-- Shared -> Left (Android) -->
+  <line x1="392" y1="188" x2="328" y2="232" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+  <line x1="392" y1="340" x2="328" y2="255" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-g)"/>
+  <line x1="392" y1="490" x2="328" y2="456" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- Shared -> Right (Web) -->
+  <line x1="708" y1="188" x2="772" y2="232" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arr-b)"/>
+  <line x1="708" y1="340" x2="772" y2="340" stroke="#047857" stroke-width="1.8" marker-end="url(#arr-g)"/>
+  <line x1="708" y1="490" x2="772" y2="456" stroke="#1e293b" stroke-width="1.8" marker-end="url(#arr)"/>
+
+  <!-- Internal vertical flow: Android -->
+  <line x1="184" y1="184" x2="184" y2="196" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="184" y1="272" x2="184" y2="284" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="184" y1="406" x2="184" y2="418" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="184" y1="492" x2="184" y2="504" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+  <!-- Internal vertical flow: Web -->
+  <line x1="916" y1="184" x2="916" y2="196" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="916" y1="272" x2="916" y2="284" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="916" y1="406" x2="916" y2="418" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="916" y1="492" x2="916" y2="504" stroke="#1e293b" stroke-width="1.5" marker-end="url(#arr)"/>
 </svg>

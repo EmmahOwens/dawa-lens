@@ -37,7 +37,7 @@
 
   <!-- Neural HTR Container (Stages 2-4) -->
   <rect x="238" y="68" width="560" height="222" rx="10" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.8" stroke-dasharray="6,4"/>
-  <text x="518" y="88" text-anchor="middle" class="tag">ON-DEVICE QUANTIZED NEURAL HTR MODEL (INT8 ONNX, TARGET &lt;= 15 MB)</text>
+  <text x="518" y="88" text-anchor="middle" class="tag">ON-DEVICE QUANTIZED NEURAL HTR (ONNX RUNTIME ANDROID / WEB, INT8 &lt;= 15 MB)</text>
 
   <!-- Stage 2: CNN Backbone -->
   <rect x="254" y="102" width="168" height="172" rx="8" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>

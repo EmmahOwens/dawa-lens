@@ -932,4 +932,55 @@ object ScheduleLogic {
         }
         return invalid
     }
+
+    /**
+     * Distributes `frequency` (1..6) daily doses evenly across 24 hours starting at `startTime`
+     * ("HH:mm"). Index order is preserved so slot 0 always stays the starting time even across
+     * midnight wrap-around (e.g., "22:00" at 2x -> ["22:00", "10:00"]).
+     */
+    fun distributeScheduleTimes(startTime: String, frequency: Int): List<String> {
+        val parts = startTime.trim().split(":")
+        val parsedH = parts.getOrNull(0)?.toIntOrNull()
+        val parsedM = parts.getOrNull(1)?.toIntOrNull()
+        val valid = parts.size == 2 &&
+            parsedH != null && parsedM != null &&
+            parsedH in 0..23 && parsedM in 0..59
+        val h = if (valid) parsedH!! else 8
+        val m = if (valid) parsedM!! else 0
+        val count = frequency.coerceIn(1, 6)
+        val intervalMinutes = (24.0 * 60.0) / count
+        return (0 until count).map { i ->
+            val totalMins = ((h * 60 + m + (i * intervalMinutes).roundToInt()) % 1440 + 1440) % 1440
+            String.format(Locale.US, "%02d:%02d", totalMins / 60, totalMins % 60)
+        }
+    }
+
+    /**
+     * Formats a 24h "HH:mm" string into 12-hour display format (e.g., "08:00 AM", "04:30 PM"),
+     * matching `src/components/ui/time-picker.tsx`. Falls back to "08:00 AM" if blank/invalid.
+     */
+    fun formatTime12Hour(hhMm: String): String {
+        val parts = hhMm.trim().split(":")
+        val parsedH = parts.getOrNull(0)?.toIntOrNull()
+        val parsedM = parts.getOrNull(1)?.toIntOrNull()
+        val valid = parts.size == 2 &&
+            parsedH != null && parsedM != null &&
+            parsedH in 0..23 && parsedM in 0..59
+        val hours = if (valid) parsedH!! else 8
+        val minutes = if (valid) parsedM!! else 0
+        val period = if (hours >= 12) "PM" else "AM"
+        val hours12 = (hours % 12).let { if (it == 0) 12 else it }
+        return String.format(Locale.US, "%02d:%02d %s", hours12, minutes, period)
+    }
+
+    /**
+     * Human-readable spacing between doses for a given daily frequency (e.g., 3 -> "8h", 5 -> "4h 48m").
+     */
+    fun formatIntervalSummary(frequency: Int): String {
+        val count = frequency.coerceIn(1, 6)
+        val totalMins = (1440.0 / count).roundToInt()
+        val h = totalMins / 60
+        val m = totalMins % 60
+        return if (m == 0) "${h}h" else "${h}h ${m}m"
+    }
 }

@@ -542,4 +542,46 @@ class ScheduleLogicTest {
         assertTrue(result.slots[0].isActioned)
         assertNull(result.overallNextSlot)
     }
+
+    // ─── Schedule Distribution & 12h Formatting ──────────────────────────────
+
+    @Test
+    fun distributeScheduleTimes_autoFillsEvenlyAndPreservesStartSlot() {
+        assertEquals(listOf("08:00"), ScheduleLogic.distributeScheduleTimes("08:00", 1))
+        assertEquals(listOf("08:00", "20:00"), ScheduleLogic.distributeScheduleTimes("08:00", 2))
+        assertEquals(listOf("08:00", "16:00", "00:00"), ScheduleLogic.distributeScheduleTimes("08:00", 3))
+        assertEquals(listOf("07:30", "13:30", "19:30", "01:30"), ScheduleLogic.distributeScheduleTimes("07:30", 4))
+        assertEquals(
+            listOf("08:00", "12:48", "17:36", "22:24", "03:12"),
+            ScheduleLogic.distributeScheduleTimes("08:00", 5),
+        )
+        assertEquals(
+            listOf("06:00", "10:00", "14:00", "18:00", "22:00", "02:00"),
+            ScheduleLogic.distributeScheduleTimes("06:00", 6),
+        )
+        // Wrap-around preserves start time at index 0 rather than sorting
+        assertEquals(listOf("22:00", "10:00"), ScheduleLogic.distributeScheduleTimes("22:00", 2))
+        // Blank/invalid input falls back to 08:00
+        assertEquals(listOf("08:00", "20:00"), ScheduleLogic.distributeScheduleTimes("", 2))
+        assertEquals(listOf("08:00", "20:00"), ScheduleLogic.distributeScheduleTimes("99:99", 2))
+    }
+
+    @Test
+    fun formatTime12Hour_converts24hToDisplayFormat() {
+        assertEquals("12:00 AM", ScheduleLogic.formatTime12Hour("00:00"))
+        assertEquals("08:00 AM", ScheduleLogic.formatTime12Hour("08:00"))
+        assertEquals("12:00 PM", ScheduleLogic.formatTime12Hour("12:00"))
+        assertEquals("04:30 PM", ScheduleLogic.formatTime12Hour("16:30"))
+        assertEquals("11:59 PM", ScheduleLogic.formatTime12Hour("23:59"))
+        assertEquals("08:00 AM", ScheduleLogic.formatTime12Hour(""))
+    }
+
+    @Test
+    fun formatIntervalSummary_returnsReadableDuration() {
+        assertEquals("12h", ScheduleLogic.formatIntervalSummary(2))
+        assertEquals("8h", ScheduleLogic.formatIntervalSummary(3))
+        assertEquals("6h", ScheduleLogic.formatIntervalSummary(4))
+        assertEquals("4h 48m", ScheduleLogic.formatIntervalSummary(5))
+        assertEquals("4h", ScheduleLogic.formatIntervalSummary(6))
+    }
 }

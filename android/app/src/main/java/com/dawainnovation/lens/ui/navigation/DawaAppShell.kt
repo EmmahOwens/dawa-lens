@@ -1,6 +1,8 @@
 package com.dawainnovation.lens.ui.navigation
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -26,22 +28,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -102,8 +97,8 @@ import com.dawainnovation.lens.ui.components.FloatingBottomDock
 import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
 import com.dawainnovation.lens.ui.components.StackedFrostedToastOverlay
-import com.dawainnovation.lens.ui.components.backdropBlurSource
-import com.dawainnovation.lens.ui.components.rememberBackdropBlurState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -336,65 +331,21 @@ fun DawaAppShell(
         scopedReminders.count { it.enabled && it.id !in loggedIds }
     }
 
-    val backdropBlurState = rememberBackdropBlurState()
-    var flingPulseKey by remember { mutableIntStateOf(0) }
-    val backdropNestedScroll = remember(backdropBlurState) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (available != Offset.Zero) {
-                    backdropBlurState.invalidateAll()
-                }
-                return Offset.Zero
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (consumed != Offset.Zero || available != Offset.Zero) {
-                    backdropBlurState.invalidateAll()
-                }
-                return Offset.Zero
-            }
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                flingPulseKey++
-                return Velocity.Zero
-            }
-
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                flingPulseKey++
-                return Velocity.Zero
-            }
-        }
+    val isLowRam = remember(context) {
+        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
     }
-
-    LaunchedEffect(flingPulseKey, backdropBlurState) {
-        if (flingPulseKey > 0) {
-            val startNanos = System.nanoTime()
-            while (System.nanoTime() - startNanos < 1_500_000_000L) {
-                withFrameNanos { backdropBlurState.invalidateAll() }
-            }
-        }
-    }
+    val hazeState = rememberHazeState(blurEnabled = !isLowRam)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
-            .nestedScroll(backdropNestedScroll),
+            .background(palette.background),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .backdropBlurSource(
-                    state = backdropBlurState,
-                    backgroundColor = palette.background,
-                )
+                .hazeSource(state = hazeState)
+                .background(palette.background)
                 .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding()),
         ) {
             if (!isFullScreen) {
@@ -691,14 +642,14 @@ fun DawaAppShell(
             modifier = Modifier.align(Alignment.BottomEnd),
         )
 
-        // Floating Frosted Capsule Bottom Dock with live GPU backdrop blur
+        // Floating Frosted Capsule Bottom Dock with live GPU backdrop blur (Haze)
         FloatingBottomDock(
             currentRoute = currentRoute.substringBefore("?"),
             pendingReminderCount = pendingReminderCount,
             haptics = shellViewModel.haptics,
             onNavigate = { route -> navigateSingleTop(navController, route) },
             modifier = Modifier.align(Alignment.BottomCenter),
-            backdropBlurState = backdropBlurState,
+            hazeState = hazeState,
         )
 
         // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")

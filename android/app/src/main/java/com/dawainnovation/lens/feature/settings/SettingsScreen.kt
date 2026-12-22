@@ -897,26 +897,35 @@ fun SettingsScreen(
                             DropdownOption("SYSTEM", "Match System", dotColor = tones.sapphire),
                         )
                     }
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        SettingsIconTile(
-                            icon = if (palette.isDark) DawaIcons.Moon else DawaIcons.Sun,
-                            accent = tones.ochre,
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Theme Mode",
-                                style = typo.titleSmall,
-                                color = palette.foreground,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            SettingsIconTile(
+                                icon = if (palette.isDark) DawaIcons.Moon else DawaIcons.Sun,
+                                accent = tones.ochre,
                             )
-                            Text(
-                                text = "Surface brightness preference",
-                                style = typo.bodySmall,
-                                color = palette.mutedForeground,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Theme Mode",
+                                    style = typo.titleSmall,
+                                    color = palette.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "Surface brightness preference",
+                                    style = typo.bodySmall,
+                                    color = palette.mutedForeground,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         EditorialFilterDropdown(
                             options = themeOptions,
@@ -927,6 +936,7 @@ fun SettingsScreen(
                             },
                             prefixLabel = null,
                             leadingIcon = if (palette.isDark) DawaIcons.Moon else DawaIcons.Sun,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
@@ -1168,6 +1178,9 @@ fun SettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
@@ -1181,11 +1194,15 @@ fun SettingsScreen(
                                         text = "Daily Wellness Reminders",
                                         style = typo.titleSmall,
                                         color = palette.foreground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 Text(
                                     text = "7 TOUCHPOINTS",
                                     style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = tones.sage),
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
 
