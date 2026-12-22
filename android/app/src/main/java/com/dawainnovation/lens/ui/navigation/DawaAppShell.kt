@@ -36,17 +36,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -109,6 +102,8 @@ import com.dawainnovation.lens.ui.components.FloatingBottomDock
 import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
 import com.dawainnovation.lens.ui.components.StackedFrostedToastOverlay
+import com.dawainnovation.lens.ui.components.backdropBlurSource
+import com.dawainnovation.lens.ui.components.rememberBackdropBlurState
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -341,18 +336,16 @@ fun DawaAppShell(
         scopedReminders.count { it.enabled && it.id !in loggedIds }
     }
 
-    val backdropLayer = rememberGraphicsLayer()
-    var backdropRootOffset by remember { mutableStateOf(Offset.Zero) }
-    var backdropDrawTick by remember { mutableIntStateOf(0) }
-    var backdropPulseKey by remember { mutableIntStateOf(0) }
-    val backdropNestedScroll = remember {
+    val backdropBlurState = rememberBackdropBlurState()
+    var flingPulseKey by remember { mutableIntStateOf(0) }
+    val backdropNestedScroll = remember(backdropBlurState) {
         object : NestedScrollConnection {
             override fun onPreScroll(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
                 if (available != Offset.Zero) {
-                    backdropDrawTick++
+                    backdropBlurState.invalidateAll()
                 }
                 return Offset.Zero
             }
@@ -363,44 +356,29 @@ fun DawaAppShell(
                 source: NestedScrollSource,
             ): Offset {
                 if (consumed != Offset.Zero || available != Offset.Zero) {
-                    backdropDrawTick++
+                    backdropBlurState.invalidateAll()
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                backdropPulseKey++
+                flingPulseKey++
                 return Velocity.Zero
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                backdropPulseKey++
+                flingPulseKey++
                 return Velocity.Zero
             }
         }
     }
 
-    LaunchedEffect(backdropPulseKey) {
-        if (backdropPulseKey > 0) {
+    LaunchedEffect(flingPulseKey, backdropBlurState) {
+        if (flingPulseKey > 0) {
             val startNanos = System.nanoTime()
-            while (System.nanoTime() - startNanos < 450_000_000L) {
-                withFrameNanos { backdropDrawTick++ }
+            while (System.nanoTime() - startNanos < 1_500_000_000L) {
+                withFrameNanos { backdropBlurState.invalidateAll() }
             }
-        }
-    }
-
-    LaunchedEffect(
-        currentRoute,
-        palette.isDark,
-        allReminders.size,
-        allDoseLogs.size,
-        patients.size,
-        prefs.selectedPatientId,
-        statusToast,
-    ) {
-        val startNanos = System.nanoTime()
-        while (System.nanoTime() - startNanos < 900_000_000L) {
-            withFrameNanos { backdropDrawTick++ }
         }
     }
 
@@ -408,35 +386,15 @@ fun DawaAppShell(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.background)
-            .nestedScroll(backdropNestedScroll)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
-                        backdropPulseKey++
-                    }
-                }
-            },
+            .nestedScroll(backdropNestedScroll),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .onGloballyPositioned { coords ->
-                    backdropRootOffset = coords.positionInWindow()
-                }
-                .drawWithContent {
-                    // Reading backdropDrawTick ensures Compose re-records the backdrop layer during scroll
-                    val recordTick = backdropDrawTick
-                    if (recordTick >= 0 && size.width > 0f && size.height > 0f) {
-                        backdropLayer.record {
-                            drawRect(color = palette.background)
-                            this@drawWithContent.drawContent()
-                        }
-                        drawLayer(backdropLayer)
-                    } else {
-                        this@drawWithContent.drawContent()
-                    }
-                }
+                .backdropBlurSource(
+                    state = backdropBlurState,
+                    backgroundColor = palette.background,
+                )
                 .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding()),
         ) {
             if (!isFullScreen) {
@@ -740,9 +698,7 @@ fun DawaAppShell(
             haptics = shellViewModel.haptics,
             onNavigate = { route -> navigateSingleTop(navController, route) },
             modifier = Modifier.align(Alignment.BottomCenter),
-            backdropLayer = backdropLayer,
-            backdropRootOffset = backdropRootOffset,
-            backdropTickProvider = { backdropDrawTick },
+            backdropBlurState = backdropBlurState,
         )
 
         // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")

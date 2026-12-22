@@ -1040,8 +1040,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/vercel.json": {
-    "mtime": 1790341527.744266,
-    "ast_hash": "ffe804622fa507331e59d36cba57c1fd",
+    "mtime": 1797860035.6872768,
+    "ast_hash": "4d7ba475493ff0361f2b69c2e9105cb6",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/vite.config.ts": {
@@ -4705,8 +4705,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/ShellComponents.kt": {
-    "mtime": 1797857178.7298808,
-    "ast_hash": "ae3336d3a67fb02349e560ea76aa5bc6",
+    "mtime": 1797926074.6315868,
+    "ast_hash": "2d34338913fe00053761b4815419cde9",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/components/UiversePrimitives.kt": {
@@ -4720,8 +4720,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/navigation/DawaAppShell.kt": {
-    "mtime": 1797857995.0865207,
-    "ast_hash": "33655d42b0ce81020531febbd3566813",
+    "mtime": 1797926074.6515493,
+    "ast_hash": "b814ef028f0a911342f0b36366559382",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/ui/theme/DawaColors.kt": {
