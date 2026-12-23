@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   ArrowRight,
   Info,
+  Calendar,
 } from "@/lib/icons";
 import { useApp } from "@/contexts/AppContext";
 import { usePatientScope } from "@/hooks/usePatientScope";
@@ -29,6 +30,13 @@ import { useEffect, useState, useMemo } from "react";
 import { toast } from "sonner";
 import AchievementOverlay from "@/components/AchievementOverlay";
 import { DashboardBanner } from "@/components/DashboardBanner";
+import {
+  computeHolidayRefillAdvisory,
+  dismissSpecialDayToday,
+  getSpecialDayPrefs,
+  isSpecialDayDismissedToday,
+  resolveSpecialDayForDate,
+} from "@/services/specialDaysService";
 import { FeatureSlideshow } from "@/components/FeatureSlideshow";
 import { calculateRefillStatus, RefillStatus } from "@/services/refillService";
 import { calculateNextDose } from "@/services/reminderService";
@@ -76,6 +84,7 @@ export default function Dashboard() {
   } = useApp();
   const { t } = useTranslation();
   const [showAchievement, setShowAchievement] = useState(false);
+  const [specialDayDismissed, setSpecialDayDismissed] = useState(() => isSpecialDayDismissedToday());
 
   const {
     scopedMedicines,
@@ -122,6 +131,32 @@ export default function Dashboard() {
       }),
     []
   );
+
+  const specialDayPrefs = useMemo(() => getSpecialDayPrefs(), []);
+
+  const todaySpecialDay = useMemo(() => {
+    if (!specialDayPrefs.greetingsEnabled) return null;
+    return resolveSpecialDayForDate({
+      date: new Date(),
+      userName: userProfile?.name,
+      userDateOfBirth: userProfile?.dateOfBirth,
+      patients,
+      conditions: userProfile?.conditions,
+      medicineNames: scopedMedicines.map((m) => `${m.name} ${m.genericName || ""}`),
+      region: specialDayPrefs.region,
+      customEvents: specialDayPrefs.customEvents,
+    });
+  }, [specialDayPrefs, userProfile, patients, scopedMedicines]);
+
+  const holidayRefillAdvisory = useMemo(() => {
+    if (!specialDayPrefs.greetingsEnabled) return null;
+    return computeHolidayRefillAdvisory(scopedMedicines, scopedReminders, {
+      region: specialDayPrefs.region,
+      customEvents: specialDayPrefs.customEvents,
+    });
+  }, [specialDayPrefs, scopedMedicines, scopedReminders]);
+
+  const activeBannerSpecialDay = specialDayDismissed ? null : todaySpecialDay;
 
   const quickActions = [
     { icon: Camera, label: t("dashboard.quick_scan"), to: "/scan" },
@@ -257,8 +292,12 @@ export default function Dashboard() {
         <div className="flex items-end justify-between gap-4 mb-4">
           <div className="min-w-0">
             <EditorialEyebrow
-              label={`${greetingInfo.text} · ${formattedToday}`}
-              dotColor="bg-primary"
+              label={
+                todaySpecialDay
+                  ? `${todaySpecialDay.emoji} ${todaySpecialDay.shortGreeting} · ${formattedToday}`
+                  : `${greetingInfo.text} · ${formattedToday}`
+              }
+              dotColor={todaySpecialDay ? "bg-amber-500" : "bg-primary"}
               className="mb-2"
             />
             <h1 className="editorial-display text-[34px] sm:text-[44px] font-medium text-foreground leading-[0.98] tracking-[-0.038em] truncate">
@@ -305,6 +344,36 @@ export default function Dashboard() {
 
       {/* 3. AI Health Insight Card */}
       <AIInsightCard adherencePercent={adherencePercent} />
+
+      {/* Pre-Holiday Refill & Pharmacy Closure Advisory */}
+      {holidayRefillAdvisory && (
+        <div className="mb-6 editorial-card border-amber-500/40 bg-amber-50/60 dark:bg-amber-950/20 p-4 sm:p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-600 dark:text-amber-400 shrink-0">
+              <Calendar size={17} />
+            </div>
+            <div className="min-w-0">
+              <p className="editorial-mono text-[10px] uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                {holidayRefillAdvisory.holidayEmoji} {holidayRefillAdvisory.holidayTitle} in {holidayRefillAdvisory.daysUntilHoliday}d
+              </p>
+              <p className="text-[13px] text-foreground truncate">
+                Refill before holiday closures:{" "}
+                {holidayRefillAdvisory.affectedMedicines.slice(0, 2).join(", ")}
+                {holidayRefillAdvisory.affectedMedicines.length > 2
+                  ? ` +${holidayRefillAdvisory.affectedMedicines.length - 2}`
+                  : ""}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate("/medvault")}
+            className="min-h-[36px] px-4 rounded-full bg-amber-600 hover:bg-amber-700 text-white text-[12px] font-medium active:scale-95 transition-all shrink-0"
+          >
+            Refill
+          </button>
+        </div>
+      )}
 
       {/* 4. Critical Stock & Refill Alerts */}
       {refillStatuses.length > 0 && (
@@ -705,7 +774,13 @@ export default function Dashboard() {
       </div>
 
       {/* 8. Wellness Pulse */}
-      <DashboardBanner />
+      <DashboardBanner
+        specialDay={activeBannerSpecialDay}
+        onDismissSpecialDay={() => {
+          dismissSpecialDayToday();
+          setSpecialDayDismissed(true);
+        }}
+      />
 
       {/* 9. Discover & Learn */}
       <div className="mb-8">

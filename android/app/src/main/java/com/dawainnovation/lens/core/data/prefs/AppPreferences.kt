@@ -32,6 +32,9 @@ data class UserPrefsSnapshot(
     val guardianEnabled: Boolean = true,
     val lastSyncTimestamp: String? = null,
     val fcmToken: String? = null,
+    val specialDayGreetingsEnabled: Boolean = true,
+    val specialDayCalendarSyncEnabled: Boolean = false,
+    val specialDayRegion: String = "AUTO",
 )
 
 @Singleton
@@ -51,6 +54,9 @@ class AppPreferences @Inject constructor(
         val GUARDIAN_ENABLED = booleanPreferencesKey("med_guardian_enabled")
         val LAST_SYNC = stringPreferencesKey("med_last_sync")
         val FCM_TOKEN = stringPreferencesKey("med_fcm_token")
+        val SPECIAL_DAY_GREETINGS = booleanPreferencesKey("med_special_day_greetings")
+        val SPECIAL_DAY_CALENDAR_SYNC = booleanPreferencesKey("med_special_day_calendar_sync")
+        val SPECIAL_DAY_REGION = stringPreferencesKey("med_special_day_region")
     }
 
     val prefsFlow: Flow<UserPrefsSnapshot> = context.dataStore.data.map { p ->
@@ -71,6 +77,9 @@ class AppPreferences @Inject constructor(
             guardianEnabled = p[Keys.GUARDIAN_ENABLED] ?: true,
             lastSyncTimestamp = p[Keys.LAST_SYNC],
             fcmToken = p[Keys.FCM_TOKEN],
+            specialDayGreetingsEnabled = p[Keys.SPECIAL_DAY_GREETINGS] ?: true,
+            specialDayCalendarSyncEnabled = p[Keys.SPECIAL_DAY_CALENDAR_SYNC] ?: false,
+            specialDayRegion = p[Keys.SPECIAL_DAY_REGION] ?: "AUTO",
         )
     }
 
@@ -138,7 +147,135 @@ class AppPreferences @Inject constructor(
         context.dataStore.edit { it[Keys.FCM_TOKEN] = token }
     }
 
+    suspend fun setSpecialDayGreetingsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SPECIAL_DAY_GREETINGS] = enabled }
+        SpecialDayPrefsMirror.saveSettings(context, greetingsEnabled = enabled)
+    }
+
+    suspend fun setSpecialDayCalendarSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SPECIAL_DAY_CALENDAR_SYNC] = enabled }
+        SpecialDayPrefsMirror.saveSettings(context, calendarSyncEnabled = enabled)
+    }
+
+    suspend fun setSpecialDayRegion(regionCode: String) {
+        context.dataStore.edit { it[Keys.SPECIAL_DAY_REGION] = regionCode }
+        SpecialDayPrefsMirror.saveSettings(context, regionCode = regionCode)
+    }
+
     suspend fun clearAll() {
         context.dataStore.edit { it.clear() }
+        SpecialDayPrefsMirror.clearProfile(context)
+    }
+}
+
+/**
+ * Direct-Boot-safe SharedPreferences mirror so `NativeAlarmManager` can resolve birthdays and
+ * regional holiday greetings offline without unlocking Room or DataStore.
+ */
+object SpecialDayPrefsMirror {
+    private const val PREFS_NAME = "dawa_special_day_prefs"
+
+    private fun prefs(context: Context) =
+        (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            context.createDeviceProtectedStorageContext()
+        } else {
+            context
+        }).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun saveSettings(
+        context: Context,
+        greetingsEnabled: Boolean? = null,
+        calendarSyncEnabled: Boolean? = null,
+        regionCode: String? = null,
+    ) {
+        val editor = prefs(context).edit()
+        greetingsEnabled?.let { editor.putBoolean("greetings_enabled", it) }
+        calendarSyncEnabled?.let { editor.putBoolean("calendar_sync_enabled", it) }
+        regionCode?.let { editor.putString("region_code", it) }
+        editor.apply()
+    }
+
+    fun isGreetingsEnabled(context: Context): Boolean =
+        runCatching { prefs(context).getBoolean("greetings_enabled", true) }.getOrDefault(true)
+
+    fun isCalendarSyncEnabled(context: Context): Boolean =
+        runCatching { prefs(context).getBoolean("calendar_sync_enabled", false) }.getOrDefault(false)
+
+    fun getRegionCode(context: Context): String =
+        runCatching { prefs(context).getString("region_code", "AUTO") ?: "AUTO" }.getOrDefault("AUTO")
+
+    fun saveUserProfile(context: Context, firstName: String?, dateOfBirth: String?) {
+        runCatching {
+            prefs(context).edit()
+                .putString("user_first_name", firstName?.trim().orEmpty())
+                .putString("user_dob", dateOfBirth?.trim().orEmpty())
+                .apply()
+        }
+    }
+
+    fun getUserFirstName(context: Context): String? =
+        runCatching { prefs(context).getString("user_first_name", null)?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    fun getUserDob(context: Context): String? =
+        runCatching { prefs(context).getString("user_dob", null)?.takeIf { it.isNotBlank() } }.getOrNull()
+
+    fun saveFamilyDobs(context: Context, members: List<com.dawainnovation.lens.core.util.FamilyBirthdayInput>) {
+        runCatching {
+            val arr = org.json.JSONArray()
+            members.forEach { m ->
+                val dob = m.dateOfBirth?.trim()
+                if (!dob.isNullOrEmpty()) {
+                    arr.put(
+                        org.json.JSONObject().apply {
+                            put("id", m.id)
+                            put("name", m.name)
+                            put("dob", dob)
+                        }
+                    )
+                }
+            }
+            prefs(context).edit().putString("family_dobs_json", arr.toString()).apply()
+        }
+    }
+
+    fun getFamilyDobs(context: Context): List<com.dawainnovation.lens.core.util.FamilyBirthdayInput> =
+        runCatching {
+            val raw = prefs(context).getString("family_dobs_json", null) ?: return@runCatching emptyList()
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id")
+                    val name = obj.optString("name")
+                    val dob = obj.optString("dob")
+                    if (id.isNotBlank() && dob.isNotBlank()) {
+                        add(com.dawainnovation.lens.core.util.FamilyBirthdayInput(id, name, dob))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+
+    fun isDismissedForDay(context: Context, dayKey: String): Boolean =
+        runCatching { prefs(context).getString("dismissed_day_key", null) == dayKey }.getOrDefault(false)
+
+    fun markDismissedForDay(context: Context, dayKey: String) {
+        runCatching { prefs(context).edit().putString("dismissed_day_key", dayKey).apply() }
+    }
+
+    fun hasShownBirthdayDialogForYear(context: Context, year: Int): Boolean =
+        runCatching { prefs(context).getInt("birthday_dialog_year", -1) == year }.getOrDefault(false)
+
+    fun markBirthdayDialogShownForYear(context: Context, year: Int) {
+        runCatching { prefs(context).edit().putInt("birthday_dialog_year", year).apply() }
+    }
+
+    fun clearProfile(context: Context) {
+        runCatching {
+            prefs(context).edit()
+                .remove("user_first_name")
+                .remove("user_dob")
+                .remove("family_dobs_json")
+                .apply()
+        }
     }
 }

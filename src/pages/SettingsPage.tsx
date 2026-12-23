@@ -25,6 +25,9 @@ import {
   Activity,
   ArrowRight,
   LogOut,
+  Calendar,
+  Upload,
+  Plus,
 } from "@/lib/icons";
 import { toast as sonnerToast } from "sonner";
 import { soundService } from "@/services/soundService";
@@ -54,6 +57,14 @@ import { useMoodTheme, MOOD_THEME_META, type MoodLevel } from "@/hooks/useMoodTh
 import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { NativeService } from "@/services/nativeService";
 import { NotificationSoundSettings } from "@/components/settings/NotificationSoundSettings";
+import {
+  SPECIAL_DAY_REGION_OPTIONS,
+  getSpecialDayPrefs,
+  parseIcsCalendar,
+  saveSpecialDayPrefs,
+  type SpecialDayPrefs,
+  type SpecialDayRegion,
+} from "@/services/specialDaysService";
 import {
   EDITORIAL_EASE,
   EditorialEyebrow,
@@ -343,6 +354,69 @@ export default function SettingsPage() {
     sonnerToast.info(sample.title, {
       description: sample.body,
       duration: 5000,
+    });
+  };
+
+  const [specialDayPrefs, setSpecialDayPrefs] = useState<SpecialDayPrefs>(() => getSpecialDayPrefs());
+  const [newEventTitle, setNewEventTitle] = useState("");
+  const [newEventDate, setNewEventDate] = useState("");
+  const icsInputRef = useRef<HTMLInputElement | null>(null);
+
+  const updateSpecialDayPrefs = (next: SpecialDayPrefs) => {
+    setSpecialDayPrefs(next);
+    saveSpecialDayPrefs(next);
+  };
+
+  const handleImportIcs = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const imported = parseIcsCalendar(text);
+      if (imported.length === 0) {
+        sonnerToast.warning("No calendar events found in this .ics file.");
+        return;
+      }
+      const existingKeys = new Set(
+        specialDayPrefs.customEvents.map((e) => `${e.title.toLowerCase()}-${e.month}-${e.day}`)
+      );
+      const uniqueNew = imported.filter(
+        (e) => !existingKeys.has(`${e.title.toLowerCase()}-${e.month}-${e.day}`)
+      );
+      updateSpecialDayPrefs({
+        ...specialDayPrefs,
+        customEvents: [...specialDayPrefs.customEvents, ...uniqueNew],
+      });
+      sonnerToast.success(`Imported ${uniqueNew.length} local calendar event${uniqueNew.length === 1 ? "" : "s"}.`);
+    } catch {
+      sonnerToast.error("Could not read that .ics calendar file.");
+    }
+  };
+
+  const handleAddCustomDate = () => {
+    const title = newEventTitle.trim();
+    if (!title || !newEventDate) return;
+    const parts = newEventDate.split("-");
+    if (parts.length < 3) return;
+    const month = Number(parts[1]);
+    const day = Number(parts[2]);
+    if (!month || !day) return;
+    updateSpecialDayPrefs({
+      ...specialDayPrefs,
+      customEvents: [
+        ...specialDayPrefs.customEvents,
+        { id: `custom-${Date.now()}`, title, month, day, emoji: "📅" },
+      ],
+    });
+    setNewEventTitle("");
+    setNewEventDate("");
+  };
+
+  const handleRemoveCustomDate = (id: string) => {
+    updateSpecialDayPrefs({
+      ...specialDayPrefs,
+      customEvents: specialDayPrefs.customEvents.filter((e) => e.id !== id),
     });
   };
 
@@ -936,6 +1010,131 @@ export default function SettingsPage() {
                     <ArrowRight size={13} />
                   </span>
                 </button>
+              )}
+            </div>
+          </div>
+        </motion.section>
+
+        {/* Special Days, Birthdays & Local Calendar Sync */}
+        <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
+          <div className="relative z-[2] space-y-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1">
+                <EditorialEyebrow label="Special Days & Calendar" dotColor="bg-amber-500" />
+                <h2 className="editorial-display text-[22px] font-medium text-foreground">
+                  Holiday &amp; Birthday Wishes
+                </h2>
+                <p className="text-[12.5px] text-muted-foreground max-w-xl">
+                  Personalize greetings, Family Hub birthday badges, and pre-holiday refill alerts using your local calendar and profile dates. Everything stays on-device.
+                </p>
+              </div>
+              <Switch
+                checked={specialDayPrefs.greetingsEnabled}
+                onCheckedChange={(checked) =>
+                  updateSpecialDayPrefs({ ...specialDayPrefs, greetingsEnabled: checked })
+                }
+                aria-label="Enable holiday and birthday wishes"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-border/60">
+              <div className="space-y-1.5">
+                <label className="editorial-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Holiday Region
+                </label>
+                <Select
+                  value={specialDayPrefs.region}
+                  onValueChange={(value) =>
+                    updateSpecialDayPrefs({ ...specialDayPrefs, region: value as SpecialDayRegion })
+                  }
+                >
+                  <SelectTrigger className="rounded-xl">
+                    <SelectValue placeholder="Select region" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SPECIAL_DAY_REGION_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.code} value={opt.code}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="editorial-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Import Local Calendar (.ics)
+                </label>
+                <input
+                  ref={icsInputRef}
+                  type="file"
+                  accept=".ics,text/calendar"
+                  onChange={handleImportIcs}
+                  className="hidden"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => icsInputRef.current?.click()}
+                  className="w-full justify-center gap-2 rounded-xl"
+                >
+                  <Upload size={14} />
+                  <span>Import .ics File</span>
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-3 border-t border-border/60">
+              <p className="editorial-mono text-[10px] uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Calendar size={12} /> Personal Dates ({specialDayPrefs.customEvents.length})
+              </p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newEventTitle}
+                  onChange={(e) => setNewEventTitle(e.target.value)}
+                  placeholder="e.g. Treatment Anniversary"
+                  className="flex-1 h-10 rounded-xl border border-border bg-background px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                <input
+                  type="date"
+                  value={newEventDate}
+                  onChange={(e) => setNewEventDate(e.target.value)}
+                  className="h-10 rounded-xl border border-border bg-background px-3 text-[13px] focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                <Button
+                  type="button"
+                  onClick={handleAddCustomDate}
+                  disabled={!newEventTitle.trim() || !newEventDate}
+                  className="h-10 rounded-xl gap-1.5 shrink-0"
+                >
+                  <Plus size={14} />
+                  <span>Add</span>
+                </Button>
+              </div>
+
+              {specialDayPrefs.customEvents.length > 0 && (
+                <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden max-h-48 overflow-y-auto">
+                  {specialDayPrefs.customEvents.map((ev) => (
+                    <div key={ev.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                      <div className="min-w-0 flex items-center gap-2">
+                        <span>{ev.emoji || "📅"}</span>
+                        <span className="text-[13px] font-medium text-foreground truncate">{ev.title}</span>
+                        <span className="editorial-mono text-[10px] text-muted-foreground shrink-0">
+                          {String(ev.month).padStart(2, "0")}-{String(ev.day).padStart(2, "0")}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomDate(ev.id)}
+                        aria-label={`Remove ${ev.title}`}
+                        className="text-muted-foreground hover:text-destructive transition-colors p-1"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>

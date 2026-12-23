@@ -17,7 +17,12 @@ import com.dawainnovation.lens.MainActivity
 import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Reminder
+import com.dawainnovation.lens.core.data.prefs.SpecialDayPrefsMirror
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.util.DeviceCalendarReader
+import com.dawainnovation.lens.core.util.SpecialDayEvent
+import com.dawainnovation.lens.core.util.SpecialDayRegion
+import com.dawainnovation.lens.core.util.SpecialDayResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -61,11 +66,14 @@ class NativeAlarmManager @Inject constructor(
             dayOfYear: Int,
             dayTimeMillis: Long,
             hasActiveReminders: Boolean,
+            specialDay: SpecialDayEvent? = null,
         ): List<EngagementSlot> {
             val evenDay = dayOfYear % 2 == 0
+            val slot1Title = specialDay?.let { "${it.emoji} ${it.shortGreeting}" } ?: "🌟 Daily Health Quote"
+            val slot1Body = specialDay?.notificationBody ?: EngagementQuotesCatalog.getDailyQuote(dayTimeMillis)
             val slots = mutableListOf(
                 EngagementSlot(0, 8, 0, "hydration", "💧 Morning Hydration", EngagementQuotesCatalog.getHydrationQuote(dayTimeMillis, 0)),
-                EngagementSlot(1, 9, 0, "daily_quote", "🌟 Daily Health Quote", EngagementQuotesCatalog.getDailyQuote(dayTimeMillis)),
+                EngagementSlot(1, 9, 0, "daily_quote", slot1Title, slot1Body),
                 EngagementSlot(
                     2,
                     10,
@@ -462,6 +470,17 @@ class NativeAlarmManager @Inject constructor(
         val canExact = canScheduleExactAlarms()
         val now = System.currentTimeMillis()
 
+        val greetingsEnabled = SpecialDayPrefsMirror.isGreetingsEnabled(context)
+        val region = SpecialDayRegion.fromCode(SpecialDayPrefsMirror.getRegionCode(context))
+        val userFirstName = SpecialDayPrefsMirror.getUserFirstName(context)
+        val userDob = SpecialDayPrefsMirror.getUserDob(context)
+        val familyDobs = SpecialDayPrefsMirror.getFamilyDobs(context)
+        val calendarEvents = if (greetingsEnabled && SpecialDayPrefsMirror.isCalendarSyncEnabled(context)) {
+            DeviceCalendarReader.readUpcomingSpecialEvents(context, daysAhead = 4, nowMillis = now)
+        } else {
+            emptyList()
+        }
+
         for (dayOffset in 0..2) {
             val baseCal = java.util.Calendar.getInstance().apply {
                 add(java.util.Calendar.DAY_OF_YEAR, dayOffset)
@@ -470,7 +489,21 @@ class NativeAlarmManager @Inject constructor(
             }
             val dayOfYear = baseCal.get(java.util.Calendar.DAY_OF_YEAR)
             val dayKey = baseCal.get(java.util.Calendar.YEAR) * 1000 + dayOfYear
-            val daySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders)
+            val specialDay = if (greetingsEnabled) {
+                runCatching {
+                    SpecialDayResolver.resolveForDate(
+                        dateMillis = baseCal.timeInMillis,
+                        userFirstName = userFirstName,
+                        userDateOfBirth = userDob,
+                        familyMembers = familyDobs,
+                        region = region,
+                        calendarEvents = calendarEvents,
+                    )
+                }.getOrNull()
+            } else {
+                null
+            }
+            val daySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders, specialDay)
 
             val eveningCheckinId = engagementNotificationId(dayOfYear, 7)
             if (!hasActiveReminders) {
@@ -556,7 +589,26 @@ class NativeAlarmManager @Inject constructor(
         val catchupMinMs = 5L * 60_000L
         val catchupMaxMs = 45L * 60_000L
 
-        val todaySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders)
+        val specialDayToday = if (SpecialDayPrefsMirror.isGreetingsEnabled(context)) {
+            runCatching {
+                val calEvents = if (SpecialDayPrefsMirror.isCalendarSyncEnabled(context)) {
+                    DeviceCalendarReader.readUpcomingSpecialEvents(context, daysAhead = 1, nowMillis = nowMillis)
+                } else {
+                    emptyList()
+                }
+                SpecialDayResolver.resolveForDate(
+                    dateMillis = baseCal.timeInMillis,
+                    userFirstName = SpecialDayPrefsMirror.getUserFirstName(context),
+                    userDateOfBirth = SpecialDayPrefsMirror.getUserDob(context),
+                    familyMembers = SpecialDayPrefsMirror.getFamilyDobs(context),
+                    region = SpecialDayRegion.fromCode(SpecialDayPrefsMirror.getRegionCode(context)),
+                    calendarEvents = calEvents,
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val todaySlots = buildEngagementSlotsForDay(dayOfYear, baseCal.timeInMillis, hasActiveReminders, specialDayToday)
         for (slot in todaySlots) {
             val fireCal = (baseCal.clone() as java.util.Calendar).apply {
                 set(java.util.Calendar.HOUR_OF_DAY, slot.hour)

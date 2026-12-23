@@ -90,15 +90,18 @@ class EdgeHtrEngine @Inject constructor(
 
                 val modelBytes = appContext.assets.open(MODEL_ASSET_PATH).use { it.readBytes() }
                 val env = OrtEnvironment.getEnvironment()
-                val opts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(2)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                val session = OrtSession.SessionOptions().use { opts ->
+                    opts.setIntraOpNumThreads(1)
+                    opts.setInterOpNumThreads(1)
+                    opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+                    env.createSession(modelBytes, opts)
                 }
-                val session = env.createSession(modelBytes, opts)
                 inputName = session.inputNames.firstOrNull() ?: "image"
                 ortEnv = env
                 ortSession = session
                 env to session
+            }.onFailure { err ->
+                DawaTelemetry.recordNonFatal("edge_htr_init", err)
             }.getOrNull()
         }
     }

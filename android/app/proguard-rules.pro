@@ -30,3 +30,7 @@
 
 # ONNX Runtime Android (Edge HTR)
 -keep class ai.onnxruntime.** { *; }
+
+# CameraX
+-keep class androidx.camera.** { *; }
+-keep interface androidx.camera.** { *; }

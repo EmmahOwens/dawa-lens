@@ -67,9 +67,10 @@ fun LottieMoji(
     }
 
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
+    val isAnimating = active && !reducedMotion
     val progress by animateLottieCompositionAsState(
         composition = composition,
-        isPlaying = !reducedMotion,
+        isPlaying = isAnimating,
         iterations = LottieConstants.IterateForever,
         speed = if (active) 1.05f else 0.85f,
     )
@@ -95,7 +96,7 @@ fun LottieMoji(
         } else {
             LottieAnimation(
                 composition = composition,
-                progress = { progress },
+                progress = { if (isAnimating) progress else 0f },
                 enableMergePaths = true,
                 modifier = Modifier.fillMaxSize(),
             )

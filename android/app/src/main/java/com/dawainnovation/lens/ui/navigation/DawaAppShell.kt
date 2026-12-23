@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -101,6 +102,8 @@ import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
 import com.dawainnovation.lens.ui.components.StackedFrostedToastOverlay
 import com.dawainnovation.lens.ui.components.StoreUpdateModal
+import com.dawainnovation.lens.ui.components.liquidGlassBackdropSource
+import com.dawainnovation.lens.ui.components.rememberLiquidGlassBackdropState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.dawainnovation.lens.ui.theme.DawaMotion
@@ -556,7 +559,9 @@ fun DawaAppShell(
     val isLowRam = remember(context) {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
     }
-    val hazeState = rememberHazeState(blurEnabled = !isLowRam)
+    val useNativeLiquidGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val liquidGlassState = rememberLiquidGlassBackdropState()
+    val hazeState = rememberHazeState(blurEnabled = !useNativeLiquidGlass && !isLowRam)
 
     Box(
         modifier = Modifier
@@ -566,7 +571,16 @@ fun DawaAppShell(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(state = hazeState)
+                .then(
+                    when {
+                        isFullScreen -> Modifier
+                        useNativeLiquidGlass -> Modifier.liquidGlassBackdropSource(
+                            state = liquidGlassState,
+                            backgroundColor = palette.background,
+                        )
+                        else -> Modifier.hazeSource(state = hazeState)
+                    }
+                )
                 .background(palette.background)
                 .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding()),
         ) {
@@ -595,13 +609,38 @@ fun DawaAppShell(
             }
 
             Box(modifier = Modifier.weight(1f)) {
+                val onNavigateSmart = remember(navController) { { route: String -> navigateSmart(navController, route) } }
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
-                    enterTransition = { DawaMotion.pageEnter() },
-                    exitTransition = { DawaMotion.pageExit() },
-                    popEnterTransition = { DawaMotion.popEnter() },
-                    popExitTransition = { DawaMotion.popExit() },
+                    enterTransition = {
+                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
+                            DawaMotion.tabEnter()
+                        } else {
+                            DawaMotion.pageEnter()
+                        }
+                    },
+                    exitTransition = {
+                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
+                            DawaMotion.tabExit()
+                        } else {
+                            DawaMotion.pageExit()
+                        }
+                    },
+                    popEnterTransition = {
+                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
+                            DawaMotion.tabEnter()
+                        } else {
+                            DawaMotion.popEnter()
+                        }
+                    },
+                    popExitTransition = {
+                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
+                            DawaMotion.tabExit()
+                        } else {
+                            DawaMotion.popExit()
+                        }
+                    },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     composable("welcome") {
@@ -653,9 +692,9 @@ fun DawaAppShell(
                             alarmManager = shellViewModel.alarmManager,
                             haptics = shellViewModel.haptics,
                             soundManager = shellViewModel.soundManager,
-                            onNavigate = { route -> navigateSmart(navController, route) },
-                            onOpenDawaGpt = { prompt -> dawaGptViewModel.open("dashboard", prompt) },
-                            onOpenPharmacies = { navigateSmart(navController, "pharmacies") },
+                            onNavigate = onNavigateSmart,
+                            onOpenDawaGpt = remember(dawaGptViewModel) { { prompt: String? -> dawaGptViewModel.open("dashboard", prompt) } },
+                            onOpenPharmacies = remember(navController) { { navigateSmart(navController, "pharmacies") } },
                         )
                     }
 
@@ -733,8 +772,8 @@ fun DawaAppShell(
                             onEditReminder = { editId ->
                                 navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
                             },
-                            onOpenMedications = { navigateSmart(navController, "medications") },
-                            onOpenMedVault = { navigateSmart(navController, "medvault") },
+                            onOpenMedications = remember(navController) { { navigateSmart(navController, "medications") } },
+                            onOpenMedVault = remember(navController) { { navigateSmart(navController, "medvault") } },
                         )
                     }
 
@@ -759,7 +798,7 @@ fun DawaAppShell(
                     composable("history") {
                         HistoryScreen(
                             repository = shellViewModel.repository,
-                            onNavigate = { route -> navigateSmart(navController, route) },
+                            onNavigate = onNavigateSmart,
                         )
                     }
 
@@ -816,7 +855,7 @@ fun DawaAppShell(
                         FamilyHubScreen(
                             repository = shellViewModel.repository,
                             haptics = shellViewModel.haptics,
-                            onNavigate = { route -> navigateSmart(navController, route) },
+                            onNavigate = onNavigateSmart,
                         )
                     }
 
@@ -850,7 +889,7 @@ fun DawaAppShell(
 
                     composable("settings") {
                         SettingsScreen(
-                            onNavigate = { route -> navigateSmart(navController, route) },
+                            onNavigate = onNavigateSmart,
                         )
                     }
                 }
@@ -864,14 +903,17 @@ fun DawaAppShell(
             modifier = Modifier.align(Alignment.BottomEnd),
         )
 
-        // Floating Frosted Capsule Bottom Dock with live GPU backdrop blur (Haze)
+        val onNavigateDockRoot = remember(navController) { { route: String -> navigateSingleTop(navController, route) } }
+        val onNavigateSmartRoot = remember(navController) { { route: String -> navigateSmart(navController, route) } }
+        // Floating Frosted Capsule Bottom Dock with 3-tier live liquid-glass backdrop blur
         FloatingBottomDock(
             currentRoute = currentRoute.substringBefore("?"),
             pendingReminderCount = pendingReminderCount,
             haptics = shellViewModel.haptics,
-            onNavigate = { route -> navigateSingleTop(navController, route) },
+            onNavigate = onNavigateDockRoot,
             modifier = Modifier.align(Alignment.BottomCenter),
-            hazeState = hazeState,
+            liquidGlassState = if (useNativeLiquidGlass) liquidGlassState else null,
+            hazeState = if (useNativeLiquidGlass) null else hazeState,
         )
 
         // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")
@@ -885,7 +927,7 @@ fun DawaAppShell(
         DawaGPTSheet(
             currentRoute = currentRoute.substringBefore("?"),
             viewModel = dawaGptViewModel,
-            onNavigate = { route -> navigateSmart(navController, route) },
+            onNavigate = onNavigateSmartRoot,
         )
 
         // Streak Milestone Achievement Celebration Overlay (`AchievementOverlay.tsx` parity)
@@ -944,6 +986,8 @@ fun DawaAppShell(
         )
     }
 }
+
+private val DOCK_ROUTES = setOf("dashboard", "reminders", "history", "settings")
 
 private fun navigateSingleTop(navController: NavHostController, route: String) {
     if (route == "scan") {

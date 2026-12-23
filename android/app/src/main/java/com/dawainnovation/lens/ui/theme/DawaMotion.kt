@@ -33,29 +33,35 @@ object DawaMotion {
     fun <T> tactileSpring(): SpringSpec<T> =
         spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f)
 
+    fun tabEnter(): EnterTransition =
+        fadeIn(animationSpec = tween(140, easing = EditorialOut))
+
+    fun tabExit(): ExitTransition =
+        fadeOut(animationSpec = tween(100, easing = EditorialOut))
+
     fun pageEnter(): EnterTransition =
         slideInHorizontally(
             initialOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() },
-            animationSpec = tween(240, easing = EditorialQuint),
-        ) + fadeIn(animationSpec = tween(200, easing = EditorialOut))
+            animationSpec = tween(190, easing = EditorialQuint),
+        ) + fadeIn(animationSpec = tween(150, easing = EditorialOut))
 
     fun pageExit(): ExitTransition =
         slideOutHorizontally(
             targetOffsetX = { fullWidth -> -(fullWidth * 0.05f).toInt() },
-            animationSpec = tween(210, easing = EditorialQuint),
-        ) + fadeOut(animationSpec = tween(160, easing = EditorialOut))
+            animationSpec = tween(150, easing = EditorialQuint),
+        ) + fadeOut(animationSpec = tween(120, easing = EditorialOut))
 
     fun popEnter(): EnterTransition =
         slideInHorizontally(
             initialOffsetX = { fullWidth -> -(fullWidth * 0.06f).toInt() },
-            animationSpec = tween(230, easing = EditorialQuint),
-        ) + fadeIn(animationSpec = tween(190, easing = EditorialOut))
+            animationSpec = tween(180, easing = EditorialQuint),
+        ) + fadeIn(animationSpec = tween(140, easing = EditorialOut))
 
     fun popExit(): ExitTransition =
         slideOutHorizontally(
             targetOffsetX = { fullWidth -> (fullWidth * 0.08f).toInt() },
-            animationSpec = tween(220, easing = EditorialQuint),
-        ) + fadeOut(animationSpec = tween(170, easing = EditorialOut))
+            animationSpec = tween(140, easing = EditorialQuint),
+        ) + fadeOut(animationSpec = tween(110, easing = EditorialOut))
 
     fun isReducedMotion(context: Context): Boolean {
         return try {

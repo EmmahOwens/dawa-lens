@@ -240,7 +240,7 @@ dependencies {
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
     implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
-    compileOnly("com.google.guava:guava:32.1.3-android")
+    implementation("com.google.guava:guava:32.1.3-android")
 
     // MapLibre & Lottie
     implementation(libs.maplibre.android)

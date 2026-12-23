@@ -1,6 +1,8 @@
 package com.dawainnovation.lens
 
 import android.app.Application
+import androidx.camera.camera2.Camera2Config
+import androidx.camera.core.CameraXConfig
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.dawainnovation.lens.adherence.AlarmReceiver
@@ -13,7 +15,7 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
 @HiltAndroidApp
-class DawaLensApplication : Application(), Configuration.Provider {
+class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig.Provider {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
@@ -22,6 +24,8 @@ class DawaLensApplication : Application(), Configuration.Provider {
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
+
+    override fun getCameraXConfig(): CameraXConfig = Camera2Config.defaultConfig()
 
     override fun onCreate() {
         super.onCreate()

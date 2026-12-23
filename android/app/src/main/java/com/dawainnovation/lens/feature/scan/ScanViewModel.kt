@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -40,8 +41,11 @@ import kotlinx.serialization.json.jsonPrimitive
 import retrofit2.HttpException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.Period
+import java.util.Calendar
+import java.util.Locale
 import javax.inject.Inject
 import kotlin.math.max
 
@@ -128,8 +132,18 @@ class ScanViewModel @Inject constructor(
         val dobRaw = repository.userProfile.value?.dateOfBirth?.trim().orEmpty()
         if (dobRaw.length >= 10) {
             return runCatching {
-                val dob = LocalDate.parse(dobRaw.take(10))
-                val years = Period.between(dob, LocalDate.now()).years
+                val years = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val dob = LocalDate.parse(dobRaw.take(10))
+                    Period.between(dob, LocalDate.now()).years
+                } else {
+                    val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dobRaw.take(10))
+                        ?: return@runCatching null
+                    val dobCal = Calendar.getInstance().apply { time = parsed }
+                    val nowCal = Calendar.getInstance()
+                    var y = nowCal.get(Calendar.YEAR) - dobCal.get(Calendar.YEAR)
+                    if (nowCal.get(Calendar.DAY_OF_YEAR) < dobCal.get(Calendar.DAY_OF_YEAR)) y--
+                    y
+                }
                 if (years in 1..120) years.toString() else null
             }.getOrNull()
         }
@@ -176,7 +190,7 @@ class ScanViewModel @Inject constructor(
                 !edgeResult.parsedSchedule.confirmationPrompt.isNullOrBlank()
             )
         val ocrText = when {
-            hasStrongEdgeSignal && edgeResult != null -> {
+            edgeResult != null && hasStrongEdgeSignal -> {
                 val resolved = edgeResult.resolvedText
                 if (mlKitText.isNotBlank() && !mlKitText.equals(resolved, ignoreCase = true)) {
                     "$resolved\n$mlKitText"

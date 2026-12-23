@@ -1,6 +1,9 @@
 package com.dawainnovation.lens.feature.settings
 
+import android.Manifest
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -85,10 +88,12 @@ import com.dawainnovation.lens.adherence.SoundPrefsReader
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.data.repository.DawaRepository
+import com.dawainnovation.lens.core.util.DeviceCalendarReader
 import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.HapticNotifyType
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
+import com.dawainnovation.lens.core.util.SpecialDayRegion
 import com.dawainnovation.lens.ui.components.DropdownOption
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialFilterDropdown
@@ -659,6 +664,14 @@ fun SettingsScreen(
     var selectedSoundCategoryKey by remember { mutableStateOf(SOUND_CATEGORIES_META.first().key) }
     var soundPresetsMenuOpen by remember { mutableStateOf(false) }
     var clearDialogOpen by remember { mutableStateOf(false) }
+
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        scope.launch {
+            viewModel.repository.setSpecialDayCalendarSyncEnabled(granted)
+        }
+    }
 
     // Sound Preferences state mirrored to SoundPrefsReader
     var soundEnabled by remember { mutableStateOf(SoundPrefsReader.isSoundEnabled(context)) }
@@ -1341,6 +1354,108 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Special Days, Birthdays & Local Calendar Sync
+        item {
+            SettingsGlassCard(accentTint = tones.ochre) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            EditorialEyebrow(
+                                label = "Special Days & Calendar",
+                                dotColor = tones.ochre,
+                            )
+                            Text(
+                                text = "Holiday & Birthday Wishes",
+                                style = typo.titleSmall,
+                                color = palette.foreground,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.specialDayGreetingsEnabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.haptics.selection(view)
+                                scope.launch { viewModel.repository.setSpecialDayGreetingsEnabled(enabled) }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = tones.ochre,
+                            ),
+                        )
+                    }
+
+                    Text(
+                        text = "Personalize your dashboard greeting and morning wellness quote for birthdays (from your profile and Family Hub), major holidays, and pre-holiday refill alerts.",
+                        style = typo.bodySmall,
+                        color = palette.mutedForeground,
+                    )
+
+                    EditorialFilterDropdown(
+                        options = SpecialDayRegion.entries.map {
+                            DropdownOption(value = it.code, label = it.label)
+                        },
+                        selected = prefs.specialDayRegion,
+                        onSelect = { regionCode ->
+                            viewModel.haptics.selection(view)
+                            scope.launch { viewModel.repository.setSpecialDayRegion(regionCode) }
+                        },
+                        prefixLabel = "Region",
+                        leadingIcon = DawaIcons.Calendar,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Sync Device Calendar",
+                                style = typo.body.copy(fontWeight = FontWeight.Medium),
+                                color = palette.foreground,
+                            )
+                            Text(
+                                text = "Reads holiday & all-day events strictly on-device. Nothing is uploaded.",
+                                style = typo.bodySmall,
+                                color = palette.mutedForeground,
+                            )
+                        }
+                        Switch(
+                            checked = prefs.specialDayCalendarSyncEnabled && DeviceCalendarReader.hasCalendarPermission(context),
+                            onCheckedChange = { checked ->
+                                viewModel.haptics.selection(view)
+                                if (checked) {
+                                    if (DeviceCalendarReader.hasCalendarPermission(context)) {
+                                        scope.launch { viewModel.repository.setSpecialDayCalendarSyncEnabled(true) }
+                                    } else {
+                                        calendarPermissionLauncher.launch(Manifest.permission.READ_CALENDAR)
+                                    }
+                                } else {
+                                    scope.launch { viewModel.repository.setSpecialDayCalendarSyncEnabled(false) }
+                                }
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = tones.sage,
+                            ),
+                        )
                     }
                 }
             }

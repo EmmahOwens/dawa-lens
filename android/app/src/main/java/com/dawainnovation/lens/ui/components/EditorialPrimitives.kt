@@ -1,5 +1,6 @@
 package com.dawainnovation.lens.ui.components
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
@@ -49,8 +50,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -673,7 +677,25 @@ fun <T> EditorialSegmentRail(
 private val dawaAssetBitmapCache = object : LruCache<String, ImageBitmap>(32) {}
 
 /**
- * Zero-flicker frame-0 bundled APK asset image renderer (`assets/images/...`).
+ * Background pre-warmer for frequently displayed bundled APK WebP/PNG assets.
+ */
+suspend fun preloadDawaAsset(context: Context, assetPath: String) {
+    val normalized = assetPath
+        .removePrefix("file:///android_asset/")
+        .removePrefix("/")
+    if (dawaAssetBitmapCache.get(normalized) != null) return
+    withContext(Dispatchers.IO) {
+        runCatching {
+            context.assets.open(normalized).use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+    }
+}
+
+/**
+ * Zero-flicker bundled APK asset image renderer (`assets/images/...`).
+ * Serves already-cached bitmaps synchronously on frame 0 and decodes misses off the main thread.
  */
 @Composable
 fun DawaAssetImage(
@@ -688,17 +710,22 @@ fun DawaAssetImage(
             .removePrefix("file:///android_asset/")
             .removePrefix("/")
     }
-    val bitmap = remember(normalized) {
-        dawaAssetBitmapCache.get(normalized) ?: runCatching {
-            context.assets.open(normalized).use { stream ->
-                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+    val cachedBitmap = remember(normalized) { dawaAssetBitmapCache.get(normalized) }
+    val bitmap by produceState(initialValue = cachedBitmap, key1 = normalized) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                dawaAssetBitmapCache.get(normalized) ?: runCatching {
+                    context.assets.open(normalized).use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
             }
-        }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+        }
     }
 
     if (bitmap != null) {
         Image(
-            bitmap = bitmap,
+            bitmap = bitmap!!,
             contentDescription = contentDescription,
             contentScale = contentScale,
             modifier = modifier,

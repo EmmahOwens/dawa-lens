@@ -113,6 +113,30 @@ export function getDailyQuote(date: Date = new Date()): string {
   return getHealthQuoteAt(index) || HEALTH_QUOTES[index] || "💊 Stay consistent with your health journey.";
 }
 
+export async function getSpecialDayAwareDailyQuote(
+  date: Date = new Date(),
+  userProfile?: { name?: string | null; dateOfBirth?: string | null; conditions?: string[] } | null,
+  patients?: Array<{ id: string; name: string; dateOfBirth?: string }>
+): Promise<string> {
+  try {
+    const { getSpecialDayPrefs, resolveSpecialDayForDate } = await import("@/services/specialDaysService");
+    const prefs = getSpecialDayPrefs();
+    if (!prefs.greetingsEnabled) return getDailyQuote(date);
+    const special = resolveSpecialDayForDate({
+      date,
+      userName: userProfile?.name,
+      userDateOfBirth: userProfile?.dateOfBirth,
+      patients,
+      conditions: userProfile?.conditions,
+      region: prefs.region,
+      customEvents: prefs.customEvents,
+    });
+    return special ? `${special.emoji} ${special.notificationBody}` : getDailyQuote(date);
+  } catch {
+    return getDailyQuote(date);
+  }
+}
+
 export function getQuoteForDayOffset(dayOffset: number, baseDate: Date = new Date()): string {
   return getDailyQuote(addDays(baseDate, dayOffset));
 }

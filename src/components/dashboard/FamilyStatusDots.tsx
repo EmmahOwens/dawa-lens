@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { Patient, useApp } from "@/contexts/AppContext";
 import { UserPlus } from "@/lib/icons";
+import { isBirthdayOnDate } from "@/services/specialDaysService";
 
 interface FamilyStatusDotsProps {
   patients: Patient[];
@@ -88,6 +89,15 @@ export function FamilyStatusDots({ patients, onSelect, selectedId }: FamilyStatu
             <div
               className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-background ${statusDotClass[selfStatus]}`}
             />
+            {isBirthdayOnDate(userProfile?.dateOfBirth) && (
+              <span
+                className="absolute -top-1 -right-1 text-[11px] leading-none bg-background rounded-full px-0.5 shadow-sm"
+                title="Happy Birthday!"
+                aria-label="Birthday today"
+              >
+                🎂
+              </span>
+            )}
           </div>
           <span
             className={`text-[9px] font-bold uppercase tracking-wider truncate max-w-[48px] ${
@@ -117,6 +127,15 @@ export function FamilyStatusDots({ patients, onSelect, selectedId }: FamilyStatu
                 <div
                   className={`absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full border-2 border-background ${statusDotClass[status]}`}
                 />
+                {isBirthdayOnDate(p.dateOfBirth) && (
+                  <span
+                    className="absolute -top-1 -right-1 text-[11px] leading-none bg-background rounded-full px-0.5 shadow-sm"
+                    title={`${(p.name || "Member").split(" ")[0]}'s Birthday!`}
+                    aria-label="Birthday today"
+                  >
+                    🎂
+                  </span>
+                )}
               </div>
               <span
                 className={`text-[9px] font-bold uppercase tracking-wider truncate max-w-[48px] ${

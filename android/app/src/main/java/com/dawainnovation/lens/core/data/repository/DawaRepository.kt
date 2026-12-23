@@ -274,6 +274,25 @@ class DawaRepository @Inject constructor(
                 }
             }
         }
+        scope.launch {
+            userProfile.collect { prof ->
+                com.dawainnovation.lens.core.data.prefs.SpecialDayPrefsMirror.saveUserProfile(
+                    context = context,
+                    firstName = prof?.name?.trim()?.split(" ")?.firstOrNull(),
+                    dateOfBirth = prof?.dateOfBirth,
+                )
+            }
+        }
+        scope.launch {
+            patients.collect { list ->
+                com.dawainnovation.lens.core.data.prefs.SpecialDayPrefsMirror.saveFamilyDobs(
+                    context = context,
+                    members = list.map {
+                        com.dawainnovation.lens.core.util.FamilyBirthdayInput(it.id, it.name, it.dateOfBirth)
+                    },
+                )
+            }
+        }
     }
 
     private suspend fun startCloudSyncSession(uid: String) {
@@ -791,6 +810,18 @@ class DawaRepository @Inject constructor(
     suspend fun setAdaptiveMoodEnabled(enabled: Boolean) = prefs.setAdaptiveMoodEnabled(enabled)
     suspend fun setIsProfessionalMode(enabled: Boolean) = prefs.setIsProfessionalMode(enabled)
     suspend fun setSoundId(soundId: String) = prefs.setSelectedSoundId(soundId)
+    suspend fun setSpecialDayGreetingsEnabled(enabled: Boolean) {
+        prefs.setSpecialDayGreetingsEnabled(enabled)
+        alarmManager.scheduleEngagementNotifications(reminders.value.any { it.enabled })
+    }
+    suspend fun setSpecialDayCalendarSyncEnabled(enabled: Boolean) {
+        prefs.setSpecialDayCalendarSyncEnabled(enabled)
+        alarmManager.scheduleEngagementNotifications(reminders.value.any { it.enabled })
+    }
+    suspend fun setSpecialDayRegion(regionCode: String) {
+        prefs.setSpecialDayRegion(regionCode)
+        alarmManager.scheduleEngagementNotifications(reminders.value.any { it.enabled })
+    }
 
     suspend fun switchStorageMode(mode: StorageMode) {
         prefs.setStorageMode(mode)

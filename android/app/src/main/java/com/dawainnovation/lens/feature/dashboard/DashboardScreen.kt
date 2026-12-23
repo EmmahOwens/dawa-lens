@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -80,13 +82,22 @@ import com.dawainnovation.lens.adherence.SoundPrefsReader
 import com.dawainnovation.lens.core.data.model.Patient
 import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.model.WellnessLog
+import com.dawainnovation.lens.core.data.prefs.SpecialDayPrefsMirror
 import com.dawainnovation.lens.core.data.repository.DailyTimelineResult
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.util.DeviceCalendarEvent
+import com.dawainnovation.lens.core.util.DeviceCalendarReader
 import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.HapticNotifyType
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeSoundManager
+import com.dawainnovation.lens.core.util.SpecialDayAction
+import com.dawainnovation.lens.core.util.SpecialDayCategory
+import com.dawainnovation.lens.core.util.SpecialDayEvent
+import com.dawainnovation.lens.core.util.SpecialDayRegion
+import com.dawainnovation.lens.core.util.SpecialDayResolver
+import com.dawainnovation.lens.core.util.SpecialDayTone
 import com.dawainnovation.lens.ui.components.BatteryOptimizationGateCard
 import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
@@ -106,7 +117,9 @@ import com.dawainnovation.lens.ui.theme.DawaJewelBrushes
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -429,6 +442,7 @@ fun DashboardScreen(
     onOpenDawaGpt: (String?) -> Unit,
     onOpenPharmacies: () -> Unit,
 ) {
+    val context = LocalContext.current
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
     val tones = rememberCalmDashboardTones()
@@ -504,6 +518,95 @@ fun DashboardScreen(
         }
     }
 
+    val specialDayRegion = remember(prefs.specialDayRegion) {
+        SpecialDayRegion.fromCode(prefs.specialDayRegion)
+    }
+    val localCalendarEvents by produceState(
+        initialValue = emptyList<DeviceCalendarEvent>(),
+        key1 = prefs.specialDayGreetingsEnabled,
+        key2 = prefs.specialDayCalendarSyncEnabled,
+        key3 = todayKey,
+    ) {
+        value = if (prefs.specialDayGreetingsEnabled && prefs.specialDayCalendarSyncEnabled) {
+            withContext(Dispatchers.IO) {
+                DeviceCalendarReader.readUpcomingSpecialEvents(context, daysAhead = 6)
+            }
+        } else {
+            emptyList()
+        }
+    }
+    val todaySpecialDay = remember(
+        prefs.specialDayGreetingsEnabled,
+        specialDayRegion,
+        userProfile?.name,
+        userProfile?.dateOfBirth,
+        userProfile?.conditions,
+        patients,
+        medicines,
+        localCalendarEvents,
+        todayKey,
+    ) {
+        if (!prefs.specialDayGreetingsEnabled) null
+        else SpecialDayResolver.resolveForDate(
+            dateMillis = System.currentTimeMillis(),
+            userFirstName = userProfile?.name,
+            userDateOfBirth = userProfile?.dateOfBirth,
+            patients = patients,
+            conditions = userProfile?.conditions.orEmpty(),
+            medicines = medicines,
+            region = specialDayRegion,
+            calendarEvents = localCalendarEvents,
+        )
+    }
+    val holidayRefillAdvisory = remember(
+        prefs.specialDayGreetingsEnabled,
+        specialDayRegion,
+        medicines,
+        reminders,
+        localCalendarEvents,
+        todayKey,
+    ) {
+        if (!prefs.specialDayGreetingsEnabled) null
+        else SpecialDayResolver.computeHolidayRefillAdvisory(
+            nowMillis = System.currentTimeMillis(),
+            medicines = medicines,
+            reminders = reminders,
+            region = specialDayRegion,
+            calendarEvents = localCalendarEvents,
+        )
+    }
+    var specialDayDismissed by remember(todayKey) {
+        mutableStateOf(SpecialDayPrefsMirror.isDismissedForDay(context, todayKey))
+    }
+    val activeBannerSpecialDay = if (specialDayDismissed) null else todaySpecialDay
+    val currentYear = remember(todayKey) { Calendar.getInstance().get(Calendar.YEAR) }
+    var showBirthdayDialog by remember(todaySpecialDay?.id, currentYear) {
+        mutableStateOf(
+            todaySpecialDay?.category == SpecialDayCategory.USER_BIRTHDAY &&
+                !SpecialDayPrefsMirror.hasShownBirthdayDialogForYear(context, currentYear),
+        )
+    }
+    val handleSpecialDayAction: (SpecialDayEvent) -> Unit = { event ->
+        when (event.action) {
+            SpecialDayAction.REFILL_CHECK -> onOpenPharmacies()
+            SpecialDayAction.INTERACTION_CHECK -> onOpenDawaGpt(event.actionPrompt)
+            SpecialDayAction.TRAVEL_CHECK -> onNavigate("travel")
+            SpecialDayAction.ANNUAL_CHECKIN -> onNavigate("settings")
+            SpecialDayAction.FAMILY_BIRTHDAY -> onNavigate("family")
+            SpecialDayAction.NONE -> Unit
+        }
+    }
+    val specialDayAccent = remember(todaySpecialDay?.tone, tones) {
+        when (todaySpecialDay?.tone) {
+            SpecialDayTone.GOLD -> tones.ochre
+            SpecialDayTone.CRIMSON -> tones.crimson
+            SpecialDayTone.SAPPHIRE -> tones.sapphire
+            SpecialDayTone.EMERALD -> tones.sage
+            SpecialDayTone.AMBER -> tones.ochre
+            null -> tones.sapphire
+        }
+    }
+
     val totalUnitsInVault = remember(medicines) {
         medicines.sumOf { (it.currentQuantity ?: 0.0).toInt() }
     }
@@ -569,15 +672,58 @@ fun DashboardScreen(
         )
     }
 
-    Column(
+    if (showBirthdayDialog && todaySpecialDay != null) {
+        AlertDialog(
+            onDismissRequest = {
+                SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
+                showBirthdayDialog = false
+            },
+            icon = { RiveMoji(emoji = "🎂", size = 56.dp) },
+            title = { Text("${todaySpecialDay.shortGreeting}!", style = typo.displaySmall) },
+            text = {
+                Text(
+                    todaySpecialDay.bannerMessage,
+                    style = typo.body,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
+                        showBirthdayDialog = false
+                        onNavigate("settings")
+                    },
+                ) {
+                    Text("Annual Check-In")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
+                        showBirthdayDialog = false
+                    },
+                ) {
+                    Text("Thanks!")
+                }
+            },
+        )
+    }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(tones.canvas)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .background(tones.canvas),
+        contentPadding = PaddingValues(
+            start = 18.dp,
+            end = 18.dp,
+            top = 14.dp,
+            bottom = 106.dp,
+        ),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // 00 / Editorial Greeting Header + Raised Neumorphic Profile Button
+        item(key = "header", contentType = "header") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -586,8 +732,12 @@ fun DashboardScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     EditorialEyebrow(
-                        label = "$greeting · $formattedToday",
-                        dotColor = tones.sapphire,
+                        label = if (todaySpecialDay != null) {
+                            "${todaySpecialDay.emoji} ${todaySpecialDay.shortGreeting} · $formattedToday"
+                        } else {
+                            "$greeting · $formattedToday"
+                        },
+                        dotColor = if (todaySpecialDay != null) specialDayAccent else tones.sapphire,
                         modifier = Modifier.padding(bottom = 5.dp),
                     )
                     Text(
@@ -660,11 +810,15 @@ fun DashboardScreen(
                 )
             }
         }
+        }
 
         // Non-blocking Alarm & OEM Battery Readiness Card
-        BatteryOptimizationGateCard(alarmManager = alarmManager)
+        item(key = "battery_gate", contentType = "battery_gate") {
+            BatteryOptimizationGateCard(alarmManager = alarmManager)
+        }
 
         // 01 / Signature Hero Status Card with 104dp Calibrated Orbital Dial & 3-Col Telemetry Strip
+        item(key = "status_hero", contentType = "status_hero") {
         StatusHeroCard(
             nextDosePair = nextDosePair,
             takenToday = takenToday,
@@ -675,8 +829,11 @@ fun DashboardScreen(
             onNextDoseClick = { onNavigate("reminders") },
             onProgressClick = { onNavigate("history") },
         )
+        }
 
         // Smart Schedule Suggestion Banner (when 3 consecutive doses shifted >5m)
+        if (smartSuggestion != null) {
+        item(key = "smart_suggestion", contentType = "smart_suggestion") {
         AnimatedVisibility(visible = smartSuggestion != null) {
             val sug = smartSuggestion ?: return@AnimatedVisibility
             NeuSurfaceCard(
@@ -748,8 +905,11 @@ fun DashboardScreen(
                 }
             }
         }
+        }
+        }
 
         // DawaGPT Clinical Coach Card
+        item(key = "dawagpt_coach", contentType = "dawagpt_coach") {
         NeuSurfaceCard(
             onClick = {
                 onOpenDawaGpt("Review my 7-day medication adherence ($adherencePercent%) and suggest gentle ways to stay consistent.")
@@ -798,9 +958,66 @@ fun DashboardScreen(
                 }
             }
         }
+        }
+
+        // Pre-Holiday Refill & Pharmacy Closure Advisory (3–5 days ahead)
+        holidayRefillAdvisory?.let { adv ->
+            item(key = "holiday_refill", contentType = "holiday_refill") {
+            NeuSurfaceCard(
+                rimOverride = tones.ochre,
+                accentTint = tones.ochre,
+                cornerRadius = 22.dp,
+                contentPadding = PaddingValues(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    NeuIconWell(
+                        icon = DawaIcons.Calendar,
+                        accent = tones.ochre,
+                        size = 42.dp,
+                        iconSize = 18.dp,
+                        cornerRadius = 13.dp,
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "${adv.holidayEmoji} ${adv.holidayTitle.uppercase(Locale.ROOT)} IN ${adv.daysUntilHoliday}D",
+                            style = typo.monoEyebrow.copy(fontSize = 9.sp, color = tones.ochre),
+                        )
+                        Text(
+                            text = "Refill before holiday closures: ${adv.affectedMedicines.take(2).joinToString(", ")}${if (adv.affectedMedicines.size > 2) " +${adv.affectedMedicines.size - 2}" else ""}",
+                            style = typo.caption.copy(color = palette.foreground, lineHeight = 17.sp),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    NeuInsetWell(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clickable { onOpenPharmacies() },
+                        cornerRadius = 17.dp,
+                        containerColor = tones.ochre.copy(alpha = if (palette.isDark) 0.18f else 0.12f),
+                        borderColor = tones.ochre.copy(alpha = 0.35f),
+                    ) {
+                        Text(
+                            text = "Refill",
+                            style = typo.caption.copy(fontWeight = FontWeight.SemiBold, color = tones.ochre),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                }
+            }
+            }
+        }
 
         // 02 / Critical Stock & Refill Alerts
         if (refillWarnings.isNotEmpty()) {
+            item(key = "refill_warnings", contentType = "refill_warnings") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 EditorialSectionHeader(
                     index = "02",
@@ -886,9 +1103,11 @@ fun DashboardScreen(
                     }
                 }
             }
+            }
         }
 
         // 03 / Daily Timeline
+        item(key = "daily_timeline", contentType = "daily_timeline") {
         DailyTimelineSection(
             timeline = timeline,
             tones = tones,
@@ -910,8 +1129,10 @@ fun DashboardScreen(
             },
             onAddReminder = { onNavigate("add_reminder") },
         )
+        }
 
         // 04 / Tactile Neumorphic Mood Check-In
+        item(key = "mood_checkin", contentType = "mood_checkin") {
         QuickMoodCheckinCard(
             activeMood = prefs.activeMoodLevel,
             tones = tones,
@@ -932,8 +1153,10 @@ fun DashboardScreen(
             },
             onOpenWellness = { onNavigate("wellness") },
         )
+        }
 
         // 05 / Clinical Suite — Asymmetric Editorial + Soft Neumorphic Bento Grid
+        item(key = "clinical_suite", contentType = "clinical_suite") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorialSectionHeader(
                 index = "03",
@@ -1268,18 +1491,29 @@ fun DashboardScreen(
                 }
             }
         }
+        }
 
         // 06 / Wellness Pulse — Personalized Editorial Quote & 7-Day Telemetry Banner
+        item(key = "wellness_pulse", contentType = "wellness_pulse") {
         WellnessPulseBanner(
             userFirstName = displayFirstName,
             sevenDayConsistency = sevenDayConsistency,
             successStreak = successStreak,
             tones = tones,
             haptics = haptics,
+            specialDay = activeBannerSpecialDay,
+            specialDayAccent = specialDayAccent,
+            onDismissSpecialDay = {
+                SpecialDayPrefsMirror.markDismissedForDay(context, todayKey)
+                specialDayDismissed = true
+            },
+            onSpecialDayAction = handleSpecialDayAction,
             onOpenReport = { onNavigate("report") },
         )
+        }
 
         // 07 / Discover & Learn — Interactive Feature Slideshow Banner
+        item(key = "discover_slideshow", contentType = "discover_slideshow") {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             EditorialSectionHeader(
                 index = "05",
@@ -1293,8 +1527,10 @@ fun DashboardScreen(
                 onNavigate = onNavigate,
             )
         }
+        }
 
         // 07 / Clinical Disclaimer Footer (Recessed Neumorphic Well)
+        item(key = "disclaimer", contentType = "disclaimer") {
         NeuInsetWell(
             modifier = Modifier.fillMaxWidth(),
             cornerRadius = 20.dp,
@@ -1321,8 +1557,7 @@ fun DashboardScreen(
                 )
             }
         }
-
-        Spacer(Modifier.height(92.dp))
+        }
     }
 }
 
@@ -2695,6 +2930,10 @@ private fun WellnessPulseBanner(
     successStreak: Int,
     tones: CalmDashboardTones,
     haptics: NativeHapticsManager,
+    specialDay: SpecialDayEvent? = null,
+    specialDayAccent: Color = tones.sage,
+    onDismissSpecialDay: () -> Unit = {},
+    onSpecialDayAction: (SpecialDayEvent) -> Unit = {},
     onOpenReport: () -> Unit,
 ) {
     val palette = DawaTheme.palette
@@ -2702,6 +2941,7 @@ private fun WellnessPulseBanner(
     val context = LocalContext.current
     val view = LocalView.current
     val reducedMotion = rememberReducedMotion()
+    val effectiveAccent = if (specialDay != null) specialDayAccent else tones.sage
 
     var quote by remember(userFirstName) {
         mutableStateOf(WellnessPulseQuoteStore.getSessionQuote(context, userFirstName))
@@ -2714,8 +2954,8 @@ private fun WellnessPulseBanner(
     )
 
     NeuSurfaceCard(
-        accentTint = tones.sage,
-        rimOverride = tones.sage.copy(alpha = 0.44f),
+        accentTint = effectiveAccent,
+        rimOverride = effectiveAccent.copy(alpha = 0.44f),
         cornerRadius = 26.dp,
         contentPadding = PaddingValues(20.dp),
     ) {
@@ -2725,7 +2965,7 @@ private fun WellnessPulseBanner(
                 .drawWithCache {
                     val washBrush = Brush.radialGradient(
                         colors = listOf(
-                            tones.sage.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
+                            effectiveAccent.copy(alpha = if (palette.isDark) 0.16f else 0.11f),
                             tones.teal.copy(alpha = if (palette.isDark) 0.06f else 0.04f),
                             Color.Transparent,
                         ),
@@ -2745,42 +2985,92 @@ private fun WellnessPulseBanner(
             ) {
                 EditorialEyebrow(
                     index = "04",
-                    label = "Wellness Pulse",
-                    dotColor = tones.sage,
+                    label = if (specialDay != null) "${specialDay.emoji} ${specialDay.title}" else "Wellness Pulse",
+                    dotColor = effectiveAccent,
                 )
-                NeuInsetWell(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clickable {
-                            haptics.selection(view)
-                            spinCount++
-                            quote = WellnessPulseQuoteStore.advanceQuote(context, userFirstName)
-                        },
-                    cornerRadius = 18.dp,
-                    containerColor = tones.sage.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
-                    borderColor = tones.sage.copy(alpha = 0.28f),
-                ) {
-                    Icon(
-                        imageVector = DawaIcons.Swap,
-                        contentDescription = "Next wellness quote",
-                        tint = tones.sage,
+                if (specialDay != null) {
+                    NeuInsetWell(
                         modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = spinDegrees },
-                    )
+                            .size(34.dp)
+                            .clickable {
+                                haptics.selection(view)
+                                onDismissSpecialDay()
+                            },
+                        cornerRadius = 17.dp,
+                        containerColor = effectiveAccent.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
+                        borderColor = effectiveAccent.copy(alpha = 0.28f),
+                    ) {
+                        Icon(
+                            imageVector = DawaIcons.CloseSquare,
+                            contentDescription = "Dismiss special day greeting",
+                            tint = effectiveAccent,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                } else {
+                    NeuInsetWell(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clickable {
+                                haptics.selection(view)
+                                spinCount++
+                                quote = WellnessPulseQuoteStore.advanceQuote(context, userFirstName)
+                            },
+                        cornerRadius = 18.dp,
+                        containerColor = tones.sage.copy(alpha = if (palette.isDark) 0.14f else 0.10f),
+                        borderColor = tones.sage.copy(alpha = 0.28f),
+                    ) {
+                        Icon(
+                            imageVector = DawaIcons.Swap,
+                            contentDescription = "Next wellness quote",
+                            tint = tones.sage,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = spinDegrees },
+                        )
+                    }
                 }
             }
 
-            Text(
-                text = "\u201C$quote\u201D",
-                style = typo.displayMedium.copy(
-                    fontFamily = typo.serifAccent.fontFamily,
-                    fontStyle = typo.serifAccent.fontStyle,
-                    fontSize = 23.sp,
-                    lineHeight = 29.sp,
-                    color = palette.foreground,
-                ),
-            )
+            if (specialDay != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = specialDay.shortGreeting,
+                        style = typo.displayMedium.copy(
+                            fontFamily = typo.serifAccent.fontFamily,
+                            fontStyle = typo.serifAccent.fontStyle,
+                            fontSize = 25.sp,
+                            lineHeight = 30.sp,
+                            color = palette.foreground,
+                        ),
+                    )
+                    Text(
+                        text = specialDay.bannerMessage,
+                        style = typo.body.copy(
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp,
+                            color = palette.mutedForeground,
+                        ),
+                    )
+                    specialDay.secondaryTag?.let { tag ->
+                        Text(
+                            text = "Also today: $tag",
+                            style = typo.caption.copy(color = effectiveAccent),
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "\u201C$quote\u201D",
+                    style = typo.displayMedium.copy(
+                        fontFamily = typo.serifAccent.fontFamily,
+                        fontStyle = typo.serifAccent.fontStyle,
+                        fontSize = 23.sp,
+                        lineHeight = 29.sp,
+                        color = palette.foreground,
+                    ),
+                )
+            }
 
             NeuInsetWell(
                 modifier = Modifier.fillMaxWidth(),
@@ -2843,21 +3133,39 @@ private fun WellnessPulseBanner(
                 }
             }
 
-            EditorialPillButton(
-                text = "Detailed Report",
-                onClick = onOpenReport,
-                containerColor = tones.sapphire,
-                contentColor = Color.White,
-                trailingChip = {
-                    Icon(
-                        imageVector = DawaIcons.ArrowRight,
-                        contentDescription = null,
-                        tint = tones.sapphire,
-                        modifier = Modifier.size(14.dp),
-                    )
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (specialDay != null && specialDay.actionLabel != null && specialDay.action != SpecialDayAction.NONE) {
+                EditorialPillButton(
+                    text = specialDay.actionLabel,
+                    onClick = { onSpecialDayAction(specialDay) },
+                    containerColor = effectiveAccent,
+                    contentColor = Color.White,
+                    trailingChip = {
+                        Icon(
+                            imageVector = DawaIcons.ArrowRight,
+                            contentDescription = null,
+                            tint = effectiveAccent,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                EditorialPillButton(
+                    text = "Detailed Report",
+                    onClick = onOpenReport,
+                    containerColor = tones.sapphire,
+                    contentColor = Color.White,
+                    trailingChip = {
+                        Icon(
+                            imageVector = DawaIcons.ArrowRight,
+                            contentDescription = null,
+                            tint = tones.sapphire,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }
