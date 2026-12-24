@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -220,14 +222,13 @@ fun RemindersScreen(
         statusFilter = if (statusFilter == target) "all" else target
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 01 / Unified Editorial Split Hero (RemindersPage.tsx lines 279-318)
+        item(key = "rem_hero", contentType = "hero") {
         ScreenHeroImage(
             assetPath = "images/screens/reminders-schedule.webp",
             alt = "Morning medication routine with water, daily pill case, and smartphone",
@@ -288,7 +289,10 @@ fun RemindersScreen(
             },
         )
 
+        }
+
         // 02 / Luminous Clinical Sapphire / Emerald Live Schedule Panel (RemindersPage.tsx lines 321-400)
+        item(key = "rem_panel", contentType = "panel") {
         EditorialPanelCard(
             tone = if (isComplete) JewelTone.EMERALD else JewelTone.SAPPHIRE,
             cornerRadius = 26.dp,
@@ -392,7 +396,10 @@ fun RemindersScreen(
             }
         }
 
+        }
+
         // Active Profile Switcher Pill (RemindersPage.tsx lines 403-474)
+        item(key = "rem_profile_switcher", contentType = "switcher") {
         Box {
             Surface(
                 modifier = Modifier
@@ -483,8 +490,11 @@ fun RemindersScreen(
             }
         }
 
+        }
+
         // Offline Mode Banner (RemindersPage.tsx lines 478-509)
         if (!isOnline || pendingOps > 0) {
+            item(key = "rem_offline_banner", contentType = "banner") {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = Color(0xFFF59E0B).copy(alpha = 0.10f),
@@ -533,9 +543,11 @@ fun RemindersScreen(
                     }
                 }
             }
+            }
         }
 
         // Color-Tinted Interactive Status Bento Grid (RemindersPage.tsx lines 512-606)
+        item(key = "rem_status_bento", contentType = "status_bento") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StatusFilterBentoTile(
@@ -588,8 +600,12 @@ fun RemindersScreen(
             }
         }
 
+        }
+
         // Search Bar & Filter Chips (shown when reminders exist)
         if (reminders.isNotEmpty()) {
+            item(key = "rem_search_filter", contentType = "controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DawaSearchPillBar(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -614,10 +630,13 @@ fun RemindersScreen(
                 leadingIcon = DawaIcons.Sliders,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
+            }
         }
 
         // Reminder List or Empty States
         if (reminders.isEmpty()) {
+            item(key = "rem_empty", contentType = "empty") {
             // Editorial Empty State with Interactive Isometric Hairline Alarm Figure
             EditorialCard(contentPadding = PaddingValues(24.dp)) {
                 Column(
@@ -711,7 +730,9 @@ fun RemindersScreen(
                     }
                 }
             }
+            }
         } else if (filtered.isEmpty()) {
+            item(key = "rem_no_match", contentType = "empty") {
             EditorialCard(contentPadding = PaddingValues(vertical = 36.dp, horizontal = 24.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -741,8 +762,13 @@ fun RemindersScreen(
                     )
                 }
             }
+            }
         } else {
-            filtered.forEach { rem ->
+            items(
+                items = filtered,
+                key = { it.id },
+                contentType = { "reminder_card" },
+            ) { rem ->
                 ReminderCardItem(
                     reminder = rem,
                     doseLogs = doseLogs,
@@ -770,6 +796,7 @@ fun RemindersScreen(
 
         // Background Notification Hint Banner (RemindersPage.tsx lines 1109-1123)
         if (reminders.isNotEmpty()) {
+            item(key = "rem_hint_banner", contentType = "banner") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = violet.copy(alpha = 0.08f),
@@ -795,9 +822,8 @@ fun RemindersScreen(
                     )
                 }
             }
+            }
         }
-
-        Spacer(Modifier.height(92.dp))
     }
 }
 

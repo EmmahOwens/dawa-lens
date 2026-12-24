@@ -32,7 +32,7 @@ android {
         // Strictly higher than Capacitor's versionCode=35 / versionName="1.9.0"
         // so Android PackageInstaller upgrades existing Capacitor installs seamlessly in-place.
         versionCode = 41
-        versionName = "2.0.6"
+        versionName = "2.0.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true

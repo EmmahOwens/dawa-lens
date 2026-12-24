@@ -1,6 +1,7 @@
 package com.dawainnovation.lens
 
 import android.app.Application
+import android.util.Log
 import androidx.camera.camera2.Camera2Config
 import androidx.camera.core.CameraXConfig
 import androidx.hilt.work.HiltWorkerFactory
@@ -26,7 +27,10 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
             .setWorkerFactory(workerFactory)
             .build()
 
-    override fun getCameraXConfig(): CameraXConfig = Camera2Config.defaultConfig()
+    override fun getCameraXConfig(): CameraXConfig =
+        CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig())
+            .setMinimumLoggingLevel(Log.ERROR)
+            .build()
 
     override fun onCreate() {
         super.onCreate()

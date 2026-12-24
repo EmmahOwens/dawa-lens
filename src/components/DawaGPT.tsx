@@ -730,11 +730,22 @@ export default function DawaGPT() {
 
   const lastMsg = messages[messages.length - 1];
   const rawLastSuggestions = lastMsg?.suggestions && Array.isArray(lastMsg.suggestions) ? lastMsg.suggestions : [];
-  const hasValidSuggestions = rawLastSuggestions.length > 0 && !isGenericBoilerplate(rawLastSuggestions);
+  const lastUserText =
+    [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const lastAssistantText =
+    lastMsg?.role === "assistant" ? lastMsg.content || "" : "";
 
-  const activeSuggestions = hasValidSuggestions
-    ? rawLastSuggestions.slice(0, 3)
-    : getSmartFallbacks().slice(0, 3);
+  const activeSuggestions = getContextualSuggestions({
+    messages,
+    userQuery: lastUserText,
+    assistantText: lastAssistantText,
+    existingSuggestions: rawLastSuggestions,
+    medicines: activeMedicines || medicines,
+    reminders,
+    userProfile,
+    activePatient: resolvedPatient,
+    currentPage: location.pathname,
+  }).slice(0, 3);
 
   return (
     <>

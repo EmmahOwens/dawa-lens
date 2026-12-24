@@ -22,7 +22,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -79,6 +78,8 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.SpanStyle
@@ -86,6 +87,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -568,7 +570,7 @@ fun EditorialSegmentRail(
     val density = LocalDensity.current
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
 
-    val animatedIndex by animateFloatAsState(
+    val animatedIndexState = animateFloatAsState(
         targetValue = safeIndex.toFloat(),
         animationSpec = if (reducedMotion) {
             tween(0)
@@ -586,8 +588,9 @@ fun EditorialSegmentRail(
             )
         )
     }
+    val count = options.size.coerceAtLeast(1)
 
-    BoxWithConstraints(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
@@ -596,64 +599,79 @@ fun EditorialSegmentRail(
             .border(1.dp, palette.border.copy(alpha = 0.78f), DawaShapes.pill)
             .padding(4.dp),
     ) {
-        val count = options.size.coerceAtLeast(1)
-        val slotWidth = maxWidth / count
-        val slotWidthPx = with(density) { slotWidth.toPx() }
-        // Subtle magnetic travel stretch at mid-flight
-        val travelDelta = kotlin.math.abs(animatedIndex - safeIndex.toFloat()).coerceIn(0f, 1f)
-
-        // Spring-gliding frosted glass active indicator pill
-        Surface(
-            modifier = Modifier
-                .width(slotWidth)
-                .fillMaxHeight()
-                .offset { IntOffset((animatedIndex * slotWidthPx).roundToInt(), 0) }
-                .graphicsLayer {
-                    scaleX = 1f + travelDelta * 0.03f
-                    scaleY = 1f - travelDelta * 0.02f
-                },
-            shape = DawaShapes.pill,
-            color = palette.card,
-            border = BorderStroke(1.dp, pillRimBrush),
-            shadowElevation = if (!palette.isDark) 2.dp else 0.dp,
-        ) {}
-
-        // Foreground clickable segment labels
-        Row(
+        Layout(
             modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            options.forEachIndexed { idx, label ->
-                val selected = idx == safeIndex
-                val labelColor by animateColorAsState(
-                    targetValue = if (selected) palette.foreground else palette.mutedForeground,
-                    animationSpec = tween(180),
-                    label = "railLabelColor",
-                )
-                val itemInteraction = remember { MutableInteractionSource() }
-                Box(
+            content = {
+                // Spring-gliding frosted glass active indicator pill (read strictly in Layout/Draw)
+                Surface(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = itemInteraction,
-                            indication = null,
-                            onClick = { onSelect(idx) },
-                        )
-                        .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
+                        .layoutId("indicator")
+                        .graphicsLayer {
+                            val travelDelta = kotlin.math.abs(animatedIndexState.value - safeIndex.toFloat()).coerceIn(0f, 1f)
+                            scaleX = 1f + travelDelta * 0.03f
+                            scaleY = 1f - travelDelta * 0.02f
+                        },
+                    shape = DawaShapes.pill,
+                    color = palette.card,
+                    border = BorderStroke(1.dp, pillRimBrush),
+                    shadowElevation = if (!palette.isDark) 2.dp else 0.dp,
+                ) {}
+
+                // Foreground clickable segment labels
+                Row(
+                    modifier = Modifier
+                        .layoutId("labels")
+                        .fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = label,
-                        style = DawaTheme.typography.caption.copy(
-                            color = labelColor,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    options.forEachIndexed { idx, label ->
+                        val selected = idx == safeIndex
+                        val labelColor by animateColorAsState(
+                            targetValue = if (selected) palette.foreground else palette.mutedForeground,
+                            animationSpec = tween(180),
+                            label = "railLabelColor",
+                        )
+                        val itemInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = itemInteraction,
+                                    indication = null,
+                                    onClick = { onSelect(idx) },
+                                )
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = DawaTheme.typography.caption.copy(
+                                    color = labelColor,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
+            },
+        ) { measurables, constraints ->
+            val maxW = constraints.maxWidth.coerceAtLeast(1)
+            val maxH = constraints.maxHeight.coerceAtLeast(1)
+            val slotWidthPx = (maxW / count).coerceAtLeast(1)
+            val indicatorMeasurable = measurables.first { it.layoutId == "indicator" }
+            val labelsMeasurable = measurables.first { it.layoutId == "labels" }
+            val indicatorPlaceable = indicatorMeasurable.measure(Constraints.fixed(slotWidthPx, maxH))
+            val labelsPlaceable = labelsMeasurable.measure(Constraints.fixed(maxW, maxH))
+            layout(maxW, maxH) {
+                indicatorPlaceable.placeRelative(
+                    x = (animatedIndexState.value * slotWidthPx).roundToInt(),
+                    y = 0,
+                )
+                labelsPlaceable.placeRelative(0, 0)
             }
         }
     }

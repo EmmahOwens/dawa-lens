@@ -210,12 +210,7 @@ fun DawaGPTSheet(
     }
 
     val activeSuggestions = remember(messages, currentRoute) {
-        val last = messages.lastOrNull()
-        if (last?.role == "assistant" && last.suggestions.isNotEmpty()) {
-            last.suggestions.take(3)
-        } else {
-            viewModel.contextualSuggestionsFor(currentRoute).take(3)
-        }
+        viewModel.resolveActiveSuggestions(messages, currentRoute)
     }
 
     val sheetCanvasColor = if (palette.isDark) Color(0xFF161617) else Color(0xFFF5F5F7)
@@ -503,7 +498,7 @@ fun DawaGPTSheet(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(activeSuggestions) { suggestion ->
+                        items(activeSuggestions, key = { it }) { suggestion ->
                             Surface(
                                 onClick = {
                                     viewModel.haptics.selection(view)

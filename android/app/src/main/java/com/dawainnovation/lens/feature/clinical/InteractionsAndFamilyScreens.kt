@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1237,14 +1240,13 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
     val activeFda = if (activeTab == "cabinet") fdaSafety else sandboxFdaSafety
     val activeConflictsCount = if (activeTab == "cabinet") cabinetInteractions.size else sandboxInteractions.size
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Unified Editorial Split Hero (`ScreenHeroImage` 1:1 with InteractionsPage.tsx)
+        item(key = "ix_hero", contentType = "hero") {
         ScreenHeroImage(
             indexLabel = "01",
             assetPath = "images/screens/interactions-safety.webp",
@@ -1272,7 +1274,10 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
             },
         )
 
+        }
+
         // Editorial Segmented Pill Switcher
+        item(key = "ix_tabs", contentType = "tabs") {
         EditorialSegmentRail(
             options = listOf("cabinet" to "Cabinet Safety", "sandbox" to "Safety Sandbox"),
             selected = activeTab,
@@ -1283,7 +1288,10 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
             },
         )
 
+        }
+
         // Clinical Disclaimer
+        item(key = "ix_disclaimer", contentType = "banner") {
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = palette.secondary.copy(alpha = 0.50f),
@@ -1315,9 +1323,12 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
             }
         }
 
+        }
+
         // FDA Clinical Safety Intelligence Block (shown whenever FDA / duplication / comorbidity / allergen alerts exist)
         val isTabLoading = if (activeTab == "cabinet") cabinetLoading else sandboxLoading
         if (!isTabLoading && activeFda != null && activeFda.hasAnyAlerts) {
+            item(key = "ix_fda_alerts", contentType = "fda_alerts") {
             FdaClinicalSafetySection(
                 fda = activeFda,
                 interactionCount = activeConflictsCount,
@@ -1345,9 +1356,12 @@ Technical Description: "${ix.description}" between "${ix.drug1}" and "${ix.drug2
                     onConsultDawaGpt(prompt)
                 },
             )
+            }
         }
 
-        // TAB 1: CABINET SAFETY
+        // TAB 1: CABINET SAFETY / TAB 2: SANDBOX
+        item(key = "ix_tab_body_$activeTab", contentType = "tab_body") {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (activeTab == "cabinet") {
             if (neglectedCount > 0) {
                 Surface(
@@ -1741,8 +1755,12 @@ Please provide concise, patient-friendly guidance:
                 }
             }
         }
+        }
+        }
 
         // 02 / HOLISTIC & FOOD SAFETY SECTION (Available on BOTH Cabinet and Sandbox tabs!)
+        item(key = "ix_holistic_selector", contentType = "holistic_selector") {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         HorizontalDivider(modifier = Modifier.padding(top = 12.dp), color = palette.border.copy(alpha = 0.75f))
 
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -2047,10 +2065,16 @@ Please provide concise, patient-friendly guidance:
                     }
                 }
             }
+        }
+        }
+        }
 
             if (holisticLoading) {
+                item(key = "ix_holistic_loading", contentType = "loading") {
                 PageLoader(inline = true, label = "Evaluating dietary pharmacology...")
+                }
             } else if (displayedHolisticReport.isNotEmpty()) {
+                item(key = "ix_holistic_hdr", contentType = "section_header") {
                 Text(
                     text = if (holisticReport.isNotEmpty()) {
                         "SAFETY ANALYSIS (${holisticReport.size})"
@@ -2062,11 +2086,17 @@ Please provide concise, patient-friendly guidance:
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                }
 
-                displayedHolisticReport.forEach { item ->
+                itemsIndexed(
+                    items = displayedHolisticReport,
+                    key = { i, h -> "holistic_${i}_${h.factor}" },
+                    contentType = { _, _ -> "holistic_card" },
+                ) { _, item ->
                     HolisticInteractionCard(item = item)
                 }
             } else {
+                item(key = "ix_holistic_empty", contentType = "empty") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = palette.muted.copy(alpha = 0.18f),
@@ -2091,10 +2121,8 @@ Please provide concise, patient-friendly guidance:
                         )
                     }
                 }
+                }
             }
-        }
-
-        Spacer(Modifier.height(96.dp))
     }
 }
 
@@ -2792,14 +2820,13 @@ fun FamilyHubScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // 01 / Editorial Split Hero (`ScreenHeroImage` 1:1)
+        item(key = "fam_hero", contentType = "hero") {
         ScreenHeroImage(
             indexLabel = "01",
             assetPath = "images/screens/family-hub.webp",
@@ -2823,7 +2850,10 @@ fun FamilyHubScreen(
             },
         )
 
+        }
+
         // Circle Overview Telemetry Strip
+        item(key = "fam_telemetry", contentType = "telemetry") {
         EditorialCard {
             EditorialMetricStrip(
                 items = listOf(
@@ -2839,7 +2869,10 @@ fun FamilyHubScreen(
             )
         }
 
+        }
+
         // 02 / Compact Profile Switcher Dropdown + Icon-Only Add Button
+        item(key = "fam_switcher", contentType = "switcher") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             EditorialEyebrow(index = "02", label = "Profile Switcher", dotColor = palette.primary)
             val switcherOptions = remember(patients, userProfile?.name) {
@@ -2890,7 +2923,10 @@ fun FamilyHubScreen(
             }
         }
 
+        }
+
         // Active Member Spotlight Card (`FamilyHubPage.tsx` lines 690-908)
+        item(key = "fam_active_spotlight", contentType = "spotlight") {
         EditorialCard(
             borderColor = activeAccent.copy(alpha = 0.45f),
             contentPadding = PaddingValues(0.dp),
@@ -3116,7 +3152,10 @@ fun FamilyHubScreen(
             }
         }
 
+        }
+
         // Circle Directory
+        item(key = "fam_roster_hdr", contentType = "section_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -3137,7 +3176,10 @@ fun FamilyHubScreen(
             )
         }
 
+        }
+
         if (patients.isEmpty()) {
+            item(key = "fam_empty", contentType = "empty") {
             Surface(
                 shape = RoundedCornerShape(20.dp),
                 color = palette.secondary.copy(alpha = 0.45f),
@@ -3180,8 +3222,10 @@ fun FamilyHubScreen(
                     }
                 }
             }
+            }
         } else {
             // Host Account Card
+            item(key = "fam_host_card", contentType = "patient_card") {
             EditorialCard(
                 onClick = { scope.launch { repository.setSelectedPatient(null) } },
                 borderColor = if (selectedPatient == null) palette.primary else palette.border,
@@ -3244,8 +3288,14 @@ fun FamilyHubScreen(
                 }
             }
 
+            }
+
             // Individual Patient Directory Cards
-            patients.forEach { pat ->
+            items(
+                items = patients,
+                key = { it.id },
+                contentType = { "patient_card" },
+            ) { pat ->
                 val pAccent = DawaJewelBrushes.accentForKey(pat.color)
                 val pStats = patientStatsMap[pat.id] ?: MemberAdherenceStats(0, 0, null, 0)
                 val isSel = selectedPatient?.id == pat.id
@@ -3351,8 +3401,6 @@ fun FamilyHubScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(96.dp))
     }
 }
 

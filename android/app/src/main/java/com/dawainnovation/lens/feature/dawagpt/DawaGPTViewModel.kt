@@ -166,41 +166,48 @@ class DawaGPTViewModel @Inject constructor(
         )
     }
 
-    fun contextualSuggestionsFor(route: String): List<String> {
-        val meds = repository.scopedMedicines.value
-        val firstMed = meds.firstOrNull()?.name
-        return when {
-            route.startsWith("medvault") -> listOf(
-                if (firstMed != null) "How many days of $firstMed do I have left?" else "How is my pill stock?",
-                if (firstMed != null) "Refill my $firstMed stock to 30" else "Add Amoxicillin 500mg to my cabinet",
-                "Find nearby NDA pharmacies",
-            )
-            route.startsWith("interactions") -> listOf(
-                if (meds.size >= 2) "Do ${meds[0].name} and ${meds[1].name} interact?" else "Does Panadol interact with Ibuprofen?",
-                "Can I take my medicine with Matooke or milk?",
-                "What foods should I avoid with Coartem?",
-            )
-            route.startsWith("reminders") -> listOf(
-                if (firstMed != null) "Add a reminder for $firstMed at 8:00 AM" else "Add a medicine reminder for 8:00 AM",
-                "Pause my reminders",
-                "Log my morning dose",
-            )
-            route.startsWith("wellness") -> listOf(
-                "Log my mood as good and energy high",
-                "I'm feeling mild headache today",
-                "Summarize my 7-day vitality",
-            )
-            route.startsWith("family") -> listOf(
-                "Add a family profile",
-                "Switch to my personal profile",
-                "Check dependent schedules",
-            )
-            else -> listOf(
-                if (firstMed != null) "What are the side effects of $firstMed?" else "Does Panadol interact with Ibuprofen?",
-                if (firstMed != null) "Log my dose of $firstMed" else "Add a reminder for Coartem twice daily",
-                "Find licensed NDA pharmacies near me",
-            )
-        }
+    private fun resolveActiveUserAge(): Int? {
+        val selectedPatientId = repository.prefsFlow.value.selectedPatientId
+        val activePatient = repository.patients.value.find { it.id == selectedPatientId }
+        if (activePatient?.age != null) return activePatient.age
+        val dob = activePatient?.dateOfBirth ?: repository.userProfile.value?.dateOfBirth
+        val birthYear = dob?.trim()?.take(4)?.toIntOrNull()
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        return if (birthYear != null && birthYear in 1900 until currentYear) currentYear - birthYear else null
+    }
+
+    fun contextualSuggestionsFor(
+        route: String,
+        userQuery: String = "",
+        assistantText: String = "",
+        action: AIAction? = null,
+        existingSuggestions: List<String> = emptyList(),
+        messagesOverride: List<ChatMessage>? = null,
+    ): List<String> = DawaGPTContextualSuggestions.generate(
+        messages = messagesOverride ?: _messages.value,
+        userQuery = userQuery,
+        assistantText = assistantText,
+        medicines = repository.scopedMedicines.value,
+        userAge = resolveActiveUserAge(),
+        currentRoute = route,
+        action = action,
+        existingSuggestions = existingSuggestions,
+    )
+
+    fun resolveActiveSuggestions(messages: List<ChatMessage>, route: String): List<String> {
+        val last = messages.lastOrNull()
+        val lastUser = messages.lastOrNull { it.role == "user" }?.text.orEmpty()
+        val lastAssistant = if (last?.role == "assistant") last.text else ""
+        val existing = if (last?.role == "assistant") last.suggestions else emptyList()
+        val action = if (last?.role == "assistant") last.action else null
+        return contextualSuggestionsFor(
+            route = route,
+            userQuery = lastUser,
+            assistantText = lastAssistant,
+            action = action,
+            existingSuggestions = existing,
+            messagesOverride = messages,
+        )
     }
 
     fun retryMissingAction() {
@@ -348,8 +355,14 @@ class DawaGPTViewModel @Inject constructor(
             val displayText = normalizeDisplayText(completed.text)
             val resolvedAction = completed.action
                 ?: extractDeterministicAction(text, allMeds, allRems, allPats)
-            val suggestions = completed.suggestions.takeIf { it.isNotEmpty() }
-                ?: contextualSuggestionsFor(currentRoute)
+            val suggestions = contextualSuggestionsFor(
+                route = currentRoute,
+                userQuery = text,
+                assistantText = displayText,
+                action = resolvedAction,
+                existingSuggestions = completed.suggestions,
+                messagesOverride = _messages.value,
+            )
 
             val finalMsg = ChatMessage(
                 id = botId,
@@ -920,12 +933,18 @@ class DawaGPTViewModel @Inject constructor(
         // 1. Deterministic local action extraction (works 100% offline!)
         val extracted = extractDeterministicAction(query, medicines, reminders, patients)
         if (extracted != null) {
+            val reply = "Kale$salutation! Executing your request locally right now."
             return ChatMessage(
                 id = botId,
                 role = "assistant",
-                text = "Kale$salutation! Executing your request locally right now.",
+                text = reply,
                 source = "System",
-                suggestions = contextualSuggestionsFor(route),
+                suggestions = contextualSuggestionsFor(
+                    route = route,
+                    userQuery = query,
+                    assistantText = reply,
+                    action = extracted,
+                ),
                 action = extracted,
             )
         }
@@ -975,7 +994,11 @@ class DawaGPTViewModel @Inject constructor(
             role = "assistant",
             text = text,
             source = "System",
-            suggestions = contextualSuggestionsFor(route),
+            suggestions = contextualSuggestionsFor(
+                route = route,
+                userQuery = query,
+                assistantText = text,
+            ),
         )
     }
 

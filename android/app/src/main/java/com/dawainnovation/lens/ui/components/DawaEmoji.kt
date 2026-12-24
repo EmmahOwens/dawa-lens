@@ -68,15 +68,7 @@ fun LottieMoji(
         return
     }
 
-    val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
-    val isAnimating = active && isActiveScreen && !reducedMotion
-    val progress by animateLottieCompositionAsState(
-        composition = composition,
-        isPlaying = isAnimating,
-        iterations = LottieConstants.IterateForever,
-        speed = if (active) 1.05f else 0.85f,
-    )
-
+    val shouldAnimate = active && isActiveScreen && !reducedMotion
     val alphaVal = when {
         active -> 1f
         grayscaleInactive -> 0.55f
@@ -93,15 +85,27 @@ fun LottieMoji(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (composition == null || reducedMotion) {
+        if (!shouldAnimate) {
+            // Skip parsing Lottie JSON for inactive mood emojis (avoids 4 unused parses on Dashboard/Wellness open)
             Text(text = emoji, fontSize = (size.value * 0.72f).sp)
         } else {
-            LottieAnimation(
+            val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
+            val progress by animateLottieCompositionAsState(
                 composition = composition,
-                progress = { if (isAnimating) progress else 0f },
-                enableMergePaths = true,
-                modifier = Modifier.fillMaxSize(),
+                isPlaying = true,
+                iterations = LottieConstants.IterateForever,
+                speed = 1.05f,
             )
+            if (composition == null) {
+                Text(text = emoji, fontSize = (size.value * 0.72f).sp)
+            } else {
+                LottieAnimation(
+                    composition = composition,
+                    progress = { progress },
+                    enableMergePaths = true,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -271,14 +274,13 @@ fun MedicationsScreen(
     val teal = if (palette.isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
     val indigo = if (palette.isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // 01 / Prescription Cabinet Editorial Glass Header Card (MedicationsPage.tsx lines 747-802)
+        item(key = "meds_header", contentType = "header") {
         EditorialCard(
             cornerRadius = 26.dp,
             contentPadding = PaddingValues(22.dp),
@@ -452,7 +454,10 @@ fun MedicationsScreen(
             }
         }
 
+        }
+
         // Quick Navigation 2-Card Bento Grid (MedicationsPage.tsx lines 829-868)
+        item(key = "meds_quick_bento", contentType = "quick_bento") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -584,7 +589,11 @@ fun MedicationsScreen(
             }
         }
 
+        }
+
         // Apple Pill Search Bar (MedicationsPage.tsx lines 870-892)
+        item(key = "meds_controls", contentType = "controls") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DawaSearchPillBar(
             value = searchQuery,
             onValueChange = { searchQuery = it },
@@ -608,9 +617,12 @@ fun MedicationsScreen(
             leadingIcon = DawaIcons.Sliders,
             modifier = Modifier.fillMaxWidth(),
         )
+        }
+        }
 
         // Medications List / Empty State
         if (filtered.isEmpty()) {
+            item(key = "meds_empty", contentType = "empty") {
             EditorialCard(contentPadding = PaddingValues(vertical = 36.dp, horizontal = 24.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -679,8 +691,13 @@ fun MedicationsScreen(
                     }
                 }
             }
+            }
         } else {
-            filtered.forEachIndexed { idx, med ->
+            itemsIndexed(
+                items = filtered,
+                key = { _, med -> med.id },
+                contentType = { _, _ -> "med_card" },
+            ) { idx, med ->
                 val accent = medicineAccentForKey(med.color)
                 val iconVec = medicineIconForKey(med.icon)
                 val isTracked = med.currentQuantity != null
@@ -1098,8 +1115,6 @@ fun MedicationsScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(92.dp))
     }
 }
 
@@ -1324,14 +1339,13 @@ fun MedVaultScreen(
     val rose = if (palette.isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
     val teal = if (palette.isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // 01 / Unified Editorial Split Hero (MedVaultPage.tsx lines 794-824)
+        item(key = "vault_hero", contentType = "hero") {
         ScreenHeroImage(
             assetPath = "images/screens/med-vault.webp",
             alt = "Organized smart medicine cabinet and pill bottles",
@@ -1393,7 +1407,10 @@ fun MedVaultScreen(
             },
         )
 
+        }
+
         // 02 / Deep Apothecary Teal Inventory Telemetry Panel (MedVaultPage.tsx lines 827-886)
+        item(key = "vault_panel", contentType = "panel") {
         EditorialPanelCard(
             tone = JewelTone.TEAL,
             cornerRadius = 26.dp,
@@ -1491,7 +1508,11 @@ fun MedVaultScreen(
             }
         }
 
+        }
+
         // Search Bar + Filter Chips
+        item(key = "vault_controls", contentType = "controls") {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         DawaSearchPillBar(
             value = searchQuery,
             onValueChange = { searchQuery = it },
@@ -1515,8 +1536,11 @@ fun MedVaultScreen(
             leadingIcon = DawaIcons.Sliders,
             modifier = Modifier.fillMaxWidth(),
         )
+        }
+        }
 
         if (tracked.isEmpty() && untracked.isEmpty()) {
+            item(key = "vault_empty", contentType = "empty") {
             EditorialCard(contentPadding = PaddingValues(vertical = 38.dp, horizontal = 24.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -1559,7 +1583,9 @@ fun MedVaultScreen(
                     }
                 }
             }
+            }
         } else if (filteredTracked.isEmpty() && filteredUntracked.isEmpty()) {
+            item(key = "vault_no_match", contentType = "empty") {
             EditorialCard(contentPadding = PaddingValues(vertical = 36.dp, horizontal = 24.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -1582,18 +1608,24 @@ fun MedVaultScreen(
                     )
                 }
             }
+            }
         } else {
             // 03 / Tracked Inventory Cards
             if (filteredTracked.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                item(key = "vault_tracked_hdr", contentType = "section_header") {
                     EditorialSectionHeader(
                         index = "03",
                         label = "Tracked Inventory · ${filteredTracked.size}",
                         title = "Active",
                         accent = "supply",
                     )
+                }
 
-                    filteredTracked.forEachIndexed { idx, (med, status) ->
+                itemsIndexed(
+                    items = filteredTracked,
+                    key = { _, (med, _) -> "tracked_${med.id}" },
+                    contentType = { _, _ -> "tracked_vault_card" },
+                ) { idx, (med, status) ->
                         val accent = medicineAccentForKey(med.color)
                         val iconVec = medicineIconForKey(med.icon)
                         val cur = med.currentQuantity ?: 0.0
@@ -1918,12 +1950,12 @@ fun MedVaultScreen(
                             }
                         }
                     }
-                }
             }
 
             // Untracked Medicines Section (MedVaultPage.tsx lines 1059-1078)
             if (filteredUntracked.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item(key = "vault_untracked_hdr", contentType = "section_header") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1947,8 +1979,14 @@ fun MedVaultScreen(
                         text = "Add pill counts to these medicines to enable stock tracking and automatic refill alerts.",
                         style = typo.caption.copy(fontSize = 12.sp, color = palette.mutedForeground),
                     )
+                    }
+                }
 
-                    filteredUntracked.forEach { (med, _) ->
+                items(
+                    items = filteredUntracked,
+                    key = { (med, _) -> "untracked_${med.id}" },
+                    contentType = { "untracked_vault_card" },
+                ) { (med, _) ->
                         val accent = medicineAccentForKey(med.color)
                         val iconVec = medicineIconForKey(med.icon)
                         MotionMedicationCardShell(
@@ -2025,12 +2063,12 @@ fun MedVaultScreen(
                             }
                         }
                     }
-                }
             }
         }
 
         // Info Footer (MedVaultPage.tsx lines 1083-1096)
         if (tracked.isNotEmpty() || untracked.isNotEmpty()) {
+            item(key = "vault_footer", contentType = "footer") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = teal.copy(alpha = 0.06f),
@@ -2057,9 +2095,8 @@ fun MedVaultScreen(
                     )
                 }
             }
+            }
         }
-
-        Spacer(Modifier.height(92.dp))
     }
 }
 

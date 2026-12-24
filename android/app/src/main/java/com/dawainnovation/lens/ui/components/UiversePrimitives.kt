@@ -52,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -66,10 +65,20 @@ import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -620,78 +629,115 @@ fun ClinicalEcgTelemetryBadge(
 
 /**
  * Applies a `115°` diagonal specular light-sweep across primary CTA pills on
- * pointer-down press or state readiness, paired with a subtle top specular rim.
+ * pointer-down press, paired with a subtle top specular rim.
+ * Implemented via `Modifier.Node` (zero `Modifier.composed` subcomposition overhead,
+ * no unprompted mount sweep animation).
  */
 fun Modifier.specularGlassSheen(
     pressed: Boolean,
     enabled: Boolean = true,
     shape: Shape = CircleShape,
     triggerKey: Any? = null,
-): Modifier = composed {
-    val reducedMotion = rememberReducedMotion()
-    val sweep = remember { Animatable(-0.45f) }
+): Modifier = this
+    .clip(shape)
+    .then(SpecularGlassSheenElement(pressed = pressed, enabled = enabled))
 
-    LaunchedEffect(pressed, enabled, triggerKey) {
-        if (!enabled || reducedMotion) return@LaunchedEffect
-        if (pressed) {
-            sweep.snapTo(-0.42f)
-            sweep.animateTo(
-                targetValue = 1.42f,
-                animationSpec = tween(durationMillis = 560, easing = DawaMotion.EditorialOut),
-            )
+private data class SpecularGlassSheenElement(
+    val pressed: Boolean,
+    val enabled: Boolean,
+) : ModifierNodeElement<SpecularGlassSheenNode>() {
+    override fun create(): SpecularGlassSheenNode =
+        SpecularGlassSheenNode(pressed = pressed, enabled = enabled)
+
+    override fun update(node: SpecularGlassSheenNode) {
+        node.updateConfig(newPressed = pressed, newEnabled = enabled)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "specularGlassSheen"
+        properties["pressed"] = pressed
+        properties["enabled"] = enabled
+    }
+}
+
+private class SpecularGlassSheenNode(
+    private var pressed: Boolean,
+    private var enabled: Boolean,
+) : Modifier.Node(),
+    DrawModifierNode,
+    CompositionLocalConsumerModifierNode {
+
+    private val sweep = Animatable(-0.45f)
+    private var sweepJob: Job? = null
+    private val topRimBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color.White.copy(alpha = 0.30f),
+            Color.Transparent,
+        )
+    )
+
+    override fun onDetach() {
+        sweepJob?.cancel()
+        sweepJob = null
+    }
+
+    fun updateConfig(newPressed: Boolean, newEnabled: Boolean) {
+        val wasPressed = pressed
+        val enabledChanged = enabled != newEnabled
+        pressed = newPressed
+        enabled = newEnabled
+        if (newPressed && !wasPressed && newEnabled && isAttached) {
+            val context = currentValueOf(LocalContext)
+            if (!DawaMotion.isReducedMotion(context)) {
+                sweepJob?.cancel()
+                sweepJob = coroutineScope.launch {
+                    sweep.snapTo(-0.42f)
+                    sweep.animateTo(
+                        targetValue = 1.42f,
+                        animationSpec = tween(durationMillis = 560, easing = DawaMotion.EditorialOut),
+                    )
+                }
+            }
+        }
+        if (enabledChanged) {
+            invalidateDraw()
         }
     }
 
-    // Subtle initial arrival sheen when CTA becomes enabled with a new triggerKey
-    LaunchedEffect(triggerKey, enabled) {
-        if (!enabled || reducedMotion || triggerKey == null) return@LaunchedEffect
-        sweep.snapTo(-0.42f)
-        sweep.animateTo(
-            targetValue = 1.42f,
-            animationSpec = tween(durationMillis = 680, easing = DawaMotion.EditorialOut),
+    override fun ContentDrawScope.draw() {
+        drawContent()
+        if (!enabled) return
+
+        val progress = sweep.value
+        if (progress in -0.40f..1.40f) {
+            val bandWidth = size.width * 0.36f
+            val centerX = size.width * progress
+            // 115-degree diagonal tilt vector (tan(25°) ≈ 0.466)
+            val slant = size.height * 0.47f
+            val sheenBrush = Brush.linearGradient(
+                colorStops = arrayOf(
+                    0.00f to Color.Transparent,
+                    0.38f to Color.White.copy(alpha = 0.08f),
+                    0.52f to Color.White.copy(alpha = 0.30f),
+                    0.68f to Color.White.copy(alpha = 0.10f),
+                    1.00f to Color.Transparent,
+                ),
+                start = Offset(centerX - bandWidth * 0.5f, 0f),
+                end = Offset(centerX + bandWidth * 0.5f + slant, size.height * 0.42f),
+            )
+            drawRect(brush = sheenBrush)
+        }
+
+        // Crisp top liquid-glass specular rim
+        val rimY = 1.dp.toPx()
+        drawLine(
+            brush = topRimBrush,
+            start = Offset(size.width * 0.10f, rimY),
+            end = Offset(size.width * 0.90f, rimY),
+            strokeWidth = rimY,
         )
     }
-
-    this
-        .clip(shape)
-        .drawWithContent {
-            drawContent()
-            if (!enabled) return@drawWithContent
-
-            val progress = sweep.value
-            if (progress in -0.40f..1.40f) {
-                val bandWidth = size.width * 0.36f
-                val centerX = size.width * progress
-                // 115-degree diagonal tilt vector (tan(25°) ≈ 0.466)
-                val slant = size.height * 0.47f
-                val sheenBrush = Brush.linearGradient(
-                    colorStops = arrayOf(
-                        0.00f to Color.Transparent,
-                        0.38f to Color.White.copy(alpha = 0.08f),
-                        0.52f to Color.White.copy(alpha = 0.30f),
-                        0.68f to Color.White.copy(alpha = 0.10f),
-                        1.00f to Color.Transparent,
-                    ),
-                    start = Offset(centerX - bandWidth * 0.5f, 0f),
-                    end = Offset(centerX + bandWidth * 0.5f + slant, size.height * 0.42f),
-                )
-                drawRect(brush = sheenBrush)
-            }
-
-            // Crisp top liquid-glass specular rim
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.White.copy(alpha = 0.30f),
-                        Color.Transparent,
-                    )
-                ),
-                start = Offset(size.width * 0.10f, 1.dp.toPx()),
-                end = Offset(size.width * 0.90f, 1.dp.toPx()),
-                strokeWidth = 1.dp.toPx(),
-            )
-        }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

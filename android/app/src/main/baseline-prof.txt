@@ -1,0 +1,52 @@
+# ART Baseline Profile for Dawa Lens Native (Android 7-16)
+# Pre-compiles and pre-loads critical startup, navigation, and Compose UI paths on release installs.
+
+# Dawa Lens Core Startup & Navigation
+Lcom/dawainnovation/lens/DawaLensApplication;
+Lcom/dawainnovation/lens/MainActivity;
+Lcom/dawainnovation/lens/ui/navigation/DawaAppShellKt;
+Lcom/dawainnovation/lens/ui/navigation/AppShellViewModel;
+Lcom/dawainnovation/lens/core/data/repository/DawaRepository;
+Lcom/dawainnovation/lens/core/data/repository/ScheduleLogic;
+Lcom/dawainnovation/lens/core/data/db/DawaDatabase;
+Lcom/dawainnovation/lens/core/data/cache/ScreenDataCache;
+Lcom/dawainnovation/lens/core/data/prefs/AppPreferences;
+
+# Primary Screens & Hot UI Primitives
+Lcom/dawainnovation/lens/feature/dashboard/DashboardScreenKt;
+Lcom/dawainnovation/lens/feature/reminders/RemindersScreenKt;
+Lcom/dawainnovation/lens/feature/history/HistoryScreenKt;
+Lcom/dawainnovation/lens/feature/settings/SettingsScreenKt;
+Lcom/dawainnovation/lens/feature/scan/ScanScreenKt;
+Lcom/dawainnovation/lens/feature/scan/MedicineInfoScreenKt;
+Lcom/dawainnovation/lens/feature/medications/MedicationsAndVaultScreensKt;
+Lcom/dawainnovation/lens/feature/clinical/InteractionsAndFamilyScreensKt;
+Lcom/dawainnovation/lens/feature/clinical/WellnessTravelReportScreensKt;
+Lcom/dawainnovation/lens/feature/pharmacy/PharmacyFinderScreenKt;
+Lcom/dawainnovation/lens/ui/components/EditorialPrimitivesKt;
+Lcom/dawainnovation/lens/ui/components/UiversePrimitivesKt;
+Lcom/dawainnovation/lens/ui/components/LiquidGlassBackdropKt;
+Lcom/dawainnovation/lens/ui/components/ShellComponentsKt;
+Lcom/dawainnovation/lens/ui/components/DawaLoadersKt;
+Lcom/dawainnovation/lens/ui/components/DawaEmojiKt;
+Lcom/dawainnovation/lens/ui/theme/DawaThemeKt;
+Lcom/dawainnovation/lens/ui/theme/DawaColorsKt;
+Lcom/dawainnovation/lens/ui/theme/DawaTypographyKt;
+Lcom/dawainnovation/lens/ui/theme/DawaMotion;
+Lcom/dawainnovation/lens/ui/icons/DawaIcons;
+
+# Hot AndroidX Compose, Navigation & Lifecycle Packages
+HSPLandroidx/compose/runtime/**;->**(**)**
+HSPLandroidx/compose/ui/**;->**(**)**
+HSPLandroidx/compose/foundation/**;->**(**)**
+HSPLandroidx/compose/material3/**;->**(**)**
+HSPLandroidx/compose/animation/**;->**(**)**
+HSPLandroidx/navigation/compose/**;->**(**)**
+HSPLandroidx/lifecycle/**;->**(**)**
+Landroidx/compose/runtime/**;
+Landroidx/compose/ui/**;
+Landroidx/compose/foundation/**;
+Landroidx/compose/material3/**;
+Landroidx/compose/animation/**;
+Landroidx/navigation/compose/**;
+Landroidx/lifecycle/**;

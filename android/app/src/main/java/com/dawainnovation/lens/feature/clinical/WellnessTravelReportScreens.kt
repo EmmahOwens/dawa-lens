@@ -44,6 +44,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -758,14 +760,13 @@ fun WellnessScreen(
         )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // 01 / Editorial Split Hero
+        item(key = "well_hero", contentType = "hero") {
         ScreenHeroImage(
             indexLabel = "01",
             assetPath = "images/screens/wellness-tracker.webp",
@@ -776,8 +777,11 @@ fun WellnessScreen(
             subtitle = "Sync your mood, energy, symptoms, and daily Ugandan nutrition alongside your treatment.",
         )
 
+        }
+
         // AI Wellness Insight Card (`WellnessInsightCard.tsx` 1:1)
         if (insightLoading) {
+            item(key = "well_insight_loading", contentType = "loading") {
             EditorialCard {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -792,7 +796,9 @@ fun WellnessScreen(
                     PageLoader(inline = true, label = "Synthesizing wellness intelligence...")
                 }
             }
+            }
         } else if (insight != null) {
+            item(key = "well_insight_card", contentType = "insight") {
             WellnessInsightComposableCard(
                 insight = insight!!,
                 onRefresh = {
@@ -800,9 +806,11 @@ fun WellnessScreen(
                     scope.launch { loadWellnessInsight(force = true) }
                 },
             )
+            }
         }
 
         // Segmented Pill Switcher: Daily Journal | Food Log
+        item(key = "well_tabs", contentType = "tabs") {
         EditorialSegmentRail(
             options = listOf("journal" to "Daily Journal", "food" to "Food Log"),
             selected = activeTab,
@@ -811,9 +819,11 @@ fun WellnessScreen(
                 activeTab = it
             },
         )
+        }
 
         if (activeTab == "journal") {
             // 02 / Daily Vibe Card
+            item(key = "well_daily_vibe", contentType = "journal_card") {
             EditorialCard {
                 Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
                     Row(
@@ -953,7 +963,10 @@ fun WellnessScreen(
                 }
             }
 
+            }
+
             // 03 / Body Scan (3 Symptom Categories + Save Daily Reflection)
+            item(key = "well_body_scan", contentType = "journal_card") {
             EditorialCard {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(
@@ -1170,8 +1183,11 @@ fun WellnessScreen(
                     }
                 }
             }
+            }
         } else {
             // TAB 2: FOOD LOG (`02 / Plate Analysis` + Ugandan Favorites + Safety Check + Record Meal + AI Nutritional Guard)
+            item(key = "well_food_tab", contentType = "food_tab") {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             EditorialCard {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     EditorialEyebrow(index = "02", label = "Plate Analysis", dotColor = palette.warning)
@@ -1469,9 +1485,12 @@ fun WellnessScreen(
                     }
                 }
             }
+            }
+            }
         }
 
         // 7-Day Emotion Trend Capsule & Stem Graph (`WellnessPage.tsx` lines 1005-1121 1:1)
+        item(key = "well_sparkline", contentType = "sparkline") {
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
@@ -1609,7 +1628,10 @@ fun WellnessScreen(
             }
         }
 
+        }
+
         // Recent Reflections Feed (`WellnessPage.tsx` lines 1124-1274 1:1)
+        item(key = "well_reflections_hdr", contentType = "section_header") {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1630,7 +1652,10 @@ fun WellnessScreen(
             )
         }
 
+        }
+
         if (recentReflections.isEmpty()) {
+            item(key = "well_reflections_empty", contentType = "empty") {
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = palette.secondary.copy(alpha = 0.3f),
@@ -1648,16 +1673,19 @@ fun WellnessScreen(
                     Text("LOG YOUR FIRST VIBE OR MEAL", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.mutedForeground.copy(alpha = 0.7f)))
                 }
             }
+            }
         } else {
-            recentReflections.forEach { log ->
+            items(
+                items = recentReflections,
+                key = { it.id },
+                contentType = { "reflection_card" },
+            ) { log ->
                 WellnessReflectionFeedItem(
                     log = log,
                     onDelete = { deleteLogCandidate = log },
                 )
             }
         }
-
-        Spacer(Modifier.height(96.dp))
     }
 }
 
@@ -5490,14 +5518,13 @@ fun ReportScreen(
     val heroBorderColor = if (isOptimal) Color(0xFF6EE7B7).copy(alpha = 0.25f) else Color(0xFF93C5FD).copy(alpha = 0.24f)
     val heroTierDot = dossierTierColor(adherenceScore)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // ─── 01 / Cinematic Inset Clinical Dossier Hero Stage ───
+        item(key = "rep_01_hero", contentType = "hero") {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -5763,7 +5790,10 @@ fun ReportScreen(
             }
         }
 
+        }
+
         // ─── 02 / Vitality & Adherence Telemetry Chapter ───
+        item(key = "rep_02_vitality", contentType = "chapter") {
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
@@ -5912,11 +5942,16 @@ fun ReportScreen(
             }
         }
 
+        }
+
         if (vitalityPoints.isNotEmpty()) {
+            item(key = "rep_02_chart", contentType = "chart") {
             VitalityTrendsCanvasCard(points = vitalityPoints)
+            }
         }
 
         // ─── 03A / Active Regimen & Stock Ledger ───
+        item(key = "rep_03a_regimen", contentType = "chapter") {
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
@@ -6048,7 +6083,10 @@ fun ReportScreen(
             }
         }
 
+        }
+
         // ─── 03B / Emotional Wellness & Symptom Signature ───
+        item(key = "rep_03b_emotional", contentType = "chapter") {
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
@@ -6269,7 +6307,10 @@ fun ReportScreen(
             }
         }
 
+        }
+
         // ─── 04 / Physician Intelligence — Clinical Briefing ───
+        item(key = "rep_04_clinical", contentType = "chapter") {
         EditorialCard {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(
@@ -6522,7 +6563,6 @@ fun ReportScreen(
                 }
             }
         }
-
-        Spacer(Modifier.height(96.dp))
+        }
     }
 }

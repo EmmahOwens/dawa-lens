@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,7 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -282,13 +284,13 @@ fun MedicineInfoScreen(
 
     val sapphireBtn = if (palette.isDark) Color(0xFF0071E3) else Color(0xFF0066CC)
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 106.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item(key = "medinfo_header", contentType = "header") {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Back Button (MedicineInfoPage.tsx lines 103-105)
         EditorialIconActionButton(
             icon = DawaIcons.ArrowLeft,
@@ -424,8 +426,12 @@ fun MedicineInfoScreen(
             }
         }
 
+        }
+        }
+
         // Bouncing Pills PageLoader + Clinical ECG Pulse-Trace Telemetry while querying
         if (loading) {
+            item(key = "medinfo_loading", contentType = "loading") {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -441,10 +447,12 @@ fun MedicineInfoScreen(
                     label = "Querying RxNorm & openFDA clinical registry...",
                 )
             }
+            }
         }
 
         // Error Banner (MedicineInfoPage.tsx lines 130-139)
         if (errorMessage != null && !loading) {
+            item(key = "medinfo_error", contentType = "banner") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = palette.destructive.copy(alpha = 0.10f),
@@ -473,12 +481,17 @@ fun MedicineInfoScreen(
                     )
                 }
             }
+            }
         }
 
         val info = monograph
         if (info != null && !loading) {
             // Cabinet Severe Interaction Alerts (MedicineInfoPage.tsx lines 144-156)
-            cabinetInteractions.forEach { ix ->
+            itemsIndexed(
+                items = cabinetInteractions,
+                key = { i, ix -> "medinfo_ix_${i}_${ix.drug1}_${ix.drug2}" },
+                contentType = { _, _ -> "interaction_card" },
+            ) { _, ix ->
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = palette.destructive.copy(alpha = 0.10f),
@@ -530,6 +543,7 @@ fun MedicineInfoScreen(
             }
 
             // Hero Drug Card — Near-Black Tile / Parchment (MedicineInfoPage.tsx lines 159-196)
+            item(key = "medinfo_hero", contentType = "hero") {
             val heroBg = if (palette.isDark) Color(0xFF272729) else Color(0xFFF5F5F7)
             val existingReminder = reminders.firstOrNull {
                 it.medicineName.equals(info.displayName, ignoreCase = true)
@@ -612,14 +626,21 @@ fun MedicineInfoScreen(
                     }
                 }
             }
+            }
 
             // openFDA Clinical Safety Overview Card (FdaSafetyOverviewCard.tsx 1:1)
             if (info.hasFdaOverview) {
+                item(key = "medinfo_fda_overview", contentType = "fda_overview") {
                 FdaSafetyOverviewCard(info = info)
+                }
             }
 
             // Clinical Monograph Sections (Uses, Dosage, Warnings, Side Effects)
-            info.sections.forEach { (title, content) ->
+            itemsIndexed(
+                items = info.sections,
+                key = { i, sec -> "medinfo_sec_${i}_${sec.first}" },
+                contentType = { _, _ -> "monograph_section" },
+            ) { _, (title, content) ->
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = palette.card,
@@ -650,6 +671,7 @@ fun MedicineInfoScreen(
             }
 
             // Clinical Disclaimer Banner (MedicineInfoPage.tsx lines 208-215)
+            item(key = "medinfo_disclaimer", contentType = "banner") {
             val warningColor = if (palette.isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
             Surface(
                 shape = RoundedCornerShape(18.dp),
@@ -680,10 +702,12 @@ fun MedicineInfoScreen(
                     )
                 }
             }
+            }
         }
 
         // Empty Prompt State with Interactive Isometric Hairline Capsule Figure
         if (info == null && !loading && errorMessage == null) {
+            item(key = "medinfo_empty", contentType = "empty") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -712,9 +736,8 @@ fun MedicineInfoScreen(
                     ),
                 )
             }
+            }
         }
-
-        Spacer(Modifier.height(92.dp))
     }
 }
 

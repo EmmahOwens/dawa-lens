@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
@@ -137,6 +138,14 @@ class MainActivity : ComponentActivity() {
                         prewarmAssets.forEach { preloadDawaAsset(this@MainActivity, it) }
                         TravelDraRegistry.preload(this@MainActivity)
                         FoodDrugCsvEngine.getRules(this@MainActivity)
+                        // Only pre-warm CameraX when permission is already granted (some OEM ROMs cache empty lists otherwise)
+                        if (ContextCompat.checkSelfPermission(
+                                this@MainActivity,
+                                Manifest.permission.CAMERA,
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            runCatching { ProcessCameraProvider.getInstance(applicationContext) }
+                        }
                     }
                     delay(1_150L)
                     showStartupSplash = false

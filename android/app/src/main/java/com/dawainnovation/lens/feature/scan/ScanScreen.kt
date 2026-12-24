@@ -1,11 +1,18 @@
 package com.dawainnovation.lens.feature.scan
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.net.Uri
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
+import android.view.View
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -58,10 +65,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -83,8 +93,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.concurrent.futures.await
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import com.dawainnovation.lens.core.util.HapticImpactStyle
@@ -94,7 +107,15 @@ import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 private val ScannerObsidian = Color(0xFF060709)
 
@@ -109,17 +130,45 @@ fun ScanScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val typo = DawaTheme.typography
+    val scope = rememberCoroutineScope()
 
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var hasRequestedPermission by remember { mutableStateOf(false) }
+    var permissionDeniedPermanently by remember { mutableStateOf(false) }
+
+    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
+    var torchOn by remember { mutableStateOf(false) }
+    var capturing by remember { mutableStateOf(false) }
+    var cameraReady by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var useCompatibleFallback by remember { mutableStateOf(false) }
+    var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
+
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasRequestedPermission = true
         hasCameraPermission = granted
+        if (granted) {
+            permissionDeniedPermanently = false
+            cameraError = null
+            retryToken++
+        } else {
+            val activity = context.findActivity()
+            permissionDeniedPermanently = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+        }
     }
+
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
+            withFrameNanos { }
+            hasRequestedPermission = true
             runCatching { permLauncher.launch(Manifest.permission.CAMERA) }
         }
     }
@@ -130,36 +179,107 @@ fun ScanScreen(
         }
     }
 
-    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-    var torchOn by remember { mutableStateOf(false) }
-    var capturing by remember { mutableStateOf(false) }
-    var cameraReady by remember { mutableStateOf(false) }
-    var cameraError by remember { mutableStateOf<String?>(null) }
-    var retryToken by remember { mutableIntStateOf(0) }
-    var cameraRef by remember { mutableStateOf<Camera?>(null) }
-    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
-    var previewView by remember { mutableStateOf<PreviewView?>(null) }
-
-    val imageCapture = remember {
-        ImageCapture.Builder()
-            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-            .build()
+    // Create PreviewView once outside AndroidView factory (avoids backwards state write & detached bind races).
+    // Uses PERFORMANCE (SurfaceView) by default and automatically switches to COMPATIBLE (TextureView) if needed.
+    val previewView = remember(context, useCompatibleFallback) {
+        PreviewView(context).apply {
+            implementationMode = if (useCompatibleFallback) {
+                PreviewView.ImplementationMode.COMPATIBLE
+            } else {
+                PreviewView.ImplementationMode.PERFORMANCE
+            }
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+            val scaleDetector = ScaleGestureDetector(
+                context,
+                object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    override fun onScale(detector: ScaleGestureDetector): Boolean {
+                        val cam = cameraRef ?: return false
+                        val zs = cam.cameraInfo.zoomState.value
+                        val cur = zs?.zoomRatio ?: 1f
+                        val minZ = zs?.minZoomRatio ?: 1f
+                        val maxZ = zs?.maxZoomRatio ?: 4f
+                        runCatching {
+                            cam.cameraControl.setZoomRatio((cur * detector.scaleFactor).coerceIn(minZ, maxZ))
+                        }
+                        return true
+                    }
+                },
+            )
+            setOnTouchListener { v, ev ->
+                scaleDetector.onTouchEvent(ev)
+                if (ev.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
+                    v.performClick()
+                    cameraRef?.let { cam ->
+                        runCatching {
+                            val pt = meteringPointFactory.createPoint(ev.x, ev.y)
+                            val action = FocusMeteringAction.Builder(pt)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                .build()
+                            cam.cameraControl.startFocusAndMetering(action)
+                        }
+                    }
+                }
+                true
+            }
+        }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    // Re-check permission & camera liveness on ON_RESUME (e.g. after returning from App Settings)
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val grantedNow = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.CAMERA,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (grantedNow && !hasCameraPermission) {
+                    hasCameraPermission = true
+                    permissionDeniedPermanently = false
+                    cameraError = null
+                    retryToken++
+                } else if (grantedNow && cameraRef == null && cameraError == null) {
+                    retryToken++
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             runCatching { cameraProviderRef?.unbindAll() }
             cameraRef = null
+            imageCaptureRef = null
+        }
+    }
+
+    // Observe PreviewView stream state so UI reflects actual streaming frames
+    var isStreaming by remember(previewView) {
+        mutableStateOf(previewView.previewStreamState.value == PreviewView.StreamState.STREAMING)
+    }
+    DisposableEffect(previewView, lifecycleOwner) {
+        val streamObserver = Observer<PreviewView.StreamState> { state ->
+            val streaming = state == PreviewView.StreamState.STREAMING
+            isStreaming = streaming
+            if (streaming) {
+                cameraReady = true
+                cameraError = null
+            }
+        }
+        previewView.previewStreamState.observe(lifecycleOwner, streamObserver)
+        onDispose {
+            previewView.previewStreamState.removeObserver(streamObserver)
         }
     }
 
     LaunchedEffect(hasCameraPermission, lensFacing, previewView, retryToken) {
-        val activePreviewView = previewView
-        if (!hasCameraPermission || activePreviewView == null) return@LaunchedEffect
+        if (!hasCameraPermission) return@LaunchedEffect
         cameraReady = false
         cameraError = null
         try {
-            val provider = ProcessCameraProvider.getInstance(context).await()
+            previewView.awaitAttached()
+            withFrameNanos { }
+            val provider = withTimeout(8_000L) {
+                awaitCameraProvider(context.applicationContext)
+            }
             cameraProviderRef = provider
             val requested = CameraSelector.Builder().requireLensFacing(lensFacing).build()
             val selector = when {
@@ -168,18 +288,57 @@ fun ScanScreen(
                 provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
                 else -> throw IllegalStateException("No camera available on this device.")
             }
-            val preview = Preview.Builder().build().also {
-                it.surfaceProvider = activePreviewView.surfaceProvider
+
+            var boundCamera: Camera? = null
+            var boundCapture: ImageCapture? = null
+            var lastBindError: Throwable? = null
+            for (attempt in 0..1) {
+                try {
+                    val preview = Preview.Builder().build()
+                    val capture = ImageCapture.Builder()
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                        .build()
+                    provider.unbindAll()
+                    val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+                    preview.surfaceProvider = previewView.surfaceProvider
+                    boundCamera = cam
+                    boundCapture = capture
+                    lastBindError = null
+                    break
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    lastBindError = t
+                    if (attempt == 0) delay(350L)
+                }
             }
-            provider.unbindAll()
-            val cam = provider.bindToLifecycle(lifecycleOwner, selector, preview, imageCapture)
-            cameraRef = cam
+            if (boundCamera == null || boundCapture == null) {
+                throw lastBindError ?: IllegalStateException("Camera bind returned null.")
+            }
+
+            cameraRef = boundCamera
+            imageCaptureRef = boundCapture
             torchOn = false
             cameraReady = true
+
+            // Watchdog: if SurfaceView does not start streaming within 3.5s, fall back to TextureView
+            var waitedMs = 0L
+            while (waitedMs < 3_500L) {
+                if (previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+                    isStreaming = true
+                    break
+                }
+                delay(150L)
+                waitedMs += 150L
+            }
+            if (previewView.previewStreamState.value != PreviewView.StreamState.STREAMING && !useCompatibleFallback) {
+                useCompatibleFallback = true
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             cameraRef = null
+            imageCaptureRef = null
             torchOn = false
             cameraReady = false
             cameraError = "Unable to start the camera preview on this device. You can retry or upload a photo from your gallery."
@@ -212,50 +371,12 @@ fun ScanScreen(
             .background(ScannerObsidian),
     ) {
         if (hasCameraPermission) {
-            AndroidView(
-                factory = { ctx ->
-                    val createdView = PreviewView(ctx).apply {
-                        // Use TextureView (COMPATIBLE) so Compose GraphicsLayer / NavHost transitions stay crash-free.
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                        scaleType = PreviewView.ScaleType.FILL_CENTER
-                    }
-                    val scaleDetector = ScaleGestureDetector(
-                        ctx,
-                        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-                            override fun onScale(detector: ScaleGestureDetector): Boolean {
-                                val cam = cameraRef ?: return false
-                                val zs = cam.cameraInfo.zoomState.value
-                                val cur = zs?.zoomRatio ?: 1f
-                                val minZ = zs?.minZoomRatio ?: 1f
-                                val maxZ = zs?.maxZoomRatio ?: 4f
-                                runCatching {
-                                    cam.cameraControl.setZoomRatio((cur * detector.scaleFactor).coerceIn(minZ, maxZ))
-                                }
-                                return true
-                            }
-                        },
-                    )
-                    createdView.setOnTouchListener { v, ev ->
-                        scaleDetector.onTouchEvent(ev)
-                        if (ev.action == MotionEvent.ACTION_UP && !scaleDetector.isInProgress) {
-                            v.performClick()
-                            cameraRef?.let { cam ->
-                                runCatching {
-                                    val pt = createdView.meteringPointFactory.createPoint(ev.x, ev.y)
-                                    val action = FocusMeteringAction.Builder(pt)
-                                        .setAutoCancelDuration(3, TimeUnit.SECONDS)
-                                        .build()
-                                    cam.cameraControl.startFocusAndMetering(action)
-                                }
-                            }
-                        }
-                        true
-                    }
-                    previewView = createdView
-                    createdView
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            key(previewView) {
+                AndroidView(
+                    factory = { previewView },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
 
             // Architectural Optical Reticle (1:1 with ScanPage.tsx lines 243-283)
             if (cameraError != null) {
@@ -499,13 +620,45 @@ fun ScanScreen(
                         style = typo.displaySmall.copy(color = Color.White, fontWeight = FontWeight.SemiBold),
                     )
                     Text(
-                        text = "We need your camera to scan medicine labels and identify pills for interaction safety. You can also upload a photo from your gallery.",
+                        text = if (permissionDeniedPermanently && hasRequestedPermission) {
+                            "Camera permission is turned off in Settings. Open App Settings to enable Camera access, or upload a photo from your gallery."
+                        } else {
+                            "We need your camera to scan medicine labels and identify pills for interaction safety. You can also upload a photo from your gallery."
+                        },
                         style = typo.body.copy(fontSize = 13.5.sp, color = Color.White.copy(alpha = 0.72f)),
                         textAlign = TextAlign.Center,
                     )
+                    if (permissionDeniedPermanently && hasRequestedPermission) {
+                        EditorialPillButton(
+                            text = "Open Camera Settings",
+                            onClick = {
+                                val intent = Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        EditorialPillButton(
+                            text = "Allow Camera",
+                            onClick = {
+                                hasRequestedPermission = true
+                                runCatching { permLauncher.launch(Manifest.permission.CAMERA) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     EditorialPillButton(
-                        text = "Allow Camera",
-                        onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
+                        text = "Upload Photo",
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        containerColor = Color.White.copy(alpha = 0.12f),
+                        contentColor = Color.White,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -667,18 +820,26 @@ fun ScanScreen(
                             indication = null,
                             enabled = !capturing && hasCameraPermission && cameraReady,
                         ) {
+                            val capture = imageCaptureRef ?: return@clickable
                             capturing = true
                             haptics.impact(HapticImpactStyle.MEDIUM, view)
-                            imageCapture.takePicture(
+                            capture.takePicture(
                                 ContextCompat.getMainExecutor(context),
                                 object : ImageCapture.OnImageCapturedCallback() {
                                     override fun onCaptureSuccess(image: ImageProxy) {
-                                        val bmp = imageProxyToRotatedBitmap(image)
-                                        image.close()
-                                        capturing = false
-                                        if (bmp != null) {
-                                            viewModel.analyzeBitmap(bmp)
-                                            onCaptured()
+                                        scope.launch {
+                                            val bmp = withContext(Dispatchers.Default) {
+                                                try {
+                                                    imageProxyToRotatedBitmap(image)
+                                                } finally {
+                                                    image.close()
+                                                }
+                                            }
+                                            capturing = false
+                                            if (bmp != null) {
+                                                viewModel.analyzeBitmap(bmp)
+                                                onCaptured()
+                                            }
                                         }
                                     }
 
@@ -744,6 +905,41 @@ fun ScanScreen(
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private suspend fun awaitCameraProvider(appContext: Context): ProcessCameraProvider =
+    suspendCancellableCoroutine { cont ->
+        val future = ProcessCameraProvider.getInstance(appContext)
+        future.addListener(
+            {
+                runCatching { future.get() }
+                    .onSuccess { if (cont.isActive) cont.resume(it) }
+                    .onFailure { if (cont.isActive) cont.resumeWithException(it) }
+            },
+            ContextCompat.getMainExecutor(appContext),
+        )
+    }
+
+private suspend fun View.awaitAttached() {
+    if (isAttachedToWindow) return
+    suspendCancellableCoroutine { cont ->
+        val listener = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                v.removeOnAttachStateChangeListener(this)
+                if (cont.isActive) cont.resume(Unit)
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        }
+        addOnAttachStateChangeListener(listener)
+        cont.invokeOnCancellation { removeOnAttachStateChangeListener(listener) }
     }
 }
 
