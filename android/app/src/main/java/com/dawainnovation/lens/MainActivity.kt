@@ -22,8 +22,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.core.content.ContextCompat
@@ -33,12 +35,16 @@ import com.dawainnovation.lens.adherence.AlarmReceiver
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.data.repository.DawaRepository
+import com.dawainnovation.lens.feature.clinical.FoodDrugCsvEngine
+import com.dawainnovation.lens.feature.clinical.TravelDraRegistry
 import com.dawainnovation.lens.ui.components.DawaSplashScreen
+import com.dawainnovation.lens.ui.components.preloadDawaAsset
 import com.dawainnovation.lens.ui.navigation.DawaAppShell
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.dawainnovation.lens.ui.theme.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -111,10 +117,31 @@ class MainActivity : ComponentActivity() {
             }
 
             var showStartupSplash by rememberSaveable { mutableStateOf(true) }
+            var mountAppShell by remember { mutableStateOf(!showStartupSplash) }
             LaunchedEffect(Unit) {
                 if (showStartupSplash) {
+                    // Let Frame 0 render DawaSplashScreen with the ready logo before mounting heavy shell
+                    withFrameNanos { }
+                    mountAppShell = true
+                    launch(Dispatchers.IO) {
+                        val prewarmAssets = listOf(
+                            "images/dawa-gpt.webp",
+                            "images/screens/reminders-schedule.webp",
+                            "images/screens/med-vault.webp",
+                            "images/screens/interactions-safety.webp",
+                            "images/screens/wellness-tracker.webp",
+                            "images/screens/travel-companion.webp",
+                            "images/screens/care-report.webp",
+                            "images/screens/family-hub.webp",
+                        )
+                        prewarmAssets.forEach { preloadDawaAsset(this@MainActivity, it) }
+                        TravelDraRegistry.preload(this@MainActivity)
+                        FoodDrugCsvEngine.getRules(this@MainActivity)
+                    }
                     delay(1_150L)
                     showStartupSplash = false
+                } else {
+                    mountAppShell = true
                 }
             }
 
@@ -124,11 +151,13 @@ class MainActivity : ComponentActivity() {
                 activeMoodLevel = prefs.activeMoodLevel,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    DawaAppShell(
-                        notificationExtraJson = pendingNotificationExtra,
-                        onNotificationExtraConsumed = { pendingNotificationExtra = null },
-                        launchTrigger = launchTrigger,
-                    )
+                    if (mountAppShell) {
+                        DawaAppShell(
+                            notificationExtraJson = pendingNotificationExtra,
+                            onNotificationExtraConsumed = { pendingNotificationExtra = null },
+                            launchTrigger = launchTrigger,
+                        )
+                    }
                     // 1:1 Web App SplashScreen.tsx overlay on cold launch
                     AnimatedVisibility(
                         visible = showStartupSplash,

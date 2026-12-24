@@ -70,6 +70,15 @@ object TravelDraRegistry {
     private val lock = Any()
     private val geocodeCache = ConcurrentHashMap<String, Pair<Double, Double>>()
 
+    fun isLoaded(): Boolean = cachedDb != null
+
+    suspend fun preload(context: Context) {
+        if (cachedDb != null) return
+        withContext(Dispatchers.IO) {
+            runCatching { getDb(context) }
+        }
+    }
+
     private fun normalizeAlpha(raw: String): String {
         if (raw.isBlank()) return ""
         val nfd = Normalizer.normalize(raw, Normalizer.Form.NFD)

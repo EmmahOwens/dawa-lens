@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -108,6 +109,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Patient
@@ -158,6 +160,7 @@ import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
+import com.dawainnovation.lens.ui.theme.LocalIsActiveScreen
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 import kotlin.math.PI
 import kotlin.math.cos
@@ -514,6 +517,11 @@ private data class EmotionDayBar(
     val energy: Float?,
 )
 
+private data class CachedNutritionalGuidanceSnapshot(
+    val guidance: NutritionalGuidanceResponse?,
+    val timingAdvice: String?,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun WellnessScreen(
@@ -521,6 +529,7 @@ fun WellnessScreen(
     searchEngine: NativeSearchEngine,
     apiService: DawaApiService,
     haptics: NativeHapticsManager,
+    screenCache: ScreenDataCache? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -598,16 +607,28 @@ fun WellnessScreen(
         }
     }
 
-    // Wellness Insight Card state
-    var insight by remember { mutableStateOf<ClinicalWellnessInsight?>(null) }
+    // Wellness Insight Card state (seeded synchronously from ScreenDataCache)
+    val wellnessInsightKey = remember(prefs.selectedPatientId, wellnessLogs.size, doseLogs.size, medicines.size, isOnline) {
+        "wellness_insight|${prefs.selectedPatientId.orEmpty()}|${wellnessLogs.size}|${doseLogs.size}|${medicines.size}|$isOnline"
+    }
+    var insight by remember(wellnessInsightKey, screenCache) {
+        mutableStateOf(screenCache?.get<ClinicalWellnessInsight>(wellnessInsightKey))
+    }
     var insightLoading by remember { mutableStateOf(false) }
 
     suspend fun loadWellnessInsight(force: Boolean = false) {
-        if (!force && insight != null) return
+        if (!force) {
+            val cached = screenCache?.get<ClinicalWellnessInsight>(wellnessInsightKey)
+            if (cached != null) {
+                insight = cached
+                return
+            }
+            if (insight != null) return
+        }
         if (wellnessLogs.isEmpty() && doseLogs.isEmpty() && medicines.isEmpty()) return
         insightLoading = true
         val fallback = buildLocalClinicalAssessment(doseLogs, wellnessLogs, medicines, reminders = reminders)
-        insight = if (isOnline) {
+        val fresh = if (isOnline) {
             runCatching {
                 val res = apiService.getWellnessInsight(buildWellnessPayload(doseLogs, wellnessLogs, medicines))
                 parseClinicalInsightJson(res, fallback)
@@ -615,25 +636,44 @@ fun WellnessScreen(
         } else {
             fallback
         }
+        insight = fresh
+        screenCache?.put(wellnessInsightKey, fresh)
         insightLoading = false
     }
 
-    LaunchedEffect(wellnessLogs.size, doseLogs.size, medicines.size, isOnline) {
+    LaunchedEffect(wellnessInsightKey) {
         loadWellnessInsight(force = false)
     }
 
-    // Food Log & AI Nutritional Guard state
+    // Food Log & AI Nutritional Guard state (seeded synchronously from ScreenDataCache)
+    val wellnessNutritionKey = remember(prefs.selectedPatientId, medicines, isOnline) {
+        "wellness_nutrition|${prefs.selectedPatientId.orEmpty()}|${medicines.joinToString(",") { it.id }}|$isOnline"
+    }
+    val cachedNutrition = remember(wellnessNutritionKey, screenCache) {
+        screenCache?.get<CachedNutritionalGuidanceSnapshot>(wellnessNutritionKey)
+    }
     var meal by remember { mutableStateOf("") }
     var mealLoading by remember { mutableStateOf(false) }
     var mealSafety by remember { mutableStateOf<MealSafetyVerdict?>(null) }
-    var nutritionalGuidance by remember { mutableStateOf<NutritionalGuidanceResponse?>(null) }
-    var timingAdviceText by remember { mutableStateOf<String?>(null) }
+    var nutritionalGuidance by remember(wellnessNutritionKey, screenCache) {
+        mutableStateOf(cachedNutrition?.guidance)
+    }
+    var timingAdviceText by remember(wellnessNutritionKey, screenCache) {
+        mutableStateOf(cachedNutrition?.timingAdvice)
+    }
     var guidanceLoading by remember { mutableStateOf(false) }
 
-    LaunchedEffect(medicines, isOnline) {
+    LaunchedEffect(wellnessNutritionKey) {
         if (medicines.isEmpty()) {
             nutritionalGuidance = null
             timingAdviceText = null
+            return@LaunchedEffect
+        }
+        val cached = screenCache?.get<CachedNutritionalGuidanceSnapshot>(wellnessNutritionKey)
+        if (cached != null) {
+            nutritionalGuidance = cached.guidance
+            timingAdviceText = cached.timingAdvice
+            guidanceLoading = false
             return@LaunchedEffect
         }
         guidanceLoading = true
@@ -655,7 +695,7 @@ fun WellnessScreen(
             },
         )
 
-        if (isOnline) {
+        val resolvedGuidance = if (isOnline) {
             runCatching {
                 val payload = buildJsonObject {
                     put(
@@ -673,15 +713,11 @@ fun WellnessScreen(
                     )
                 }
                 apiService.getNutritionalGuidance(payload)
-            }.onSuccess { res ->
-                nutritionalGuidance = if (res.recommendations.isNotEmpty() || res.warnings.isNotEmpty()) res else offlineFallback
-            }.onFailure {
-                nutritionalGuidance = offlineFallback
-            }
+            }.getOrNull()?.takeIf { it.recommendations.isNotEmpty() || it.warnings.isNotEmpty() } ?: offlineFallback
         } else {
-            nutritionalGuidance = offlineFallback
+            offlineFallback
         }
-        timingAdviceText = if (localRules.any { it.spacingHours > 0 }) {
+        val resolvedTiming = if (localRules.any { it.spacingHours > 0 }) {
             localRules.filter { it.spacingHours > 0 }
                 .take(2)
                 .mapIndexed { idx, r -> "${idx + 1}. Space **${r.drugGeneric}** and **${r.localFood}** by at least **${r.spacingHours} hours**." }
@@ -689,6 +725,9 @@ fun WellnessScreen(
         } else {
             "1. Take oral medications with a full glass of clean water.\n\n2. Space dairy, iron-rich mukene, or calcium supplements 2 hours apart from antibiotics unless your label states take with food."
         }
+        nutritionalGuidance = resolvedGuidance
+        timingAdviceText = resolvedTiming
+        screenCache?.put(wellnessNutritionKey, CachedNutritionalGuidanceSnapshot(resolvedGuidance, resolvedTiming))
         guidanceLoading = false
     }
 
@@ -2717,12 +2756,30 @@ fun TravelCompanionScreen(
     var isFlightAnimating by remember { mutableStateOf(false) }
     var advice by remember { mutableStateOf<TravelDossierResult?>(null) }
 
-    val resolvedSpec = remember(destination) {
-        TravelDraRegistry.resolveCountrySpec(context, destination)
+    val resolvedSpec by produceState(
+        initialValue = if (TravelDraRegistry.isLoaded()) {
+            TravelDraRegistry.resolveCountrySpec(context, destination)
+        } else {
+            null
+        },
+        key1 = destination,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            TravelDraRegistry.resolveCountrySpec(context, destination)
+        }
     }
     var geocodedCoords by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    val staticCoords = remember(destination) {
-        TravelDraRegistry.resolveCoordinatesStatic(context, destination)
+    val staticCoords by produceState(
+        initialValue = if (TravelDraRegistry.isLoaded()) {
+            TravelDraRegistry.resolveCoordinatesStatic(context, destination)
+        } else {
+            null
+        },
+        key1 = destination,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            TravelDraRegistry.resolveCoordinatesStatic(context, destination)
+        }
     }
     LaunchedEffect(destination, staticCoords, isOnline) {
         val clean = destination.trim()
@@ -3475,7 +3532,8 @@ private fun TravelWorldMapView(
     // 0 = Online OpenFreeMap Positron (`PRIMARY_STYLE`), 1 = Online OSM Raster Backup, 2 = Offline `worldLand.json`
     var activeStyleTier by remember(isOnline) { mutableIntStateOf(if (isOnline) 0 else 2) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(isOnline, activeStyleTier) {
+        if ((isOnline && activeStyleTier != 2) || offlineWorldStyleJson != null) return@LaunchedEffect
         offlineWorldStyleJson = withContext(Dispatchers.IO) {
             runCatching {
                 val landRaw = context.assets.open("maps/worldLand.json").bufferedReader().use { it.readText() }
@@ -3544,16 +3602,22 @@ private fun TravelWorldMapView(
         else buildFlightArcCoords(originLng, originLat, destLngLat.first, destLngLat.second, steps = 100)
     }
 
-    val infinite = rememberInfiniteTransition(label = "planeFlight")
-    val flightCycle by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1.12f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isAnimating) 1600 else 2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "flightProgress",
-    )
+    val isActiveScreen = LocalIsActiveScreen.current
+    val flightCycle = if (destLngLat != null && isActiveScreen) {
+        val infinite = rememberInfiniteTransition(label = "planeFlight")
+        val cycle by infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1.12f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (isAnimating) 1600 else 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "flightProgress",
+        )
+        cycle
+    } else {
+        0f
+    }
 
     val mapView = remember {
         MapView(context).apply { onCreate(null) }
@@ -5102,6 +5166,7 @@ fun ReportScreen(
     apiService: DawaApiService,
     pdfGenerator: NativePdfReportGenerator,
     haptics: NativeHapticsManager,
+    screenCache: ScreenDataCache? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -5126,9 +5191,21 @@ fun ReportScreen(
     val patientAge = activePatient?.age?.let { "$it yrs" } ?: "Adult"
     val patientGender = (activePatient?.gender ?: userProfile?.gender)?.replaceFirstChar { it.uppercase() } ?: "N/A"
 
-    var vitalityPoints by remember { mutableStateOf<List<VitalityDataPoint>>(emptyList()) }
-    LaunchedEffect(doseLogs, wellnessLogs) {
-        vitalityPoints = computeSevenDayVitality(searchEngine, doseLogs, wellnessLogs)
+    val vitalityCacheKey = remember(prefs.selectedPatientId, doseLogs.size, wellnessLogs.size) {
+        "report_vitality|${prefs.selectedPatientId.orEmpty()}|${doseLogs.size}|${wellnessLogs.size}"
+    }
+    var vitalityPoints by remember(vitalityCacheKey, screenCache) {
+        mutableStateOf(screenCache?.get<List<VitalityDataPoint>>(vitalityCacheKey).orEmpty())
+    }
+    LaunchedEffect(vitalityCacheKey) {
+        val cached = screenCache?.get<List<VitalityDataPoint>>(vitalityCacheKey)
+        if (cached != null) {
+            vitalityPoints = cached
+            return@LaunchedEffect
+        }
+        val computed = computeSevenDayVitality(searchEngine, doseLogs, wellnessLogs)
+        vitalityPoints = computed
+        screenCache?.put(vitalityCacheKey, computed)
     }
 
     val adherenceScore = remember(vitalityPoints) {
@@ -5182,7 +5259,12 @@ fun ReportScreen(
         }
     }
 
-    var clinicalAssessment by remember { mutableStateOf<ClinicalWellnessInsight?>(null) }
+    val assessmentCacheKey = remember(prefs.selectedPatientId, doseLogs.size, medicines.size, isOnline) {
+        "report_assessment|${prefs.selectedPatientId.orEmpty()}|${doseLogs.size}|${medicines.size}|$isOnline"
+    }
+    var clinicalAssessment by remember(assessmentCacheKey, screenCache) {
+        mutableStateOf(screenCache?.get<ClinicalWellnessInsight>(assessmentCacheKey))
+    }
     var assessmentLoading by remember { mutableStateOf(false) }
     var exportingPdf by remember { mutableStateOf(false) }
     var showPreviewDialog by remember { mutableStateOf(false) }
@@ -5194,11 +5276,18 @@ fun ReportScreen(
     }
 
     suspend fun loadClinicalAssessment(force: Boolean = false) {
-        if (!force && clinicalAssessment != null) return
+        if (!force) {
+            val cached = screenCache?.get<ClinicalWellnessInsight>(assessmentCacheKey)
+            if (cached != null) {
+                clinicalAssessment = cached
+                return
+            }
+            if (clinicalAssessment != null) return
+        }
         if (doseLogs.isEmpty() && medicines.isEmpty()) return
         assessmentLoading = true
         val fallback = buildLocalClinicalAssessment(doseLogs, wellnessLogs, medicines, patientName, reminders)
-        clinicalAssessment = if (isOnline) {
+        val fresh = if (isOnline) {
             runCatching {
                 val patientCtx = buildJsonObject {
                     put("name", patientName)
@@ -5216,27 +5305,17 @@ fun ReportScreen(
         } else {
             fallback
         }
+        clinicalAssessment = fresh
+        screenCache?.put(assessmentCacheKey, fresh)
         assessmentLoading = false
     }
 
-    LaunchedEffect(prefs.selectedPatientId, doseLogs.size, medicines.size, isOnline) {
-        clinicalAssessment = null
+    LaunchedEffect(assessmentCacheKey) {
         loadClinicalAssessment(force = false)
     }
 
-    val reportPdfData = remember(
-        refCode,
-        dateRangeLabel,
-        patientName,
-        patientAge,
-        patientGender,
-        adherenceScore,
-        doseLogs,
-        medicines,
-        wellnessLogs,
-        emotionalStats,
-        clinicalAssessment,
-    ) {
+    // Build full CareReportPdfData lazily only when user opens Preview or exports PDF
+    fun buildReportPdfData(): CareReportPdfData {
         val dayKeyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val dayShortFmt = SimpleDateFormat("EEE", Locale.US)
         val dateNumFmt = SimpleDateFormat("d", Locale.US)
@@ -5307,7 +5386,7 @@ fun ReportScreen(
             else -> "Low"
         }
 
-        CareReportPdfData(
+        return CareReportPdfData(
             refCode = refCode,
             generatedDate = genFmt.format(now),
             periodLabel = dateRangeLabel,
@@ -5340,8 +5419,9 @@ fun ReportScreen(
         exportingPdf = true
         scope.launch {
             val safeName = patientName.replace(Regex("[^A-Za-z0-9]"), "_")
+            val data = withContext(Dispatchers.Default) { buildReportPdfData() }
             val pdfUri = pdfGenerator.generateEditorialCareReport(
-                data = reportPdfData,
+                data = data,
                 fileNamePrefix = "DawaLens_Report_$safeName",
             )
             exportingPdf = false
@@ -5382,8 +5462,23 @@ fun ReportScreen(
 
     // Editorial 2-Page Clinical Dossier Preview Modal (1:1 parity with PDF & Web MedicalReportContent)
     if (showPreviewDialog) {
+        val previewData = remember(
+            refCode,
+            dateRangeLabel,
+            patientName,
+            patientAge,
+            patientGender,
+            adherenceScore,
+            doseLogs,
+            medicines,
+            wellnessLogs,
+            emotionalStats,
+            clinicalAssessment,
+        ) {
+            buildReportPdfData()
+        }
         EditorialCareDossierPreviewModal(
-            data = reportPdfData,
+            data = previewData,
             exportingPdf = exportingPdf,
             onDismiss = { showPreviewDialog = false },
             onDownloadPdf = { exportAndSharePdf() },

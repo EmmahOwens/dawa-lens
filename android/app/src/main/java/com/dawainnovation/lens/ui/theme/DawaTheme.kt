@@ -7,7 +7,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+
+/**
+ * Indicates whether the enclosing screen or warm dock tab is currently visible and active.
+ * Inactive warm tabs stay composed in memory while pausing Lottie and infinite animations.
+ */
+val LocalIsActiveScreen = compositionLocalOf { true }
 
 @Composable
 fun DawaTheme(
@@ -79,7 +86,7 @@ fun DawaTheme(
 
     CompositionLocalProvider(
         LocalDawaPalette provides animatedPalette,
-        LocalDawaTypography provides DawaEditorialTextStyles(),
+        LocalDawaTypography provides DefaultDawaTypography,
     ) {
         MaterialTheme(
             colorScheme = m3Scheme,

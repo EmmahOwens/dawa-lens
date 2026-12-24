@@ -137,6 +137,7 @@ fun DawaGPTFloatingOrb(
                     assetPath = "images/dawa-gpt.webp",
                     contentDescription = "Open DawaGPT",
                     contentScale = ContentScale.Fit,
+                    placeholderColor = null,
                     modifier = Modifier.size(36.dp),
                 )
             }
@@ -277,6 +278,7 @@ fun DawaGPTSheet(
                                 assetPath = "images/dawa-gpt.webp",
                                 contentDescription = "DawaGPT",
                                 contentScale = ContentScale.Fit,
+                                placeholderColor = null,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -672,6 +674,7 @@ private fun ChatMessageRow(
                 assetPath = "images/dawa-gpt.webp",
                 contentDescription = "AI",
                 contentScale = ContentScale.Fit,
+                placeholderColor = null,
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -790,6 +793,7 @@ private fun TypingIndicatorRow(avatarBoxBg: Color) {
                 assetPath = "images/dawa-gpt.webp",
                 contentDescription = "AI",
                 contentScale = ContentScale.Fit,
+                placeholderColor = null,
                 modifier = Modifier.size(24.dp),
             )
         }

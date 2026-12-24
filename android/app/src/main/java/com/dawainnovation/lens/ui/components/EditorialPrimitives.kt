@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -47,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -302,31 +304,30 @@ fun EditorialCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(cornerRadius)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
-        animationSpec = DawaMotion.tactileSpring(),
-        label = "cardScale",
-    )
-
-    Surface(
-        modifier = modifier
+    val cardModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.985f else 1f,
+            animationSpec = DawaMotion.tactileSpring(),
+            label = "cardScale",
+        )
+        modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                }
-            ),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+    } else {
+        modifier
+    }
+
+    Surface(
+        modifier = cardModifier,
         shape = shape,
         color = containerColor,
         contentColor = DawaTheme.palette.cardForeground,
@@ -676,20 +677,33 @@ fun <T> EditorialSegmentRail(
 
 private val dawaAssetBitmapCache = object : LruCache<String, ImageBitmap>(32) {}
 
+private fun normalizeDawaAssetPath(assetPath: String): String =
+    assetPath
+        .removePrefix("file:///android_asset/")
+        .removePrefix("/")
+
+/**
+ * Synchronous cache lookup or decode for critical Frame-0 bundled APK assets (e.g. splash logo).
+ * Safe to invoke from a high-priority background pre-warm thread in `Application.onCreate()`.
+ */
+fun preloadDawaAssetSync(context: Context, assetPath: String): ImageBitmap? {
+    val normalized = normalizeDawaAssetPath(assetPath)
+    dawaAssetBitmapCache.get(normalized)?.let { return it }
+    return runCatching {
+        context.assets.open(normalized).use { stream ->
+            BitmapFactory.decodeStream(stream)?.asImageBitmap()
+        }
+    }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+}
+
 /**
  * Background pre-warmer for frequently displayed bundled APK WebP/PNG assets.
  */
 suspend fun preloadDawaAsset(context: Context, assetPath: String) {
-    val normalized = assetPath
-        .removePrefix("file:///android_asset/")
-        .removePrefix("/")
+    val normalized = normalizeDawaAssetPath(assetPath)
     if (dawaAssetBitmapCache.get(normalized) != null) return
     withContext(Dispatchers.IO) {
-        runCatching {
-            context.assets.open(normalized).use { stream ->
-                BitmapFactory.decodeStream(stream)?.asImageBitmap()
-            }
-        }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+        preloadDawaAssetSync(context, normalized)
     }
 }
 
@@ -703,22 +717,32 @@ fun DawaAssetImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
+    placeholderColor: Color? = DawaTheme.palette.secondary,
 ) {
     val context = LocalContext.current
-    val normalized = remember(assetPath) {
-        assetPath
-            .removePrefix("file:///android_asset/")
-            .removePrefix("/")
-    }
+    val reducedMotion = rememberReducedMotion()
+    val normalized = remember(assetPath) { normalizeDawaAssetPath(assetPath) }
     val cachedBitmap = remember(normalized) { dawaAssetBitmapCache.get(normalized) }
     val bitmap by produceState(initialValue = cachedBitmap, key1 = normalized) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                dawaAssetBitmapCache.get(normalized) ?: runCatching {
-                    context.assets.open(normalized).use { stream ->
-                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
-                    }
-                }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+                preloadDawaAssetSync(context, normalized)
+            }
+        }
+    }
+
+    val revealAlpha = remember(normalized) {
+        Animatable(if (cachedBitmap != null || reducedMotion) 1f else 0f)
+    }
+    LaunchedEffect(bitmap, reducedMotion) {
+        if (bitmap != null && revealAlpha.value < 1f) {
+            if (reducedMotion) {
+                revealAlpha.snapTo(1f)
+            } else {
+                revealAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 160, easing = DawaMotion.EditorialOut),
+                )
             }
         }
     }
@@ -728,10 +752,16 @@ fun DawaAssetImage(
             bitmap = bitmap!!,
             contentDescription = contentDescription,
             contentScale = contentScale,
-            modifier = modifier,
+            modifier = modifier.graphicsLayer { alpha = revealAlpha.value },
         )
     } else {
-        Box(modifier = modifier.background(DawaTheme.palette.secondary))
+        Box(
+            modifier = if (placeholderColor != null) {
+                modifier.background(placeholderColor)
+            } else {
+                modifier
+            },
+        )
     }
 }
 

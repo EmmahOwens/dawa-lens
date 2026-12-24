@@ -1,7 +1,7 @@
 package com.dawainnovation.lens.ui.theme
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
@@ -43,8 +43,7 @@ data class DawaPalette(
     val glassSurface: Color,
     val glassBorder: Color,
 ) {
-    val heroGradient: Brush
-        get() = Brush.linearGradient(listOf(heroVia, heroTo))
+    val heroGradient: Brush = Brush.linearGradient(listOf(heroVia, heroTo))
 
     val heroRadialHighlight: Color
         get() = heroFrom.copy(alpha = 0.58f)
@@ -320,4 +319,4 @@ fun resolveDawaPalette(isDark: Boolean, moodLevel: Int?): DawaPalette {
     }
 }
 
-val LocalDawaPalette = staticCompositionLocalOf { resolveDawaPalette(isDark = false, moodLevel = null) }
+val LocalDawaPalette = compositionLocalOf { resolveDawaPalette(isDark = false, moodLevel = null) }

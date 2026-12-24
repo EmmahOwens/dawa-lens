@@ -79,6 +79,7 @@ import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
+import com.dawainnovation.lens.ui.theme.LocalIsActiveScreen
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 import kotlin.math.PI
 import kotlin.math.cos
@@ -418,7 +419,7 @@ fun SpringDoseCheckbox(
 
                     // 4. Animated PathMeasure stroke-dashoffset checkmark
                     if (strokeProgress > 0.01f && totalLen > 0f) {
-                        activeSegment.reset()
+                        activeSegment.rewind()
                         pathMeasure.getSegment(
                             startDistance = 0f,
                             stopDistance = totalLen * strokeProgress.coerceIn(0f, 1f),
@@ -453,7 +454,8 @@ fun ClinicalEcgPulseTrace(
     accentColor: Color = DawaTheme.palette.primary,
 ) {
     val reducedMotion = rememberReducedMotion()
-    val animateSweep = active && !reducedMotion
+    val isActiveScreen = LocalIsActiveScreen.current
+    val animateSweep = active && isActiveScreen && !reducedMotion
 
     val sweepProgress = if (animateSweep) {
         val infinite = rememberInfiniteTransition(label = "clinicalEcgSweep")
@@ -534,7 +536,7 @@ fun ClinicalEcgPulseTrace(
                     val tailLen = totalLength * 0.44f
                     val startDist = headDist - tailLen
 
-                    tailSegment.reset()
+                    tailSegment.rewind()
                     if (startDist >= 0f) {
                         pm.getSegment(startDist, headDist, tailSegment, startWithMoveTo = true)
                         drawPath(path = tailSegment, color = accentColor, style = hairlineStroke)
@@ -543,7 +545,7 @@ fun ClinicalEcgPulseTrace(
                         pm.getSegment(0f, headDist, tailSegment, startWithMoveTo = true)
                         drawPath(path = tailSegment, color = accentColor, style = hairlineStroke)
 
-                        wrapSegment.reset()
+                        wrapSegment.rewind()
                         pm.getSegment(totalLength + startDist, totalLength, wrapSegment, startWithMoveTo = true)
                         drawPath(
                             path = wrapSegment,

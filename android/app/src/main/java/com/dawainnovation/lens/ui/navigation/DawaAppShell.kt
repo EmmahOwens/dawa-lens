@@ -9,6 +9,8 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,17 +27,23 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -55,6 +63,7 @@ import com.dawainnovation.lens.BuildConfig
 import com.dawainnovation.lens.adherence.CloudSyncWorker
 import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
@@ -109,6 +118,8 @@ import dev.chrisbanes.haze.rememberHazeState
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
+import com.dawainnovation.lens.ui.theme.LocalIsActiveScreen
+import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -141,6 +152,7 @@ class AppShellViewModel @Inject constructor(
     val mapsNavigation: NativeMapsNavigationManager,
     val pdfGenerator: NativePdfReportGenerator,
     val appUpdater: NativeAppUpdater,
+    val screenCache: ScreenDataCache,
 ) : ViewModel() {
 
     private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Hidden)
@@ -441,27 +453,66 @@ fun DawaAppShell(
     }
     val prefs = prefsLoaded!!
     val currentUserId by shellViewModel.repository.currentUserId.collectAsState()
-    val userProfile by shellViewModel.repository.userProfile.collectAsState()
-    val patients by shellViewModel.repository.patients.collectAsState()
-    val allReminders by shellViewModel.repository.reminders.collectAsState()
-    val scopedReminders by shellViewModel.repository.scopedReminders.collectAsState()
-    val allDoseLogs by shellViewModel.repository.doseLogs.collectAsState()
-
-    val updateState by shellViewModel.updateState.collectAsState()
-    val streakCelebration by shellViewModel.repository.streakCelebration.collectAsState()
-    val statusToast by shellViewModel.repository.statusToast.collectAsState()
 
     val startDestination = remember {
         when {
             !prefs.hasSeenWelcome -> "welcome"
             prefs.storageMode == StorageMode.CLOUD && currentUserId == null -> "auth"
-            else -> "dashboard"
+            else -> MAIN_TABS_ROUTE
+        }
+    }
+
+    var activeDockTab by rememberSaveable { mutableStateOf("dashboard") }
+    var visitedDockTabs by remember { mutableStateOf(setOf(activeDockTab)) }
+    LaunchedEffect(activeDockTab) {
+        if (activeDockTab !in visitedDockTabs) {
+            visitedDockTabs = visitedDockTabs + activeDockTab
         }
     }
 
     val navController: NavHostController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: startDestination
+    val navRoute = navBackStackEntry?.destination?.route ?: startDestination
+    val currentRoute = if (navRoute == MAIN_TABS_ROUTE) activeDockTab else navRoute
+
+    val selectDockTab = remember(navController) {
+        { tab: String ->
+            val targetTab = if (tab in DOCK_ROUTES) tab else "dashboard"
+            activeDockTab = targetTab
+            if (navController.currentDestination?.route != MAIN_TABS_ROUTE) {
+                val popped = navController.popBackStack(MAIN_TABS_ROUTE, inclusive = false)
+                if (!popped && navController.currentDestination?.route != MAIN_TABS_ROUTE) {
+                    navController.navigate(MAIN_TABS_ROUTE) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+        }
+    }
+    val onNavigateDockRoot = remember(navController, selectDockTab) {
+        { route: String ->
+            if (route == "scan") {
+                navController.navigate("scan") { launchSingleTop = true }
+            } else {
+                selectDockTab(route)
+            }
+        }
+    }
+    val onNavigateSmart = remember(navController, selectDockTab) {
+        { route: String ->
+            when {
+                route in DOCK_ROUTES -> selectDockTab(route)
+                route in setOf("welcome", "auth") -> {
+                    navController.navigate(route) {
+                        popUpTo(0) { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+                else -> navController.navigate(route) { launchSingleTop = true }
+            }
+        }
+    }
 
     // Log navigation breadcrumbs to Crashlytics & enforce periodic MissedDoseWorker + CloudSyncWorker
     LaunchedEffect(Unit) {
@@ -527,34 +578,31 @@ fun DawaAppShell(
                     shellViewModel.repository.setSelectedPatient(targetPatient)
                 }
                 when (type) {
-                    "reminder", "missed_alert", "test_alarm" -> navigateSingleTop(navController, "reminders")
-                    "refill", "low_stock" -> navigateSingleTop(navController, "medvault")
+                    "reminder", "missed_alert", "test_alarm" -> onNavigateDockRoot("reminders")
+                    "refill", "low_stock" -> onNavigateSmart("medvault")
                     "wellness_nudge", "evening_checkin", "movement", "outdoor_reset", "nutrition", "eye_rest", "mindfulness", "wind_down" ->
-                        navigateSingleTop(navController, "wellness")
-                    "weekly_summary", "streak" -> navigateSingleTop(navController, "history")
-                    else -> navigateSingleTop(navController, "dashboard")
+                        onNavigateSmart("wellness")
+                    "weekly_summary", "streak" -> onNavigateDockRoot("history")
+                    else -> onNavigateDockRoot("dashboard")
                 }
             }
             onNotificationExtraConsumed()
         }
     }
 
-    // Root Back button moves task to background instead of cold-killing Activity (matches Capacitor behavior)
-    val isAtRoot = currentRoute in setOf("dashboard", "welcome", "auth")
+    // Pressing back on secondary dock tab returns to Home; back on root moves task to background
+    val isOnSecondaryDockTab = navRoute == MAIN_TABS_ROUTE && activeDockTab != "dashboard"
+    BackHandler(enabled = isOnSecondaryDockTab) {
+        activeDockTab = "dashboard"
+    }
+    val isAtRoot = (navRoute == MAIN_TABS_ROUTE && activeDockTab == "dashboard") ||
+        navRoute in setOf("welcome", "auth")
     BackHandler(enabled = isAtRoot) {
         (context as? Activity)?.moveTaskToBack(true)
     }
 
     val fullScreenRoutes = setOf("welcome", "auth", "onboarding", "scan")
     val isFullScreen = fullScreenRoutes.any { currentRoute.startsWith(it) }
-    val pendingReminderCount = remember(scopedReminders, allDoseLogs) {
-        val todayPrefix = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val loggedIds = allDoseLogs.asSequence()
-            .filter { it.actionTime.startsWith(todayPrefix) && it.action != "snoozed" }
-            .map { it.reminderId }
-            .toSet()
-        scopedReminders.count { it.enabled && it.id !in loggedIds }
-    }
 
     val isLowRam = remember(context) {
         (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.isLowRamDevice == true
@@ -562,6 +610,21 @@ fun DawaAppShell(
     val useNativeLiquidGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val liquidGlassState = rememberLiquidGlassBackdropState()
     val hazeState = rememberHazeState(blurEnabled = !useNativeLiquidGlass && !isLowRam)
+
+    // Freeze double offscreen blur re-recording during route/tab transitions for smooth 120Hz switches
+    var lastObservedRoute by remember { mutableStateOf(currentRoute) }
+    LaunchedEffect(currentRoute) {
+        if (currentRoute != lastObservedRoute) {
+            lastObservedRoute = currentRoute
+            liquidGlassState.isTransitioning = true
+            try {
+                delay(220L)
+            } finally {
+                liquidGlassState.isTransitioning = false
+                liquidGlassState.invalidateEffect(force = true)
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -585,31 +648,13 @@ fun DawaAppShell(
                 .then(if (isFullScreen) Modifier else Modifier.statusBarsPadding()),
         ) {
             if (!isFullScreen) {
-                PatientContextBannerBar(
+                ShellPatientBanner(
                     selectedPatientId = prefs.selectedPatientId,
-                    patients = patients,
-                    allReminders = allReminders,
-                    allDoseLogs = allDoseLogs,
-                    onSelectPatient = { id ->
-                        scope.launch { shellViewModel.repository.setSelectedPatient(id) }
-                    },
-                    onTakeCaregiverDose = { rem, slotIso ->
-                        scope.launch {
-                            shellViewModel.repository.logDose(
-                                reminderId = rem.id,
-                                medicineName = rem.medicineName,
-                                dose = rem.dose,
-                                scheduledTime = slotIso,
-                                action = "taken",
-                                patientId = null,
-                            )
-                        }
-                    },
+                    repository = shellViewModel.repository,
                 )
             }
 
             Box(modifier = Modifier.weight(1f)) {
-                val onNavigateSmart = remember(navController) { { route: String -> navigateSmart(navController, route) } }
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
@@ -660,14 +705,21 @@ fun DawaAppShell(
                         AuthScreen(
                             viewModel = authViewModel,
                             onAuthenticated = { needsOnboarding ->
-                                val next = if (needsOnboarding) "onboarding" else "dashboard"
-                                navController.navigate(next) {
-                                    popUpTo("auth") { inclusive = true }
+                                if (needsOnboarding) {
+                                    navController.navigate("onboarding") {
+                                        popUpTo("auth") { inclusive = true }
+                                    }
+                                } else {
+                                    activeDockTab = "dashboard"
+                                    navController.navigate(MAIN_TABS_ROUTE) {
+                                        popUpTo("auth") { inclusive = true }
+                                    }
                                 }
                             },
                             onContinueLocal = {
                                 authViewModel.continueLocalOnly {
-                                    navController.navigate("dashboard") {
+                                    activeDockTab = "dashboard"
+                                    navController.navigate(MAIN_TABS_ROUTE) {
                                         popUpTo("auth") { inclusive = true }
                                     }
                                 }
@@ -679,22 +731,25 @@ fun DawaAppShell(
                         OnboardingScreen(
                             viewModel = authViewModel,
                             onCompleted = {
-                                navController.navigate("dashboard") {
+                                activeDockTab = "dashboard"
+                                navController.navigate(MAIN_TABS_ROUTE) {
                                     popUpTo("onboarding") { inclusive = true }
                                 }
                             },
                         )
                     }
 
-                    composable("dashboard") {
-                        DashboardScreen(
-                            repository = shellViewModel.repository,
-                            alarmManager = shellViewModel.alarmManager,
-                            haptics = shellViewModel.haptics,
-                            soundManager = shellViewModel.soundManager,
+                    composable(MAIN_TABS_ROUTE) {
+                        WarmDockTabsHost(
+                            activeTab = activeDockTab,
+                            visitedTabs = visitedDockTabs,
+                            shellViewModel = shellViewModel,
+                            dawaGptViewModel = dawaGptViewModel,
                             onNavigate = onNavigateSmart,
-                            onOpenDawaGpt = remember(dawaGptViewModel) { { prompt: String? -> dawaGptViewModel.open("dashboard", prompt) } },
-                            onOpenPharmacies = remember(navController) { { navigateSmart(navController, "pharmacies") } },
+                            onAddReminder = { navController.navigate("add_reminder") },
+                            onEditReminder = { editId ->
+                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                            },
                         )
                     }
 
@@ -746,6 +801,7 @@ fun DawaAppShell(
                             onEditReminder = { editId ->
                                 navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
                             },
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
 
@@ -762,18 +818,7 @@ fun DawaAppShell(
                             onEditReminder = { editId ->
                                 navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
                             },
-                        )
-                    }
-
-                    composable("reminders") {
-                        RemindersScreen(
-                            repository = shellViewModel.repository,
-                            onAddReminder = { navController.navigate("add_reminder") },
-                            onEditReminder = { editId ->
-                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
-                            },
-                            onOpenMedications = remember(navController) { { navigateSmart(navController, "medications") } },
-                            onOpenMedVault = remember(navController) { { navigateSmart(navController, "medvault") } },
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
 
@@ -795,13 +840,6 @@ fun DawaAppShell(
                         )
                     }
 
-                    composable("history") {
-                        HistoryScreen(
-                            repository = shellViewModel.repository,
-                            onNavigate = onNavigateSmart,
-                        )
-                    }
-
                     composable("medications") {
                         MedicationsScreen(
                             repository = shellViewModel.repository,
@@ -817,15 +855,15 @@ fun DawaAppShell(
                             onOpenMonograph = { medName ->
                                 navController.navigate("medicine_info/${Uri.encode(medName)}")
                             },
-                            onOpenMedVault = { navigateSmart(navController, "medvault") },
+                            onOpenMedVault = { onNavigateSmart("medvault") },
                         )
                     }
 
                     composable("medvault") {
                         MedVaultScreen(
                             repository = shellViewModel.repository,
-                            onOpenPharmacies = { navigateSmart(navController, "pharmacies") },
-                            onOpenMedications = { navigateSmart(navController, "medications") },
+                            onOpenPharmacies = { onNavigateSmart("pharmacies") },
+                            onOpenMedications = { onNavigateSmart("medications") },
                             onOpenMonograph = { medName ->
                                 navController.navigate("medicine_info/${Uri.encode(medName)}")
                             },
@@ -838,6 +876,7 @@ fun DawaAppShell(
                             locationManager = shellViewModel.locationManager,
                             mapsNavigation = shellViewModel.mapsNavigation,
                             onBack = { navController.popBackStack() },
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
 
@@ -848,6 +887,7 @@ fun DawaAppShell(
                             apiService = shellViewModel.apiService,
                             haptics = shellViewModel.haptics,
                             onConsultDawaGpt = { prompt -> dawaGptViewModel.open("interactions", prompt) },
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
 
@@ -865,6 +905,7 @@ fun DawaAppShell(
                             searchEngine = shellViewModel.searchEngine,
                             apiService = shellViewModel.apiService,
                             haptics = shellViewModel.haptics,
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
 
@@ -884,12 +925,7 @@ fun DawaAppShell(
                             apiService = shellViewModel.apiService,
                             pdfGenerator = shellViewModel.pdfGenerator,
                             haptics = shellViewModel.haptics,
-                        )
-                    }
-
-                    composable("settings") {
-                        SettingsScreen(
-                            onNavigate = onNavigateSmart,
+                            screenCache = shellViewModel.screenCache,
                         )
                     }
                 }
@@ -903,12 +939,10 @@ fun DawaAppShell(
             modifier = Modifier.align(Alignment.BottomEnd),
         )
 
-        val onNavigateDockRoot = remember(navController) { { route: String -> navigateSingleTop(navController, route) } }
-        val onNavigateSmartRoot = remember(navController) { { route: String -> navigateSmart(navController, route) } }
         // Floating Frosted Capsule Bottom Dock with 3-tier live liquid-glass backdrop blur
-        FloatingBottomDock(
+        ShellBottomDock(
             currentRoute = currentRoute.substringBefore("?"),
-            pendingReminderCount = pendingReminderCount,
+            repository = shellViewModel.repository,
             haptics = shellViewModel.haptics,
             onNavigate = onNavigateDockRoot,
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -917,9 +951,8 @@ fun DawaAppShell(
         )
 
         // Stacked Frosted Confirmation Toast Card ("Dose Logged", "Saved to Cabinet", "Offline Sync Complete")
-        StackedFrostedToastOverlay(
-            notice = statusToast,
-            onDismiss = { shellViewModel.repository.dismissStatusToast() },
+        ShellToastOverlay(
+            repository = shellViewModel.repository,
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -927,52 +960,16 @@ fun DawaAppShell(
         DawaGPTSheet(
             currentRoute = currentRoute.substringBefore("?"),
             viewModel = dawaGptViewModel,
-            onNavigate = onNavigateSmartRoot,
+            onNavigate = onNavigateSmart,
         )
 
         // Streak Milestone Achievement Celebration Overlay (`AchievementOverlay.tsx` parity)
-        streakCelebration?.let { milestone ->
-            LaunchedEffect(milestone) {
-                delay(5_500L)
-                shellViewModel.repository.dismissStreakCelebration()
-            }
-            AlertDialog(
-                onDismissRequest = { shellViewModel.repository.dismissStreakCelebration() },
-                icon = {
-                    RiveMoji(emoji = milestone.emoji, size = 68.dp)
-                },
-                title = {
-                    Text(
-                        text = milestone.title,
-                        style = DawaTheme.typography.headlineSmall,
-                    )
-                },
-                text = {
-                    Text(
-                        text = milestone.subtitle,
-                        style = DawaTheme.typography.bodyMedium,
-                        color = palette.mutedForeground,
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = { shellViewModel.repository.dismissStreakCelebration() },
-                        shape = DawaShapes.pill,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Awesome!")
-                    }
-                },
-            )
-        }
+        ShellStreakDialog(repository = shellViewModel.repository)
 
         // In-app GitHub Release StoreUpdateModal
-        StoreUpdateModal(
-            state = updateState,
-            haptics = shellViewModel.haptics,
-            onStartDownload = { shellViewModel.startInAppUpdate() },
-            onCancelDownload = { shellViewModel.cancelUpdateDownload() },
-            onOpenInstallPermissionSettings = {
+        ShellUpdateModal(
+            shellViewModel = shellViewModel,
+            onRequestInstallPermission = {
                 shellViewModel.onOpeningInstallPermissionSettings()
                 val settingsIntent = shellViewModel.appUpdater.createUnknownAppSourcesIntent()
                 runCatching { unknownSourcesLauncher.launch(settingsIntent) }
@@ -980,49 +977,231 @@ fun DawaAppShell(
                         shellViewModel.onUnknownSourcesSettingsResult()
                     }
             },
-            onTriggerInstall = { shellViewModel.triggerInstallFromCurrentState() },
-            onManualInstallFallback = { shellViewModel.triggerActionViewInstallFromCurrentState() },
-            onDismiss = { shellViewModel.dismissUpdateModal() },
         )
     }
 }
 
+private const val MAIN_TABS_ROUTE = "main_tabs"
+private val DOCK_TAB_ORDER = listOf("dashboard", "reminders", "history", "settings")
 private val DOCK_ROUTES = setOf("dashboard", "reminders", "history", "settings")
 
-private fun navigateSingleTop(navController: NavHostController, route: String) {
-    if (route == "scan") {
-        navController.navigate("scan") { launchSingleTop = true }
-        return
-    }
-    if (route == "dashboard") {
-        // Pop any child sub-page (travel, medvault, interactions, etc.) cleanly back to Home
-        // without restoring cached sub-routes over DashboardScreen.
-        val popped = navController.popBackStack("dashboard", inclusive = false)
-        if (!popped && navController.currentDestination?.route != "dashboard") {
-            navController.navigate("dashboard") {
-                popUpTo(0) { inclusive = true }
-                launchSingleTop = true
+@Composable
+private fun WarmDockTabsHost(
+    activeTab: String,
+    visitedTabs: Set<String>,
+    shellViewModel: AppShellViewModel,
+    dawaGptViewModel: DawaGPTViewModel,
+    onNavigate: (String) -> Unit,
+    onAddReminder: () -> Unit,
+    onEditReminder: (String) -> Unit,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val tabAlpha = remember { Animatable(1f) }
+    var previousTab by remember { mutableStateOf(activeTab) }
+    LaunchedEffect(activeTab, reducedMotion) {
+        if (activeTab != previousTab) {
+            previousTab = activeTab
+            if (reducedMotion) {
+                tabAlpha.snapTo(1f)
+            } else {
+                tabAlpha.snapTo(0.86f)
+                tabAlpha.animateTo(1f, tween(durationMillis = 120, easing = DawaMotion.EditorialOut))
             }
         }
-        return
     }
-    navController.navigate(route) {
-        popUpTo("dashboard") { inclusive = false; saveState = false }
-        launchSingleTop = true
-        restoreState = false
+
+    val onOpenDawaGptDashboard = remember(dawaGptViewModel) {
+        { prompt: String? -> dawaGptViewModel.open("dashboard", prompt) }
+    }
+    val onOpenPharmacies = remember(onNavigate) { { onNavigate("pharmacies") } }
+    val onOpenMedications = remember(onNavigate) { { onNavigate("medications") } }
+    val onOpenMedVault = remember(onNavigate) { { onNavigate("medvault") } }
+
+    Layout(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = tabAlpha.value },
+        content = {
+            DOCK_TAB_ORDER.forEach { tab ->
+                if (tab in visitedTabs || tab == activeTab) {
+                    key(tab) {
+                        Box(modifier = Modifier.layoutId(tab).fillMaxSize()) {
+                            CompositionLocalProvider(LocalIsActiveScreen provides (tab == activeTab)) {
+                                when (tab) {
+                                    "dashboard" -> DashboardScreen(
+                                        repository = shellViewModel.repository,
+                                        alarmManager = shellViewModel.alarmManager,
+                                        haptics = shellViewModel.haptics,
+                                        soundManager = shellViewModel.soundManager,
+                                        onNavigate = onNavigate,
+                                        onOpenDawaGpt = onOpenDawaGptDashboard,
+                                        onOpenPharmacies = onOpenPharmacies,
+                                    )
+                                    "reminders" -> RemindersScreen(
+                                        repository = shellViewModel.repository,
+                                        onAddReminder = onAddReminder,
+                                        onEditReminder = onEditReminder,
+                                        onOpenMedications = onOpenMedications,
+                                        onOpenMedVault = onOpenMedVault,
+                                    )
+                                    "history" -> HistoryScreen(
+                                        repository = shellViewModel.repository,
+                                        onNavigate = onNavigate,
+                                    )
+                                    "settings" -> SettingsScreen(
+                                        onNavigate = onNavigate,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        // Only measure and place the active tab so inactive warm tabs keep state with 0 layout/draw cost
+        val activeMeasurable = measurables.firstOrNull { it.layoutId == activeTab }
+        val placeable = activeMeasurable?.measure(constraints)
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable?.placeRelative(0, 0)
+        }
     }
 }
 
-private fun navigateSmart(navController: NavHostController, route: String) {
-    val dockTabs = setOf("dashboard", "reminders", "history", "settings")
-    if (route in dockTabs) {
-        navigateSingleTop(navController, route)
-    } else if (route in setOf("welcome", "auth")) {
-        navController.navigate(route) {
-            popUpTo(0) { inclusive = true }
-            launchSingleTop = true
-        }
-    } else {
-        navController.navigate(route) { launchSingleTop = true }
+@Composable
+private fun ShellPatientBanner(
+    selectedPatientId: String?,
+    repository: DawaRepository,
+) {
+    val scope = rememberCoroutineScope()
+    val patients by repository.patients.collectAsState()
+    val allReminders by repository.reminders.collectAsState()
+    val allDoseLogs by repository.doseLogs.collectAsState()
+
+    PatientContextBannerBar(
+        selectedPatientId = selectedPatientId,
+        patients = patients,
+        allReminders = allReminders,
+        allDoseLogs = allDoseLogs,
+        onSelectPatient = { id ->
+            scope.launch { repository.setSelectedPatient(id) }
+        },
+        onTakeCaregiverDose = { rem, slotIso ->
+            scope.launch {
+                repository.logDose(
+                    reminderId = rem.id,
+                    medicineName = rem.medicineName,
+                    dose = rem.dose,
+                    scheduledTime = slotIso,
+                    action = "taken",
+                    patientId = null,
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun ShellBottomDock(
+    currentRoute: String,
+    repository: DawaRepository,
+    haptics: NativeHapticsManager,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    liquidGlassState: com.dawainnovation.lens.ui.components.LiquidGlassBackdropState?,
+    hazeState: dev.chrisbanes.haze.HazeState?,
+) {
+    val scopedReminders by repository.scopedReminders.collectAsState()
+    val allDoseLogs by repository.doseLogs.collectAsState()
+    val pendingReminderCount = remember(scopedReminders, allDoseLogs) {
+        val todayPrefix = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val loggedIds = allDoseLogs.asSequence()
+            .filter { it.actionTime.startsWith(todayPrefix) && it.action != "snoozed" }
+            .map { it.reminderId }
+            .toSet()
+        scopedReminders.count { it.enabled && it.id !in loggedIds }
     }
+
+    FloatingBottomDock(
+        currentRoute = currentRoute,
+        pendingReminderCount = pendingReminderCount,
+        haptics = haptics,
+        onNavigate = onNavigate,
+        modifier = modifier,
+        liquidGlassState = liquidGlassState,
+        hazeState = hazeState,
+    )
+}
+
+@Composable
+private fun ShellToastOverlay(
+    repository: DawaRepository,
+    modifier: Modifier = Modifier,
+) {
+    val statusToast by repository.statusToast.collectAsState()
+    StackedFrostedToastOverlay(
+        notice = statusToast,
+        onDismiss = { repository.dismissStatusToast() },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ShellStreakDialog(
+    repository: DawaRepository,
+) {
+    val palette = DawaTheme.palette
+    val streakCelebration by repository.streakCelebration.collectAsState()
+    streakCelebration?.let { milestone ->
+        LaunchedEffect(milestone) {
+            delay(5_500L)
+            repository.dismissStreakCelebration()
+        }
+        AlertDialog(
+            onDismissRequest = { repository.dismissStreakCelebration() },
+            icon = {
+                RiveMoji(emoji = milestone.emoji, size = 68.dp)
+            },
+            title = {
+                Text(
+                    text = milestone.title,
+                    style = DawaTheme.typography.headlineSmall,
+                )
+            },
+            text = {
+                Text(
+                    text = milestone.subtitle,
+                    style = DawaTheme.typography.bodyMedium,
+                    color = palette.mutedForeground,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { repository.dismissStreakCelebration() },
+                    shape = DawaShapes.pill,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Awesome!")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ShellUpdateModal(
+    shellViewModel: AppShellViewModel,
+    onRequestInstallPermission: () -> Unit,
+) {
+    val updateState by shellViewModel.updateState.collectAsState()
+    StoreUpdateModal(
+        state = updateState,
+        haptics = shellViewModel.haptics,
+        onStartDownload = { shellViewModel.startInAppUpdate() },
+        onCancelDownload = { shellViewModel.cancelUpdateDownload() },
+        onOpenInstallPermissionSettings = onRequestInstallPermission,
+        onTriggerInstall = { shellViewModel.triggerInstallFromCurrentState() },
+        onManualInstallFallback = { shellViewModel.triggerActionViewInstallFromCurrentState() },
+        onDismiss = { shellViewModel.dismissUpdateModal() },
+    )
 }

@@ -130,6 +130,7 @@ fun OnboardingScreen(
                     DawaAssetImage(
                         assetPath = "images/logo.webp",
                         contentDescription = "Dawa Lens",
+                        placeholderColor = null,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

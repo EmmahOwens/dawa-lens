@@ -10,6 +10,7 @@ import android.util.Log
 import com.dawainnovation.lens.adherence.CloudSyncWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.db.CapacitorUpgradeMigrator
 import com.dawainnovation.lens.core.data.db.DoseLogDao
 import com.dawainnovation.lens.core.data.db.DoseLogEntity
@@ -63,6 +64,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -113,6 +115,7 @@ class DawaRepository @Inject constructor(
     private val offlineOpDao: OfflineOpDao,
     private val userProfileDao: UserProfileDao,
     private val capacitorMigrator: CapacitorUpgradeMigrator,
+    val screenCache: ScreenDataCache,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
@@ -212,25 +215,29 @@ class DawaRepository @Inject constructor(
         }
     }
 
+    private val selectedPatientIdFlow: Flow<String?> = prefsFlow
+        .map { it.selectedPatientId }
+        .distinctUntilChanged()
+
     // Scoped selectors matching active patient scope (null = Self)
     val scopedMedicines: StateFlow<List<Medicine>> =
-        combine(medicines, prefsFlow) { meds, p ->
-            meds.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
+        combine(medicines, selectedPatientIdFlow) { meds, selectedPatientId ->
+            meds.filter { matchesPatientScope(it.patientId, selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedReminders: StateFlow<List<Reminder>> =
-        combine(reminders, prefsFlow) { rems, p ->
-            rems.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
+        combine(reminders, selectedPatientIdFlow) { rems, selectedPatientId ->
+            rems.filter { matchesPatientScope(it.patientId, selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedDoseLogs: StateFlow<List<DoseLog>> =
-        combine(doseLogs, prefsFlow) { logs, p ->
-            logs.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
+        combine(doseLogs, selectedPatientIdFlow) { logs, selectedPatientId ->
+            logs.filter { matchesPatientScope(it.patientId, selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     val scopedWellnessLogs: StateFlow<List<WellnessLog>> =
-        combine(wellnessLogs, prefsFlow) { logs, p ->
-            logs.filter { matchesPatientScope(it.patientId, p.selectedPatientId) }
+        combine(wellnessLogs, selectedPatientIdFlow) { logs, selectedPatientId ->
+            logs.filter { matchesPatientScope(it.patientId, selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val snapshotListeners = mutableListOf<ListenerRegistration>()
@@ -2068,6 +2075,7 @@ class DawaRepository @Inject constructor(
         auditLogDao.deleteAll()
         offlineOpDao.deleteAll()
         userProfileDao.deleteAll()
+        screenCache.clearAll()
         prefs.clearAll()
     }
 
@@ -2083,6 +2091,7 @@ class DawaRepository @Inject constructor(
         auditLogDao.deleteAll()
         offlineOpDao.deleteAll()
         userProfileDao.deleteAll()
+        screenCache.clearAll()
         prefs.setSelectedPatientId(null)
         auth.signOut()
         _currentUserId.value = null

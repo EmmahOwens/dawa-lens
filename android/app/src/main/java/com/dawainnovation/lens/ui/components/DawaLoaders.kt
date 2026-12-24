@@ -5,6 +5,7 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Path as AndroidPath
 import android.graphics.RectF
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -18,6 +19,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +43,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,12 +57,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,9 +77,12 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.dawainnovation.lens.ui.icons.DawaIcons
+import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 enum class PillLoaderSize { SM, MD, LG }
 
@@ -316,6 +326,9 @@ private val SPLASH_BG_PILLS = listOf(
  */
 @Composable
 fun DawaSplashScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
     val isDark = palette.isDark
@@ -324,6 +337,103 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
     val titleDawa = if (isDark) Color.White else Color(0xFF1A2540)
     val titleLens = Color(0xFFE05C30)
     val taglineColor = if (isDark) Color(0xA6C8CDD7) else Color(0x9E3C4155)
+
+    // Frame-0 ready logo: instant cache hit from DawaLensApplication pre-warm, or ~2ms fallback decode
+    val logoBitmap = remember(context) { preloadDawaAssetSync(context, "images/logo.webp") }
+
+    // Smooth Draw-phase entrance for logo + wordmark + tagline (zero recompositions during animation)
+    val heroEntrance = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(reducedMotion) {
+        if (reducedMotion) {
+            heroEntrance.snapTo(1f)
+        } else if (heroEntrance.value < 1f) {
+            heroEntrance.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 280, easing = DawaMotion.EditorialOut),
+            )
+        }
+    }
+
+    // Off-main-thread generation of the 14 blurred background pill shapes so Frame 0 never stalls
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val pillsBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = canvasSize,
+        key2 = isDark,
+        key3 = density,
+    ) {
+        if (canvasSize.width <= 0 || canvasSize.height <= 0) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val scale = 0.5f
+            val bw = (canvasSize.width * scale).roundToInt().coerceAtLeast(1)
+            val bh = (canvasSize.height * scale).roundToInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val swCanvas = android.graphics.Canvas(bitmap)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+            val pillPath = AndroidPath()
+            val rect = RectF()
+
+            for (spec in SPLASH_BG_PILLS) {
+                val w = with(density) { spec.widthDp.dp.toPx() } * scale
+                val h = with(density) { spec.heightDp.dp.toPx() } * scale
+                val r = h / 2f
+                val blurPx = (with(density) { spec.blurDp.dp.toPx() } * scale).coerceAtLeast(0.5f)
+                val effAlpha = ((if (isDark) spec.opacity * 0.75f else spec.opacity) * 255f)
+                    .roundToInt()
+                    .coerceIn(0, 255)
+
+                paint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                swCanvas.save()
+                swCanvas.translate(spec.xFrac * bw, spec.yFrac * bh)
+                swCanvas.rotate(spec.rotateDeg)
+
+                val colA = Color(spec.colorA).toArgb()
+                val alphaColorA = (colA and 0x00FFFFFF) or (effAlpha shl 24)
+
+                if (spec.colorB != null) {
+                    val colB = Color(spec.colorB).toArgb()
+                    val alphaColorB = (colB and 0x00FFFFFF) or (effAlpha shl 24)
+
+                    // Clip to full capsule outline so split halves share the exact pill silhouette
+                    rect.set(0f, 0f, w, h)
+                    pillPath.reset()
+                    pillPath.addRoundRect(rect, r, r, AndroidPath.Direction.CW)
+
+                    swCanvas.save()
+                    swCanvas.clipRect(0f, -blurPx * 2f, w / 2f, h + blurPx * 2f)
+                    paint.color = alphaColorA
+                    swCanvas.drawPath(pillPath, paint)
+                    swCanvas.restore()
+
+                    swCanvas.save()
+                    swCanvas.clipRect(w / 2f, -blurPx * 2f, w + blurPx * 2f, h + blurPx * 2f)
+                    paint.color = alphaColorB
+                    swCanvas.drawPath(pillPath, paint)
+                    swCanvas.restore()
+                } else {
+                    rect.set(0f, 0f, w, h)
+                    paint.color = alphaColorA
+                    swCanvas.drawRoundRect(rect, r, r, paint)
+                }
+                swCanvas.restore()
+            }
+            bitmap.asImageBitmap()
+        }
+    }
+
+    val pillsAlpha = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(pillsBitmap, reducedMotion) {
+        if (pillsBitmap != null && pillsAlpha.value < 1f) {
+            if (reducedMotion) {
+                pillsAlpha.snapTo(1f)
+            } else {
+                pillsAlpha.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = 260, easing = DawaMotion.EditorialOut),
+                )
+            }
+        }
+    }
 
     val infinite = rememberInfiniteTransition(label = "splashSpin")
     val spinDeg by infinite.animateFloat(
@@ -339,65 +449,9 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .background(bg)
+            .onSizeChanged { canvasSize = it }
             .drawWithCache {
-                // 1. Pre-render all 14 blurred background pills into a cached half-res Bitmap
-                // matching React `SplashScreen.tsx` BackgroundPills (z=1) with zero per-frame blur cost.
-                val scale = 0.5f
-                val bw = (size.width * scale).roundToInt().coerceAtLeast(1)
-                val bh = (size.height * scale).roundToInt().coerceAtLeast(1)
-                val bitmap = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-                val swCanvas = android.graphics.Canvas(bitmap)
-                val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-                val pillPath = AndroidPath()
-                val rect = RectF()
-
-                for (spec in SPLASH_BG_PILLS) {
-                    val w = spec.widthDp.dp.toPx() * scale
-                    val h = spec.heightDp.dp.toPx() * scale
-                    val r = h / 2f
-                    val blurPx = (spec.blurDp.dp.toPx() * scale).coerceAtLeast(0.5f)
-                    val effAlpha = ((if (isDark) spec.opacity * 0.75f else spec.opacity) * 255f)
-                        .roundToInt()
-                        .coerceIn(0, 255)
-
-                    paint.maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                    swCanvas.save()
-                    swCanvas.translate(spec.xFrac * bw, spec.yFrac * bh)
-                    swCanvas.rotate(spec.rotateDeg)
-
-                    val colA = Color(spec.colorA).toArgb()
-                    val alphaColorA = (colA and 0x00FFFFFF) or (effAlpha shl 24)
-
-                    if (spec.colorB != null) {
-                        val colB = Color(spec.colorB).toArgb()
-                        val alphaColorB = (colB and 0x00FFFFFF) or (effAlpha shl 24)
-
-                        // Clip to full capsule outline so split halves share the exact pill silhouette
-                        rect.set(0f, 0f, w, h)
-                        pillPath.reset()
-                        pillPath.addRoundRect(rect, r, r, AndroidPath.Direction.CW)
-
-                        swCanvas.save()
-                        swCanvas.clipRect(0f, -blurPx * 2f, w / 2f, h + blurPx * 2f)
-                        paint.color = alphaColorA
-                        swCanvas.drawPath(pillPath, paint)
-                        swCanvas.restore()
-
-                        swCanvas.save()
-                        swCanvas.clipRect(w / 2f, -blurPx * 2f, w + blurPx * 2f, h + blurPx * 2f)
-                        paint.color = alphaColorB
-                        swCanvas.drawPath(pillPath, paint)
-                        swCanvas.restore()
-                    } else {
-                        rect.set(0f, 0f, w, h)
-                        paint.color = alphaColorA
-                        swCanvas.drawRoundRect(rect, r, r, paint)
-                    }
-                    swCanvas.restore()
-                }
-                val cachedPillsImage = bitmap.asImageBitmap()
-
-                // 2. Subtle radial edge vignette matching SplashScreen.tsx lines 139-149 (z=2)
+                // Subtle radial edge vignette matching SplashScreen.tsx lines 139-149 (z=2)
                 val vigRadius = (size.maxDimension * 0.72f).coerceAtLeast(1f)
                 val vignetteBrush = Brush.radialGradient(
                     colorStops = arrayOf(
@@ -411,13 +465,26 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
 
                 val dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt())
                 onDrawBehind {
-                    drawImage(image = cachedPillsImage, dstSize = dstSize)
+                    val bmp = pillsBitmap
+                    if (bmp != null) {
+                        drawImage(image = bmp, dstSize = dstSize, alpha = pillsAlpha.value)
+                    }
                     drawRect(brush = vignetteBrush)
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.graphicsLayer {
+                val t = heroEntrance.value
+                alpha = t
+                val s = 0.94f + 0.06f * t
+                scaleX = s
+                scaleY = s
+                translationY = (1f - t) * 10.dp.toPx()
+            },
+        ) {
             // 220dp Central Orbital Hero Logo with soft elevation halo matching OrbitalCenter
             Box(
                 modifier = Modifier
@@ -438,12 +505,22 @@ fun DawaSplashScreen(modifier: Modifier = Modifier) {
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                DawaAssetImage(
-                    assetPath = "images/logo.webp",
-                    contentDescription = "Dawa Lens",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(220.dp),
-                )
+                if (logoBitmap != null) {
+                    Image(
+                        bitmap = logoBitmap,
+                        contentDescription = "Dawa Lens",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(220.dp),
+                    )
+                } else {
+                    DawaAssetImage(
+                        assetPath = "images/logo.webp",
+                        contentDescription = "Dawa Lens",
+                        contentScale = ContentScale.Fit,
+                        placeholderColor = null,
+                        modifier = Modifier.size(220.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(28.dp))

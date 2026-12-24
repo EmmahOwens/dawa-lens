@@ -47,10 +47,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -803,21 +808,29 @@ fun BatteryOptimizationGateCard(
     alarmManager: NativeAlarmManager,
     modifier: Modifier = Modifier,
 ) {
-    var info by remember { mutableStateOf(alarmManager.getReliabilityInfo()) }
+    val scope = rememberCoroutineScope()
+    var infoState by remember { mutableStateOf<OemReliabilityInfo?>(null) }
     var dismissed by remember { mutableStateOf(false) }
     var showTips by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner) {
+    LaunchedEffect(alarmManager) {
+        infoState = withContext(Dispatchers.IO) { alarmManager.getReliabilityInfo() }
+    }
+
+    DisposableEffect(lifecycleOwner, alarmManager) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                info = alarmManager.getReliabilityInfo()
+                scope.launch {
+                    infoState = withContext(Dispatchers.IO) { alarmManager.getReliabilityInfo() }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
+    val info = infoState ?: return
     val isFullyCompliant = info.notificationsEnabled && info.canExactAlarms && info.batteryOptimizationExempt
     val shouldShow = !isFullyCompliant && (!dismissed || !info.notificationsEnabled)
 
@@ -981,7 +994,11 @@ fun BatteryOptimizationGateCard(
                         Surface(
                             modifier = Modifier
                                 .size(38.dp)
-                                .clickable { info = alarmManager.getReliabilityInfo() },
+                                .clickable {
+                                    scope.launch {
+                                        infoState = withContext(Dispatchers.IO) { alarmManager.getReliabilityInfo() }
+                                    }
+                                },
                             shape = RoundedCornerShape(12.dp),
                             color = palette.secondary,
                             border = BorderStroke(1.dp, palette.border),

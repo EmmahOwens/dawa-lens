@@ -189,31 +189,30 @@ private fun NeuSurfaceCard(
     val isDark = palette.isDark
     val fill = surfaceColor ?: tones.surface
     val shape = RoundedCornerShape(cornerRadius)
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
-        animationSpec = DawaMotion.tactileSpring(),
-        label = "neuCardScale",
-    )
-
-    Surface(
-        modifier = modifier
+    val cardModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val pressed by interactionSource.collectIsPressedAsState()
+        val scale by animateFloatAsState(
+            targetValue = if (pressed) 0.985f else 1f,
+            animationSpec = DawaMotion.tactileSpring(),
+            label = "neuCardScale",
+        )
+        modifier
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                }
-            ),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+    } else {
+        modifier
+    }
+
+    Surface(
+        modifier = cardModifier,
         shape = shape,
         color = fill,
         contentColor = palette.cardForeground,

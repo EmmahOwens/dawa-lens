@@ -25,11 +25,11 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
-import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -215,6 +215,7 @@ class LiquidGlassBackdropState {
     var contentLayer: GraphicsLayer? = null
     var sourceRootOffset: Offset = Offset.Zero
     var isRecordingSource: Boolean = false
+    @Volatile var isTransitioning: Boolean = false
     internal var effectDrawInvalidator: (() -> Unit)? = null
     private var lastEffectInvalidateNs: Long = 0L
 
@@ -273,15 +274,16 @@ private class LiquidGlassBackdropSourceNode(
 ) : Modifier.Node(),
     DrawModifierNode,
     LayoutAwareModifierNode,
-    GlobalPositionAwareModifierNode,
     CompositionLocalConsumerModifierNode {
 
     private var layer: GraphicsLayer? = null
+    private var hasPlacedOffset: Boolean = false
 
     override fun onAttach() {
         val created = requireGraphicsContext().createGraphicsLayer()
         layer = created
         state.contentLayer = created
+        hasPlacedOffset = false
     }
 
     override fun onDetach() {
@@ -290,6 +292,7 @@ private class LiquidGlassBackdropSourceNode(
         }
         layer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         layer = null
+        hasPlacedOffset = false
     }
 
     fun updateConfig(newState: LiquidGlassBackdropState, newBackgroundColor: Color) {
@@ -313,13 +316,10 @@ private class LiquidGlassBackdropSourceNode(
         updateOffset(coordinates)
     }
 
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        updateOffset(coordinates)
-    }
-
     private fun updateOffset(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
         val nextOffset = coordinates.positionInRoot()
+        hasPlacedOffset = true
         if (state.sourceRootOffset != nextOffset) {
             state.sourceRootOffset = nextOffset
             state.invalidateEffect(force = true)
@@ -327,9 +327,12 @@ private class LiquidGlassBackdropSourceNode(
     }
 
     override fun ContentDrawScope.draw() {
-        if (state.isRecordingSource) {
+        if (state.isRecordingSource || state.isTransitioning) {
             drawContent()
             return
+        }
+        if (!hasPlacedOffset && isAttached) {
+            updateOffset(requireLayoutCoordinates())
         }
         var targetLayer = layer
         if (targetLayer == null || targetLayer.isReleased) {
@@ -424,11 +427,14 @@ private class LiquidGlassBackdropEffectNode(
 ) : Modifier.Node(),
     DrawModifierNode,
     LayoutAwareModifierNode,
-    GlobalPositionAwareModifierNode,
     CompositionLocalConsumerModifierNode {
 
     private var effectLayer: GraphicsLayer? = null
     private var effectRootOffset: Offset = Offset.Zero
+    private var hasPlacedOffset: Boolean = false
+    private var hasRecordedEffectLayer: Boolean = false
+    private var lastInvScale: Float = 1f
+    private var lastOverscanPx: Int = 0
     private var cachedKey: CachedEffectKey? = null
     private var cachedEffect: ComposeRenderEffect? = null
     private var agslCompileFailed: Boolean = false
@@ -437,6 +443,8 @@ private class LiquidGlassBackdropEffectNode(
     override fun onAttach() {
         effectLayer = requireGraphicsContext().createGraphicsLayer()
         state.effectDrawInvalidator = ::invalidateDraw
+        hasPlacedOffset = false
+        hasRecordedEffectLayer = false
     }
 
     override fun onDetach() {
@@ -445,6 +453,8 @@ private class LiquidGlassBackdropEffectNode(
         }
         effectLayer?.let { requireGraphicsContext().releaseGraphicsLayer(it) }
         effectLayer = null
+        hasPlacedOffset = false
+        hasRecordedEffectLayer = false
         cachedKey = null
         cachedEffect = null
         runtimeShader = null
@@ -468,6 +478,7 @@ private class LiquidGlassBackdropEffectNode(
         fallbackBackgroundColor = newFallbackColor
         if (stateChanged || visualChanged) {
             cachedKey = null
+            hasRecordedEffectLayer = false
             invalidateDraw()
         }
     }
@@ -476,13 +487,10 @@ private class LiquidGlassBackdropEffectNode(
         updateOffset(coordinates)
     }
 
-    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
-        updateOffset(coordinates)
-    }
-
     private fun updateOffset(coordinates: LayoutCoordinates) {
         if (!coordinates.isAttached) return
         val nextOffset = coordinates.positionInRoot()
+        hasPlacedOffset = true
         if (effectRootOffset != nextOffset) {
             effectRootOffset = nextOffset
             invalidateDraw()
@@ -495,6 +503,24 @@ private class LiquidGlassBackdropEffectNode(
         if (targetLayer == null || targetLayer.isReleased) {
             targetLayer = requireGraphicsContext().createGraphicsLayer()
             effectLayer = targetLayer
+            hasRecordedEffectLayer = false
+        }
+
+        if (state.isTransitioning && hasRecordedEffectLayer && !targetLayer.isReleased) {
+            translate(
+                left = -lastOverscanPx.toFloat() * lastInvScale,
+                top = -lastOverscanPx.toFloat() * lastInvScale,
+            ) {
+                scale(scaleX = lastInvScale, scaleY = lastInvScale, pivot = Offset.Zero) {
+                    drawLayer(targetLayer)
+                }
+            }
+            drawContent()
+            return
+        }
+
+        if (!hasPlacedOffset && isAttached) {
+            updateOffset(requireLayoutCoordinates())
         }
 
         val canHardwareBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -560,6 +586,9 @@ private class LiquidGlassBackdropEffectNode(
                 targetLayer.renderEffect = effect
                 targetLayer.clip = true
                 val invScale = 1f / scale
+                lastInvScale = invScale
+                lastOverscanPx = overscanPx
+                hasRecordedEffectLayer = true
                 translate(
                     left = -overscanPx.toFloat() * invScale,
                     top = -overscanPx.toFloat() * invScale,

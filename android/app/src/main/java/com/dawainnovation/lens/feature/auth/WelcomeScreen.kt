@@ -276,6 +276,7 @@ fun WelcomeScreen(
                             assetPath = "images/logo.webp",
                             contentDescription = "Dawa Lens",
                             contentScale = ContentScale.Fit,
+                            placeholderColor = null,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

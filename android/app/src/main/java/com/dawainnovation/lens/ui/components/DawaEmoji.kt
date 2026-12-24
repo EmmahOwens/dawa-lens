@@ -29,6 +29,7 @@ import com.airbnb.lottie.compose.animateLottieCompositionAsState
 import com.airbnb.lottie.compose.rememberLottieComposition
 import com.dawainnovation.lens.R
 import com.dawainnovation.lens.ui.theme.DawaMotion
+import com.dawainnovation.lens.ui.theme.LocalIsActiveScreen
 import com.dawainnovation.lens.ui.theme.rememberReducedMotion
 
 /**
@@ -54,6 +55,7 @@ fun LottieMoji(
     }
 
     val reducedMotion = rememberReducedMotion()
+    val isActiveScreen = LocalIsActiveScreen.current
     val scale by animateFloatAsState(
         targetValue = if (active) 1.12f else 1f,
         animationSpec = DawaMotion.tactileSpring(),
@@ -67,7 +69,7 @@ fun LottieMoji(
     }
 
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(rawRes))
-    val isAnimating = active && !reducedMotion
+    val isAnimating = active && isActiveScreen && !reducedMotion
     val progress by animateLottieCompositionAsState(
         composition = composition,
         isPlaying = isAnimating,
@@ -137,7 +139,8 @@ fun RiveMoji(
     }
 
     val reducedMotion = rememberReducedMotion()
-    if (reducedMotion || !autoplay) {
+    val isActiveScreen = LocalIsActiveScreen.current
+    if (reducedMotion || !autoplay || !isActiveScreen) {
         Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
             Text(text = emoji, fontSize = (size.value * 0.72f).sp)
         }

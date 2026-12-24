@@ -11,6 +11,7 @@ import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
+import com.dawainnovation.lens.ui.components.preloadDawaAssetSync
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -29,6 +30,16 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
 
     override fun onCreate() {
         super.onCreate()
+        Thread(
+            {
+                preloadDawaAssetSync(this@DawaLensApplication, "images/logo.webp")
+                preloadDawaAssetSync(this@DawaLensApplication, "images/dawa-gpt.webp")
+            },
+            "dawa-splash-prewarm",
+        ).apply {
+            priority = Thread.MAX_PRIORITY
+            start()
+        }
         DawaTelemetry.initialize()
         AlarmReceiver.ensureChannels(this)
         val hasStoredActive = NativeRecurrenceStore.getReminders(this).any { it.enabled }

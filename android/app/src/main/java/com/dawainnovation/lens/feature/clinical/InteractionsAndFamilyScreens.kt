@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.ClinicalDetails
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.ParsedInteraction
@@ -807,6 +808,14 @@ private val POPULAR_UGANDAN_SUGGESTIONS = listOf(
 // ─── Interactions & Safety Screen (`InteractionsPage.tsx` 1:1) ────────────────
 
 @OptIn(ExperimentalLayoutApi::class)
+private data class CachedCabinetSafetySnapshot(
+    val distinctMedications: List<Medicine>,
+    val neglectedCount: Int,
+    val interactions: List<ParsedInteraction>,
+    val fdaSafety: FdaMultiSafetySnapshot?,
+    val autoHolistic: List<HolisticInteractionItem>,
+)
+
 @Composable
 fun InteractionsScreen(
     repository: DawaRepository,
@@ -814,6 +823,7 @@ fun InteractionsScreen(
     apiService: DawaApiService,
     haptics: NativeHapticsManager,
     onConsultDawaGpt: (String) -> Unit,
+    screenCache: ScreenDataCache? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -828,7 +838,6 @@ fun InteractionsScreen(
     val isOnline by repository.isOnline.collectAsState()
 
     var activeTab by remember { mutableStateOf("cabinet") } // "cabinet" | "sandbox"
-    var animationComplete by remember { mutableStateOf(false) }
 
     val currentPatient = remember(prefs.selectedPatientId, patients) {
         patients.find { it.id == prefs.selectedPatientId }
@@ -840,12 +849,23 @@ fun InteractionsScreen(
         currentPatient?.allergies ?: profile?.allergies ?: emptyList()
     }
 
+    val cabinetCacheKey = remember(prefs.selectedPatientId, medicines, activeConditions, activeAllergies, isOnline) {
+        "ix_cabinet|${prefs.selectedPatientId.orEmpty()}|${medicines.joinToString(",") { "${it.id}:${it.name}" }}|${activeConditions.joinToString(",")}|${activeAllergies.joinToString(",")}|$isOnline"
+    }
+    val initialCabinetSnapshot = remember(cabinetCacheKey, screenCache) {
+        screenCache?.get<CachedCabinetSafetySnapshot>(cabinetCacheKey)
+    }
+
+    var animationComplete by remember {
+        mutableStateOf(screenCache?.getFlag("ix_loader_shown") == true || initialCabinetSnapshot != null)
+    }
+
     // Cabinet safety state
-    var distinctMedications by remember { mutableStateOf<List<Medicine>>(emptyList()) }
-    var neglectedCount by remember { mutableStateOf(0) }
+    var distinctMedications by remember { mutableStateOf(initialCabinetSnapshot?.distinctMedications.orEmpty()) }
+    var neglectedCount by remember { mutableStateOf(initialCabinetSnapshot?.neglectedCount ?: 0) }
     var cabinetLoading by remember { mutableStateOf(false) }
-    var cabinetInteractions by remember { mutableStateOf<List<ParsedInteraction>>(emptyList()) }
-    var fdaSafety by remember { mutableStateOf<FdaMultiSafetySnapshot?>(null) }
+    var cabinetInteractions by remember { mutableStateOf(initialCabinetSnapshot?.interactions.orEmpty()) }
+    var fdaSafety by remember { mutableStateOf(initialCabinetSnapshot?.fdaSafety) }
 
     // Sandbox state (starts empty, matching InteractionsPage.tsx line 97)
     var sandboxDrugs by remember { mutableStateOf<List<Medicine>>(emptyList()) }
@@ -866,7 +886,7 @@ fun InteractionsScreen(
     var customFactors by remember { mutableStateOf<List<String>>(emptyList()) }
     var holisticLoading by remember { mutableStateOf(false) }
     var holisticReport by remember { mutableStateOf<List<HolisticInteractionItem>>(emptyList()) }
-    var autoHolisticReport by remember { mutableStateOf<List<HolisticInteractionItem>>(emptyList()) }
+    var autoHolisticReport by remember { mutableStateOf(initialCabinetSnapshot?.autoHolistic.orEmpty()) }
 
     suspend fun evaluateFdaSafety(targetMeds: List<Medicine>): FdaMultiSafetySnapshot {
         val localFallback = LocalClinicalSafetyFallback.evaluate(targetMeds, activeConditions, activeAllergies)
@@ -899,30 +919,63 @@ fun InteractionsScreen(
         }.getOrDefault(localFallback)
     }
 
-    // Cabinet evaluation effect
-    LaunchedEffect(medicines, activeTab, prefs.selectedPatientId, activeConditions, activeAllergies, isOnline) {
+    // Cabinet evaluation effect (serves ScreenDataCache synchronously on revisits)
+    LaunchedEffect(cabinetCacheKey, activeTab) {
+        if (activeTab != "cabinet") return@LaunchedEffect
+
+        val cached = screenCache?.get<CachedCabinetSafetySnapshot>(cabinetCacheKey)
+        if (cached != null) {
+            distinctMedications = cached.distinctMedications
+            neglectedCount = cached.neglectedCount
+            fdaSafety = cached.fdaSafety
+            cabinetInteractions = cached.interactions
+            autoHolisticReport = cached.autoHolistic
+            cabinetLoading = false
+            animationComplete = true
+            return@LaunchedEffect
+        }
+
         val (distinct, neg) = deduplicateMedications(medicines, searchEngine)
         distinctMedications = distinct
         neglectedCount = neg
-        if (activeTab != "cabinet") return@LaunchedEffect
 
         if (medicines.isEmpty()) {
             cabinetInteractions = emptyList()
             fdaSafety = null
+            autoHolisticReport = emptyList()
             cabinetLoading = false
             return@LaunchedEffect
         }
 
         cabinetLoading = distinct.size >= 2
+        val freshFda: FdaMultiSafetySnapshot?
+        val freshIx: List<ParsedInteraction>
+        val freshHolistic: List<HolisticInteractionItem>
         coroutineScope {
             val fdaJob = async { evaluateFdaSafety(distinct) }
             val ixJob = async {
                 if (distinct.size >= 2) checkCombinedDrugInteractions(distinct, isOnline, searchEngine, apiService)
                 else emptyList()
             }
-            fdaSafety = fdaJob.await()
-            cabinetInteractions = ixJob.await()
+            val holisticJob = async { FoodDrugCsvEngine.getAutomaticHolisticForMeds(context, medicines) }
+            freshFda = fdaJob.await()
+            freshIx = ixJob.await()
+            freshHolistic = holisticJob.await()
         }
+        fdaSafety = freshFda
+        cabinetInteractions = freshIx
+        autoHolisticReport = freshHolistic
+        screenCache?.put(
+            cabinetCacheKey,
+            CachedCabinetSafetySnapshot(
+                distinctMedications = distinct,
+                neglectedCount = neg,
+                interactions = freshIx,
+                fdaSafety = freshFda,
+                autoHolistic = freshHolistic,
+            ),
+        )
+        screenCache?.setFlag("ix_loader_shown", true)
         cabinetLoading = false
     }
 
@@ -973,10 +1026,12 @@ fun InteractionsScreen(
         searchingDrug = false
     }
 
-    // Automatic food-drug scan for current active medication set when no manual factors selected
+    // Automatic food-drug scan for sandbox tab (cabinet tab is cached above)
     val activeHolisticMeds = if (activeTab == "cabinet") medicines else sandboxDrugs
-    LaunchedEffect(activeHolisticMeds) {
-        autoHolisticReport = FoodDrugCsvEngine.getAutomaticHolisticForMeds(context, activeHolisticMeds)
+    LaunchedEffect(activeTab, sandboxDrugs) {
+        if (activeTab == "sandbox") {
+            autoHolisticReport = FoodDrugCsvEngine.getAutomaticHolisticForMeds(context, sandboxDrugs)
+        }
     }
 
     val displayedHolisticReport = when {

@@ -725,7 +725,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // Editorial Header (single calm hero flow — no redundant image banner)
-        item {
+        item(key = "settings_header", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 EditorialEyebrow(
                     index = "00",
@@ -761,7 +761,7 @@ fun SettingsScreen(
 
         // Transient feedback banner
         if (bannerMessage != null) {
-            item {
+            item(key = "settings_banner", contentType = "banner") {
                 SettingsGlassCard(
                     accentTint = tones.sapphire,
                     rimOverride = tones.sapphire.copy(alpha = 0.55f),
@@ -791,7 +791,7 @@ fun SettingsScreen(
         }
 
         // Luminous Clinical Sapphire Profile Spotlight Card
-        item {
+        item(key = "settings_profile_hero", contentType = "profile_hero") {
             EditorialPanelCard(
                 tone = JewelTone.ADAPTIVE_HERO,
                 cornerRadius = 26.dp,
@@ -891,7 +891,7 @@ fun SettingsScreen(
         }
 
         // 01 / Appearance & Theme (single cohesive dropdown replaces duplicate switch + rail)
-        item {
+        item(key = "settings_appearance", contentType = "section_card") {
             SettingsGlassCard(accentTint = tones.ochre) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -968,7 +968,7 @@ fun SettingsScreen(
         }
 
         // 02 / Reliability Telemetry, OEM Setup Dropdown & Wellness Touchpoints Dropdown
-        item {
+        item(key = "settings_reliability", contentType = "section_card") {
             SettingsGlassCard(accentTint = tones.sapphire) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1360,7 +1360,7 @@ fun SettingsScreen(
         }
 
         // Special Days, Birthdays & Local Calendar Sync
-        item {
+        item(key = "settings_special_days", contentType = "section_card") {
             SettingsGlassCard(accentTint = tones.ochre) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -1462,7 +1462,7 @@ fun SettingsScreen(
         }
 
         // 03 / Notification Sound Studio with Presets Dropdown & Dual Filter Dropdowns
-        item {
+        item(key = "settings_sound_studio", contentType = "section_card") {
             SettingsGlassCard(accentTint = tones.teal) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(
@@ -1725,7 +1725,7 @@ fun SettingsScreen(
         }
 
         // 04 / Session, Cloud Sync & Account
-        item {
+        item(key = "settings_account_sync", contentType = "section_card") {
             SettingsGlassCard(accentTint = Color(0xFF6366F1)) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1905,7 +1905,7 @@ fun SettingsScreen(
         }
 
         // Danger Zone — Quiet Crimson-Rimmed Refractive Card
-        item {
+        item(key = "settings_danger_zone", contentType = "danger_zone") {
             SettingsGlassCard(
                 accentTint = tones.crimson,
                 rimOverride = tones.crimson,
@@ -1954,7 +1954,7 @@ fun SettingsScreen(
             }
         }
 
-        item {
+        item(key = "settings_footer", contentType = "footer") {
             Text(
                 text = "DAWA LENS · SECURE HEALTH DATA",
                 style = typo.monoEyebrow.copy(fontSize = 9.sp),

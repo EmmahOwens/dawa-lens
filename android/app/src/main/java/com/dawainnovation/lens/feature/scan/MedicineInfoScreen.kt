@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.ParsedInteraction
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.network.DawaApiService
@@ -121,6 +122,7 @@ fun MedicineInfoScreen(
     onBack: () -> Unit,
     onCreateReminder: (String) -> Unit,
     onEditReminder: ((String) -> Unit)? = null,
+    screenCache: ScreenDataCache? = null,
 ) {
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
@@ -144,13 +146,40 @@ fun MedicineInfoScreen(
     val activePatient = remember(prefs.selectedPatientId, patients) {
         prefs.selectedPatientId?.let { id -> patients.find { it.id == id } }
     }
+    val monographCacheKey = remember(activeQuery, activePatient?.id, isOnline) {
+        "monograph|${activeQuery.trim().lowercase()}|${activePatient?.id.orEmpty()}|$isOnline"
+    }
 
-    LaunchedEffect(activeQuery, activePatient?.id, cabinetMeds.size, isOnline) {
+    LaunchedEffect(monographCacheKey, cabinetMeds.size) {
         val clean = activeQuery.trim()
         if (clean.isEmpty()) {
             monograph = null
             errorMessage = null
             cabinetInteractions = emptyList()
+            return@LaunchedEffect
+        }
+
+        val cachedProfile = screenCache?.get<ParsedDrugMonograph>(monographCacheKey)
+        if (cachedProfile != null) {
+            monograph = cachedProfile
+            errorMessage = null
+            loading = false
+            val targetDrug = cachedProfile.displayName.ifBlank { cachedProfile.genericName.ifBlank { clean } }
+            val savedNames = cabinetMeds.mapNotNull { m ->
+                m.name.ifBlank { m.genericName.orEmpty() }.takeIf { it.isNotBlank() }
+            }
+            if (savedNames.isNotEmpty()) {
+                val allHits = searchEngine.checkInteractions(savedNames + targetDrug)
+                val preExisting = if (savedNames.size >= 2) searchEngine.checkInteractions(savedNames) else emptyList()
+                cabinetInteractions = allHits.filter { hit ->
+                    preExisting.none { pre ->
+                        (pre.drug1.equals(hit.drug1, true) && pre.drug2.equals(hit.drug2, true)) ||
+                            (pre.drug1.equals(hit.drug2, true) && pre.drug2.equals(hit.drug1, true))
+                    }
+                }
+            } else {
+                cabinetInteractions = emptyList()
+            }
             return@LaunchedEffect
         }
 
@@ -220,7 +249,9 @@ fun MedicineInfoScreen(
         }
 
         monograph = loadedProfile
-        if (loadedProfile == null) {
+        if (loadedProfile != null) {
+            screenCache?.put(monographCacheKey, loadedProfile)
+        } else {
             errorMessage = if (isOnline) {
                 "Could not find clinical monograph information for \"$clean\". Check spelling or try the generic ingredient name."
             } else {

@@ -203,12 +203,14 @@ data class DawaEditorialTextStyles(
     ),
 )
 
-val LocalDawaTypography = staticCompositionLocalOf { DawaEditorialTextStyles() }
+val DefaultDawaTypography = DawaEditorialTextStyles()
+
+val LocalDawaTypography = staticCompositionLocalOf { DefaultDawaTypography }
 
 val DawaMaterialTypography = Typography(
-    displayLarge = DawaEditorialTextStyles().displayLarge,
-    headlineMedium = DawaEditorialTextStyles().displayMedium,
-    headlineSmall = DawaEditorialTextStyles().displaySmall,
+    displayLarge = DefaultDawaTypography.displayLarge,
+    headlineMedium = DefaultDawaTypography.displayMedium,
+    headlineSmall = DefaultDawaTypography.displaySmall,
     titleLarge = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
@@ -216,9 +218,9 @@ val DawaMaterialTypography = Typography(
         lineHeight = 24.sp,
         letterSpacing = (-0.35).sp,
     ),
-    titleMedium = DawaEditorialTextStyles().titleMedium,
-    bodyLarge = DawaEditorialTextStyles().body,
-    bodyMedium = DawaEditorialTextStyles().bodyMedium,
-    labelMedium = DawaEditorialTextStyles().labelMedium,
-    labelSmall = DawaEditorialTextStyles().labelSmall,
+    titleMedium = DefaultDawaTypography.titleMedium,
+    bodyLarge = DefaultDawaTypography.body,
+    bodyMedium = DefaultDawaTypography.bodyMedium,
+    labelMedium = DefaultDawaTypography.labelMedium,
+    labelSmall = DefaultDawaTypography.labelSmall,
 )

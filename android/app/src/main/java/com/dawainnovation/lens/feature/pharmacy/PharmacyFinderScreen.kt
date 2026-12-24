@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.NdaPharmacy
 import com.dawainnovation.lens.core.data.model.OutletCompactInput
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
@@ -370,6 +371,7 @@ fun PharmacyFinderScreen(
     locationManager: NativeLocationManager,
     mapsNavigation: NativeMapsNavigationManager,
     onBack: () -> Unit,
+    screenCache: ScreenDataCache? = null,
 ) {
     val context = LocalContext.current
     val palette = DawaTheme.palette
@@ -426,7 +428,22 @@ fun PharmacyFinderScreen(
         }
     }
 
-    LaunchedEffect(outletTab, userLat, userLng, searchQuery, selectedDistrict, retailOnly) {
+    val pharmacyCacheKey = remember(outletTab, userLat, userLng, searchQuery, selectedDistrict, retailOnly) {
+        val latBucket = (userLat * 100.0).roundToInt()
+        val lngBucket = (userLng * 100.0).roundToInt()
+        "pharmacies|$outletTab|$latBucket|$lngBucket|${searchQuery.trim().lowercase()}|$selectedDistrict|$retailOnly"
+    }
+
+    LaunchedEffect(pharmacyCacheKey) {
+        val cached = screenCache?.get<List<NdaPharmacy>>(pharmacyCacheKey)
+        if (cached != null) {
+            outlets = cached
+            if (selectedOutlet == null || cached.none { it.premiseNo == selectedOutlet?.premiseNo && it.name == selectedOutlet?.name }) {
+                selectedOutlet = cached.firstOrNull()
+            }
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         val results = pharmacyService.searchNearby(
             datasetId = outletTab,
@@ -438,6 +455,7 @@ fun PharmacyFinderScreen(
             limit = 50,
         )
         outlets = results
+        screenCache?.put(pharmacyCacheKey, results)
         if (selectedOutlet == null || results.none { it.premiseNo == selectedOutlet?.premiseNo && it.name == selectedOutlet?.name }) {
             selectedOutlet = results.firstOrNull()
         }
@@ -449,7 +467,17 @@ fun PharmacyFinderScreen(
             baseRoute = null
             return@LaunchedEffect
         }
-        baseRoute = pharmacyService.fetchRoute(userLat, userLng, sel.latitude, sel.longitude, transportMode)
+        val latBucket = (userLat * 100.0).roundToInt()
+        val lngBucket = (userLng * 100.0).roundToInt()
+        val routeKey = "route|${sel.premiseNo}|${sel.name}|$latBucket|$lngBucket"
+        val cachedRoute = screenCache?.get<RouteGeometryResult>(routeKey)
+        if (cachedRoute != null) {
+            baseRoute = cachedRoute
+            return@LaunchedEffect
+        }
+        val fetched = pharmacyService.fetchRoute(userLat, userLng, sel.latitude, sel.longitude, transportMode)
+        baseRoute = fetched
+        screenCache?.put(routeKey, fetched)
     }
 
     val transportModeLabel = when (transportMode) {
