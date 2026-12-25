@@ -1,97 +1,109 @@
 import { z } from 'zod';
 
+const optStr = (maxLen = 200) =>
+  z.string().transform((s) => (s.length > maxLen ? s.slice(0, maxLen) : s)).nullable().optional();
+
+const optNum = (min, max) => {
+  let s = z.number();
+  if (min !== undefined) s = s.min(min);
+  if (max !== undefined) s = s.max(max);
+  return s.nullable().optional();
+};
+
+const optBool = () => z.boolean().nullable().optional();
+
 const medicineInputSchema = z.object({
-  id: z.string().max(100).optional(),
+  id: optStr(100),
   name: z.string().min(1).max(200),
-  genericName: z.string().max(200).optional(),
-  dosage: z.string().max(100).optional(),
-  form: z.string().max(100).optional(),
-  currentQuantity: z.number().min(0).max(1000000).optional(),
-  dosagePerDose: z.number().min(0).max(100).optional(),
-  frequencyPerDay: z.number().min(0).max(24).optional(),
-  color: z.string().max(50).optional(),
-  icon: z.string().max(50).optional(),
-  notes: z.string().max(1000).optional(),
-  patientId: z.string().max(100).nullable().optional(),
-  isConflict: z.boolean().optional(),
+  genericName: optStr(200),
+  dosage: optStr(100),
+  form: optStr(100),
+  currentQuantity: optNum(0, 1000000),
+  dosagePerDose: optNum(0, 100),
+  frequencyPerDay: optNum(0, 24),
+  color: optStr(50),
+  icon: optStr(50),
+  notes: optStr(2000),
+  patientId: optStr(100),
+  isConflict: optBool(),
 }).strip();
 
 const doseLogInputSchema = z.object({
-  id: z.string().max(100).optional(),
+  id: optStr(100),
   medicineName: z.string().max(200),
   action: z.enum(['taken', 'skipped', 'missed', 'snoozed']),
-  actionTime: z.string().max(100).optional(),
-  scheduledTime: z.string().max(100).optional(),
-  dose: z.string().max(100).optional(),
-  patientId: z.string().max(100).nullable().optional(),
-  reminderId: z.string().max(100).optional(),
+  actionTime: optStr(100),
+  scheduledTime: optStr(100),
+  dose: optStr(100),
+  patientId: optStr(100),
+  reminderId: optStr(100),
 }).strip();
 
 const wellnessLogInputSchema = z.object({
-  id: z.string().max(100).optional(),
-  type: z.string().max(50).optional(),
-  timestamp: z.string().max(100).optional(),
-  date: z.string().max(100).optional(),
-  mood: z.number().min(1).max(5).nullable().optional(),
-  energy: z.number().min(1).max(5).nullable().optional(),
-  symptoms: z.array(z.string().max(200)).max(20).optional(),
-  notes: z.string().max(1000).optional(),
-  patientId: z.string().max(100).nullable().optional(),
-  data: z.record(z.string(), z.unknown()).optional(),
+  id: optStr(100),
+  type: optStr(50),
+  timestamp: optStr(100),
+  date: optStr(100),
+  mood: optNum(1, 5),
+  energy: optNum(1, 5),
+  symptoms: z.array(z.string().max(200)).max(20).nullable().optional(),
+  notes: optStr(2000),
+  patientId: optStr(100),
+  data: z.record(z.string(), z.unknown()).nullable().optional(),
 }).strip();
 
 const reminderInputSchema = z.object({
-  id: z.string().max(100).optional(),
+  id: optStr(100),
   medicineName: z.string().max(200),
-  dose: z.string().max(100).optional(),
-  time: z.string().max(100).optional(),
-  repeatSchedule: z.string().max(100).optional(),
-  patientId: z.string().max(100).nullable().optional(),
-  medicineId: z.string().max(100).nullable().optional(),
+  dose: optStr(100),
+  time: optStr(100),
+  repeatSchedule: optStr(100),
+  patientId: optStr(100),
+  medicineId: optStr(100),
 }).strip();
 
 const patientInputSchema = z.object({
-  id: z.string().max(100).optional(),
-  name: z.string().max(100).optional(),
-  age: z.number().min(0).max(150).nullable().optional(),
-  dateOfBirth: z.string().max(100).nullable().optional(),
-  gender: z.string().max(50).nullable().optional(),
-  relation: z.string().max(50).optional(),
-  relationship: z.string().max(50).optional(),
-  type: z.string().max(50).optional(),
-  conditions: z.array(z.string().max(200)).max(50).optional(),
-  allergies: z.array(z.string().max(200)).max(50).optional(),
-  bloodType: z.string().max(50).optional(),
-  notes: z.string().max(1000).optional(),
+  id: optStr(100),
+  name: optStr(100),
+  age: optNum(0, 150),
+  dateOfBirth: optStr(100),
+  gender: optStr(50),
+  relation: optStr(50),
+  relationship: optStr(50),
+  type: optStr(50),
+  conditions: z.array(z.string().max(200)).max(50).nullable().optional(),
+  allergies: z.array(z.string().max(200)).max(50).nullable().optional(),
+  bloodType: optStr(50),
+  notes: optStr(2000),
 }).strip();
 
 const userProfileInputSchema = z.object({
-  id: z.string().max(100).optional(),
-  name: z.string().max(100).optional(),
-  email: z.string().max(200).nullable().optional(),
-  age: z.number().min(0).max(150).nullable().optional(),
-  dateOfBirth: z.string().max(100).nullable().optional(),
-  gender: z.string().max(50).nullable().optional(),
-  allergies: z.array(z.string().max(200)).max(50).optional(),
-  conditions: z.array(z.string().max(200)).max(50).optional(),
-  isProfessional: z.boolean().optional(),
-  language: z.string().max(50).optional(),
+  id: optStr(100),
+  name: optStr(100),
+  email: optStr(200),
+  age: optNum(0, 150),
+  dateOfBirth: optStr(100),
+  gender: optStr(50),
+  allergies: z.array(z.string().max(200)).max(50).nullable().optional(),
+  conditions: z.array(z.string().max(200)).max(50).nullable().optional(),
+  isProfessional: optBool(),
+  language: optStr(50),
 }).strip();
 
 const vitalitySummaryInputSchema = z.object({
-  name: z.string().max(100).optional(),
+  name: optStr(100),
   adherence: z.number().nullable().optional(),
   energy: z.number().nullable().optional(),
   mood: z.number().nullable().optional(),
-  type: z.string().max(100).optional(),
+  type: optStr(100),
   score: z.number().nullable().optional(),
-  label: z.string().max(200).optional(),
+  label: optStr(200),
   value: z.any().optional(),
 }).passthrough();
 
 export const wellnessQuoteSchema = z.object({
   body: z.object({
-    userName: z.string().max(100).optional(),
+    userName: optStr(100),
   })
 });
 
@@ -103,7 +115,7 @@ export const coachAdviceSchema = z.object({
   body: z.object({
     logs: z.array(doseLogInputSchema).max(50).optional(),
     medicines: z.array(medicineInputSchema).max(50).optional(),
-    userName: z.string().max(100).optional(),
+    userName: optStr(100),
   })
 });
 
@@ -130,13 +142,13 @@ export const wellnessInsightSchema = z.object({
     wellnessLogs: z.array(wellnessLogInputSchema).max(100).optional(),
     medicines: z.array(medicineInputSchema).max(50).optional(),
     patientContext: z.object({
-      name: z.string().max(100).optional(),
-      age: z.number().min(0).max(150).nullable().optional(),
-      gender: z.string().max(50).nullable().optional(),
-      type: z.string().max(50).optional(),
-      conditions: z.array(z.string().max(200)).max(50).optional(),
-      allergies: z.array(z.string().max(200)).max(50).optional(),
-    }).optional(),
+      name: optStr(100),
+      age: optNum(0, 150),
+      gender: optStr(50),
+      type: optStr(50),
+      conditions: z.array(z.string().max(200)).max(50).nullable().optional(),
+      allergies: z.array(z.string().max(200)).max(50).nullable().optional(),
+    }).nullable().optional(),
   })
 });
 
@@ -165,22 +177,22 @@ export const emotionReflectionSchema = z.object({
 export const chatSchema = z.object({
   body: z.object({
     messages: z.array(z.object({
-      id: z.string().optional(),
+      id: z.string().nullable().optional(),
       role: z.enum(['user', 'assistant', 'system']),
-      content: z.string().max(20000).optional(),
-      text: z.string().max(20000).optional(),
-      source: z.string().optional(),
-      suggestions: z.array(z.string()).optional(),
+      content: z.string().max(20000).nullable().optional(),
+      text: z.string().max(20000).nullable().optional(),
+      source: z.string().nullable().optional(),
+      suggestions: z.array(z.string()).nullable().optional(),
       action: z.any().optional(),
     }).passthrough()).max(50),
-    medicines: z.array(medicineInputSchema).max(50).optional(),
+    medicines: z.array(medicineInputSchema).max(50).nullable().optional(),
     userProfile: userProfileInputSchema.nullable().optional(),
-    doseLogs: z.array(doseLogInputSchema).max(50).optional(),
-    reminders: z.array(reminderInputSchema).max(50).optional(),
-    wellnessLogs: z.array(wellnessLogInputSchema).max(50).optional(),
-    vitalitySummary: z.array(vitalitySummaryInputSchema).max(20).optional(),
-    patients: z.array(patientInputSchema).max(20).optional(),
-    selectedPatientId: z.string().max(100).nullable().optional(),
-    currentPage: z.string().max(200).nullable().optional(),
+    doseLogs: z.array(doseLogInputSchema).max(50).nullable().optional(),
+    reminders: z.array(reminderInputSchema).max(50).nullable().optional(),
+    wellnessLogs: z.array(wellnessLogInputSchema).max(50).nullable().optional(),
+    vitalitySummary: z.array(vitalitySummaryInputSchema).max(20).nullable().optional(),
+    patients: z.array(patientInputSchema).max(20).nullable().optional(),
+    selectedPatientId: optStr(100),
+    currentPage: optStr(200),
   }).passthrough()
 });
