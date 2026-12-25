@@ -45,7 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -638,18 +638,18 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    val prefs by viewModel.prefsFlow.collectAsState()
-    val todayMoodLevel by viewModel.todayMoodLevel.collectAsState()
-    val profile by viewModel.userProfile.collectAsState()
-    val userId by viewModel.currentUserId.collectAsState()
-    val isOnline by viewModel.isOnline.collectAsState()
-    val isSyncing by viewModel.isSyncing.collectAsState()
-    val pendingOpsCount by viewModel.pendingOfflineOpsCount.collectAsState()
-    val lastSyncError by viewModel.lastSyncError.collectAsState()
-    val reliability by viewModel.reliabilityInfo.collectAsState()
-    val guardianRunning by viewModel.guardianRunning.collectAsState()
-    val testCountdown by viewModel.testCountdown.collectAsState()
-    val bannerMessage by viewModel.bannerMessage.collectAsState()
+    val prefs by viewModel.prefsFlow.collectAsStateWithLifecycle()
+    val todayMoodLevel by viewModel.todayMoodLevel.collectAsStateWithLifecycle()
+    val profile by viewModel.userProfile.collectAsStateWithLifecycle()
+    val userId by viewModel.currentUserId.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+    val pendingOpsCount by viewModel.pendingOfflineOpsCount.collectAsStateWithLifecycle()
+    val lastSyncError by viewModel.lastSyncError.collectAsStateWithLifecycle()
+    val reliability by viewModel.reliabilityInfo.collectAsStateWithLifecycle()
+    val guardianRunning by viewModel.guardianRunning.collectAsStateWithLifecycle()
+    val testCountdown by viewModel.testCountdown.collectAsStateWithLifecycle()
+    val bannerMessage by viewModel.bannerMessage.collectAsStateWithLifecycle()
 
     val detectedOemKey = remember(reliability.brand) {
         val b = reliability.brand.lowercase(Locale.ROOT)

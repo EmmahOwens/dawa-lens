@@ -44,7 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -448,14 +448,14 @@ fun DashboardScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    val userProfile by repository.userProfile.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val todayMoodLevel by repository.todayMoodLevel.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
-    val doseLogs by repository.scopedDoseLogs.collectAsState()
-    val smartSuggestion by repository.smartScheduleSuggestion.collectAsState()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val todayMoodLevel by repository.todayMoodLevel.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val doseLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
+    val smartSuggestion by repository.smartScheduleSuggestion.collectAsStateWithLifecycle()
 
     val todayKey = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val formattedToday = remember { SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(Date()) }

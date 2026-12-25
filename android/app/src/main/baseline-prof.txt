@@ -5,14 +5,18 @@
 Lcom/dawainnovation/lens/DawaLensApplication;
 Lcom/dawainnovation/lens/MainActivity;
 Lcom/dawainnovation/lens/ui/navigation/DawaAppShellKt;
+Lcom/dawainnovation/lens/ui/navigation/WarmScreenHostKt;
+Lcom/dawainnovation/lens/ui/navigation/SlotLifecycleOwner;
+Lcom/dawainnovation/lens/ui/navigation/WarmRoutePoolState;
 Lcom/dawainnovation/lens/ui/navigation/AppShellViewModel;
 Lcom/dawainnovation/lens/core/data/repository/DawaRepository;
 Lcom/dawainnovation/lens/core/data/repository/ScheduleLogic;
 Lcom/dawainnovation/lens/core/data/db/DawaDatabase;
 Lcom/dawainnovation/lens/core/data/cache/ScreenDataCache;
+Lcom/dawainnovation/lens/core/data/cache/MapAssetCache;
 Lcom/dawainnovation/lens/core/data/prefs/AppPreferences;
 
-# Primary Screens & Hot UI Primitives
+# Primary Screens, Clinical Engines & Hot UI Primitives
 Lcom/dawainnovation/lens/feature/dashboard/DashboardScreenKt;
 Lcom/dawainnovation/lens/feature/reminders/RemindersScreenKt;
 Lcom/dawainnovation/lens/feature/history/HistoryScreenKt;
@@ -22,7 +26,12 @@ Lcom/dawainnovation/lens/feature/scan/MedicineInfoScreenKt;
 Lcom/dawainnovation/lens/feature/medications/MedicationsAndVaultScreensKt;
 Lcom/dawainnovation/lens/feature/clinical/InteractionsAndFamilyScreensKt;
 Lcom/dawainnovation/lens/feature/clinical/WellnessTravelReportScreensKt;
+Lcom/dawainnovation/lens/feature/clinical/TravelDraRegistry;
+Lcom/dawainnovation/lens/feature/clinical/FoodDrugCsvEngine;
+Lcom/dawainnovation/lens/feature/dawagpt/DawaGPTViewModel;
+Lcom/dawainnovation/lens/feature/dawagpt/DawaGPTSheetKt;
 Lcom/dawainnovation/lens/feature/pharmacy/PharmacyFinderScreenKt;
+Lcom/dawainnovation/lens/feature/pharmacy/NdaPharmacyService;
 Lcom/dawainnovation/lens/ui/components/EditorialPrimitivesKt;
 Lcom/dawainnovation/lens/ui/components/UiversePrimitivesKt;
 Lcom/dawainnovation/lens/ui/components/LiquidGlassBackdropKt;
@@ -34,6 +43,11 @@ Lcom/dawainnovation/lens/ui/theme/DawaColorsKt;
 Lcom/dawainnovation/lens/ui/theme/DawaTypographyKt;
 Lcom/dawainnovation/lens/ui/theme/DawaMotion;
 Lcom/dawainnovation/lens/ui/icons/DawaIcons;
+
+# Hot App Method-Level AOT Compilation
+HSPLcom/dawainnovation/lens/ui/navigation/**;->**(**)**
+HSPLcom/dawainnovation/lens/feature/**;->**(**)**
+HSPLcom/dawainnovation/lens/ui/components/**;->**(**)**
 
 # Hot AndroidX Compose, Navigation & Lifecycle Packages
 HSPLandroidx/compose/runtime/**;->**(**)**

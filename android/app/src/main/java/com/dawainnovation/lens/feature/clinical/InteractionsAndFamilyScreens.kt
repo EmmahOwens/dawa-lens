@@ -53,7 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -834,11 +834,11 @@ fun InteractionsScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val medicines by repository.scopedMedicines.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val profile by repository.userProfile.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val profile by repository.userProfile.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf("cabinet") } // "cabinet" | "sandbox"
 
@@ -2711,12 +2711,12 @@ fun FamilyHubScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
-    val patients by repository.patients.collectAsState()
-    val allMedicines by repository.medicines.collectAsState()
-    val allReminders by repository.reminders.collectAsState()
-    val allLogs by repository.doseLogs.collectAsState()
-    val userProfile by repository.userProfile.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val allMedicines by repository.medicines.collectAsStateWithLifecycle()
+    val allReminders by repository.reminders.collectAsStateWithLifecycle()
+    val allLogs by repository.doseLogs.collectAsStateWithLifecycle()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
 
     var editingPatient by remember { mutableStateOf<Patient?>(null) }
     var showPatientSheet by remember { mutableStateOf(false) }

@@ -48,7 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -156,10 +156,10 @@ fun MedicationsScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
 
     val activePatient = remember(prefs.selectedPatientId, patients) {
         prefs.selectedPatientId?.let { id -> patients.find { it.id == id } }
@@ -1249,8 +1249,8 @@ fun MedVaultScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
 
     var refillTarget by remember { mutableStateOf<Medicine?>(null) }
     var searchQuery by remember { mutableStateOf("") }

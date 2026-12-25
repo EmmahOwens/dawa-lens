@@ -35,7 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,11 +95,11 @@ fun HistoryScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val allLogs by repository.doseLogs.collectAsState()
-    val scopedLogs by repository.scopedDoseLogs.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val userProfile by repository.userProfile.collectAsState()
+    val allLogs by repository.doseLogs.collectAsStateWithLifecycle()
+    val scopedLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
 
     var statusFilter by remember { mutableStateOf("All") } // "All" | "taken" | "skipped" | "missed"
     var patientFilter by remember(prefs.selectedPatientId) { mutableStateOf(prefs.selectedPatientId ?: "all") }

@@ -43,10 +43,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +66,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dawainnovation.lens.core.data.cache.MapAssetCache
 import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.NdaPharmacy
 import com.dawainnovation.lens.core.data.model.OutletCompactInput
@@ -84,6 +87,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -887,24 +891,45 @@ fun PharmacyFinderScreen(
                             .background(palette.border),
                     )
 
-                    // 100% Unobstructed Map Canvas
+                    // 100% Unobstructed Map Canvas (deferred past enter transition for jank-free open)
+                    var mountInlineMap by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) {
+                        withFrameNanos { }
+                        delay(180L)
+                        mountInlineMap = true
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(280.dp),
+                            .height(280.dp)
+                            .background(palette.muted.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        MapLibreRouteView(
-                            context = context,
-                            isDark = palette.isDark,
-                            userLat = userLat,
-                            userLng = userLng,
-                            outlets = outlets.take(35),
-                            selectedOutlet = selectedOutlet,
-                            route = activeRoute,
-                            onSelectOutlet = { clicked -> selectedOutlet = clicked },
-                            edgePaddingDp = 36,
-                            recenterTick = recenterTick,
-                        )
+                        if (mountInlineMap) {
+                            MapLibreRouteView(
+                                context = context,
+                                isDark = palette.isDark,
+                                userLat = userLat,
+                                userLng = userLng,
+                                outlets = outlets.take(35),
+                                selectedOutlet = selectedOutlet,
+                                route = activeRoute,
+                                onSelectOutlet = { clicked -> selectedOutlet = clicked },
+                                edgePaddingDp = 36,
+                                recenterTick = recenterTick,
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(DawaIcons.MapPin, contentDescription = null, tint = palette.primary, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Loading route map...",
+                                    style = typo.caption.copy(color = palette.mutedForeground, fontWeight = FontWeight.Medium),
+                                )
+                            }
+                        }
                     }
 
                     Box(
@@ -1294,10 +1319,13 @@ private fun MapLibreRouteView(
     remember { MapLibre.getInstance(context) }
     val density = LocalDensity.current
     val edgePadPx = remember(density, edgePaddingDp) { with(density) { edgePaddingDp.dp.roundToPx() } }
-    val ugandaGeoJson = remember {
-        runCatching {
-            context.assets.open("maps/ugandaBoundary.json").bufferedReader().use { it.readText() }
-        }.getOrDefault("""{"type":"FeatureCollection","features":[]}""")
+    val ugandaGeoJson by produceState(
+        initialValue = MapAssetCache.peekUgandaBoundaryJson() ?: """{"type":"FeatureCollection","features":[]}""",
+        key1 = context,
+    ) {
+        if (MapAssetCache.peekUgandaBoundaryJson() == null) {
+            value = MapAssetCache.getUgandaBoundaryJson(context)
+        }
     }
     val currentOutlets by rememberUpdatedState(outlets)
     val currentOnSelect by rememberUpdatedState(onSelectOutlet)
@@ -1307,21 +1335,37 @@ private fun MapLibreRouteView(
         val mv = MapView(context).apply { onCreate(null) }
         PharmacyMapController(mv)
     }
+    LaunchedEffect(controller, ugandaGeoJson) {
+        if (ugandaGeoJson.length > 64) {
+            controller.map?.style?.getSourceAs<GeoJsonSource>("uganda-src")?.setGeoJson(ugandaGeoJson)
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, controller) {
+        var destroyed = false
         val observer = LifecycleEventObserver { _, event ->
+            if (destroyed) return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_START -> controller.mapView.onStart()
                 Lifecycle.Event.ON_RESUME -> controller.mapView.onResume()
                 Lifecycle.Event.ON_PAUSE -> controller.mapView.onPause()
                 Lifecycle.Event.ON_STOP -> controller.mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> controller.mapView.onDestroy()
+                Lifecycle.Event.ON_DESTROY -> {
+                    destroyed = true
+                    controller.mapView.onDestroy()
+                }
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (!destroyed) {
+                destroyed = true
+                runCatching { controller.mapView.onDestroy() }
+            }
+        }
     }
 
     val routeGeoJson = remember(route) { buildRouteGeoJson(route) }

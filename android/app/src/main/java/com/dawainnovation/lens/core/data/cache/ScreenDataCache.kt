@@ -1,8 +1,49 @@
 package com.dawainnovation.lens.core.data.cache
 
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+/**
+ * Process-scoped cache for static GeoJSON map assets (`maps/worldLand.json`, `maps/ugandaBoundary.json`).
+ * Pre-warmed on `Dispatchers.IO` during cold launch so map screens never block the main thread.
+ */
+object MapAssetCache {
+    @Volatile
+    private var worldLandJson: String? = null
+
+    @Volatile
+    private var ugandaBoundaryJson: String? = null
+
+    suspend fun getWorldLandJson(context: Context): String? {
+        worldLandJson?.let { return it }
+        return withContext(Dispatchers.IO) {
+            worldLandJson ?: runCatching {
+                context.applicationContext.assets.open("maps/worldLand.json")
+                    .bufferedReader()
+                    .use { it.readText() }
+            }.getOrNull()?.also { worldLandJson = it }
+        }
+    }
+
+    fun peekUgandaBoundaryJson(): String? = ugandaBoundaryJson
+
+    suspend fun getUgandaBoundaryJson(context: Context): String {
+        ugandaBoundaryJson?.let { return it }
+        return withContext(Dispatchers.IO) {
+            ugandaBoundaryJson ?: runCatching {
+                context.applicationContext.assets.open("maps/ugandaBoundary.json")
+                    .bufferedReader()
+                    .use { it.readText() }
+            }.getOrDefault(EMPTY_FEATURE_COLLECTION).also { ugandaBoundaryJson = it }
+        }
+    }
+
+    private const val EMPTY_FEATURE_COLLECTION = """{"type":"FeatureCollection","features":[]}"""
+}
 
 /**
  * Lightweight, process-scoped in-memory cache for expensive clinical screen snapshots

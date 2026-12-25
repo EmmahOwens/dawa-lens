@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -66,7 +67,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +76,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,6 +113,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.dawainnovation.lens.core.data.cache.MapAssetCache
 import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.model.Medicine
@@ -539,12 +542,12 @@ fun WellnessScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
-    val doseLogs by repository.scopedDoseLogs.collectAsState()
-    val wellnessLogs by repository.scopedWellnessLogs.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val doseLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
+    val wellnessLogs by repository.scopedWellnessLogs.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf("journal") } // "journal" | "food"
     val dayKeyFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
@@ -2750,6 +2753,7 @@ fun TravelCompanionScreen(
     apiService: DawaApiService,
     locationManager: NativeLocationManager,
     haptics: NativeHapticsManager,
+    screenCache: ScreenDataCache? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -2757,10 +2761,10 @@ fun TravelCompanionScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
-    val userProfile by repository.userProfile.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
 
     var originLng by remember { mutableStateOf(32.5825) }
     var originLat by remember { mutableStateOf(0.3476) }
@@ -2779,10 +2783,21 @@ fun TravelCompanionScreen(
         }
     }
 
-    var destination by remember { mutableStateOf("") }
+    val initialDestination = remember(screenCache) {
+        screenCache?.get<String>("travel_last_dest").orEmpty()
+    }
+    var destination by remember { mutableStateOf(initialDestination) }
     var loading by remember { mutableStateOf(false) }
     var isFlightAnimating by remember { mutableStateOf(false) }
-    var advice by remember { mutableStateOf<TravelDossierResult?>(null) }
+    var advice by remember(screenCache) {
+        val cached = if (initialDestination.isNotBlank()) {
+            val key = "travel_dossier|${initialDestination.trim().lowercase(Locale.US)}|${medicines.size}|${reminders.size}"
+            screenCache?.get<TravelDossierResult>(key)
+        } else {
+            null
+        }
+        mutableStateOf(cached)
+    }
 
     val resolvedSpec by produceState(
         initialValue = if (TravelDraRegistry.isLoaded()) {
@@ -2882,14 +2897,22 @@ fun TravelCompanionScreen(
         val cleanDest = targetDest.trim()
         if (cleanDest.isEmpty()) return
         destination = cleanDest
+        screenCache?.put("travel_last_dest", cleanDest)
+        val cacheKey = "travel_dossier|${cleanDest.lowercase(Locale.US)}|${medicines.size}|${reminders.size}"
+        val cached = screenCache?.get<TravelDossierResult>(cacheKey)
         haptics.impact(HapticImpactStyle.MEDIUM, view)
-        loading = true
         isFlightAnimating = true
+        if (cached != null) {
+            advice = cached
+            loading = false
+            return
+        }
+        loading = true
         scope.launch {
-            val spec = TravelDraRegistry.resolveCountrySpec(context, cleanDest)
-            val staticDra = TravelDraRegistry.lookupDra(context, cleanDest) ?: spec?.dra
-            val countryKey = spec?.key ?: TravelDraRegistry.normalizeCountryKey(context, cleanDest)
-            val offlineBase = buildOfflineTravelDossier(cleanDest)
+            val spec = withContext(Dispatchers.IO) { TravelDraRegistry.resolveCountrySpec(context, cleanDest) }
+            val staticDra = withContext(Dispatchers.IO) { TravelDraRegistry.lookupDra(context, cleanDest) } ?: spec?.dra
+            val countryKey = withContext(Dispatchers.IO) { spec?.key ?: TravelDraRegistry.normalizeCountryKey(context, cleanDest) }
+            val offlineBase = withContext(Dispatchers.Default) { buildOfflineTravelDossier(cleanDest) }
 
             val result = if (isOnline && medicines.isNotEmpty()) {
                 runCatching {
@@ -2995,6 +3018,7 @@ fun TravelCompanionScreen(
                 offlineBase
             }
             advice = result
+            screenCache?.put(cacheKey, result)
             loading = false
         }
     }
@@ -3004,231 +3028,244 @@ fun TravelCompanionScreen(
         listOf("Angola", "Malawi", "Zambia", "Zimbabwe", "Mozambique", "South Africa", "Nigeria", "Ghana", "Ethiopia", "Egypt")
     }
     val globalCorridors = remember { listOf("United Kingdom", "United Arab Emirates", "United States", "India", "Canada", "Germany") }
+    val corridorDropdownOptions = remember(eastAfricaCorridor, southernPanAfricaCorridor, globalCorridors) {
+        eastAfricaCorridor.map { c ->
+            DropdownOption(value = c, label = c, groupHeader = "East Africa Corridor")
+        } + southernPanAfricaCorridor.map { c ->
+            DropdownOption(value = c, label = c, groupHeader = "Southern & Pan-Africa")
+        } + globalCorridors.map { c ->
+            DropdownOption(value = c, label = c, groupHeader = "Popular Global Corridors")
+        }
+    }
+    val issuedDateLabel = remember { SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date()) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         // 01 / Unified Editorial Split Hero
-        ScreenHeroImage(
-            indexLabel = "01",
-            assetPath = "images/screens/travel-companion.webp",
-            alt = "Passport, travel medicine kit, and flight route illustration",
-            eyebrow = "Global Health Intelligence · Travel Companion",
-            title = "Cross-border medication readiness",
-            accentWord = "readiness",
-            subtitle = "Check local equivalents, customs rules, and time-zone dosing adjustments before you depart.",
-            metrics = listOf(
-                ScreenHeroMetric("Origin", originCountry),
-                ScreenHeroMetric("Cabinet Meds", "${medicines.size}"),
-            ),
-        )
+        item(key = "travel_hero", contentType = "hero") {
+            ScreenHeroImage(
+                indexLabel = "01",
+                assetPath = "images/screens/travel-companion.webp",
+                alt = "Passport, travel medicine kit, and flight route illustration",
+                eyebrow = "Global Health Intelligence · Travel Companion",
+                title = "Cross-border medication readiness",
+                accentWord = "readiness",
+                subtitle = "Check local equivalents, customs rules, and time-zone dosing adjustments before you depart.",
+                metrics = listOf(
+                    ScreenHeroMetric("Origin", originCountry),
+                    ScreenHeroMetric("Cabinet Meds", "${medicines.size}"),
+                ),
+            )
+        }
 
         // Interactive World Flight Corridor Map (`TravelMap.tsx` 1:1: Online OpenFreeMap + Plane on Arc + Offline Low-Detail Reserve)
-        TravelWorldMapView(
-            originLng = originLng,
-            originLat = originLat,
-            destLngLat = destCoords,
-            destinationLabel = resolvedSpec?.displayName ?: destination.trim(),
-            isOnline = isOnline,
-            isAnimating = isFlightAnimating,
-        )
+        item(key = "travel_map", contentType = "map") {
+            TravelWorldMapView(
+                originLng = originLng,
+                originLat = originLat,
+                destLngLat = destCoords,
+                destinationLabel = resolvedSpec?.displayName ?: destination.trim(),
+                isOnline = isOnline,
+                isAnimating = isFlightAnimating,
+            )
+        }
 
         // 02 / Destination Corridor Input & Presets Card
-        EditorialCard {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                EditorialEyebrow(index = "02", label = "Destination Corridor", dotColor = palette.primary)
+        item(key = "travel_input", contentType = "input_card") {
+            EditorialCard {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    EditorialEyebrow(index = "02", label = "Destination Corridor", dotColor = palette.primary)
 
-                OutlinedTextField(
-                    value = destination,
-                    onValueChange = {
-                        destination = it
-                        if (it.isBlank()) isFlightAnimating = false
-                    },
-                    placeholder = { Text("Enter country (e.g. Kenya, Rwanda, United Kingdom...)") },
-                    leadingIcon = { Icon(DawaIcons.Globe, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = {
-                        if (destination.isNotBlank()) {
-                            IconButton(
-                                onClick = {
-                                    destination = ""
-                                    isFlightAnimating = false
+                    OutlinedTextField(
+                        value = destination,
+                        onValueChange = {
+                            destination = it
+                            if (it.isBlank()) isFlightAnimating = false
+                        },
+                        placeholder = { Text("Enter country (e.g. Kenya, Rwanda, United Kingdom...)") },
+                        leadingIcon = { Icon(DawaIcons.Globe, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (destination.isNotBlank()) {
+                                IconButton(
+                                    onClick = {
+                                        destination = ""
+                                        isFlightAnimating = false
+                                    }
+                                ) {
+                                    Icon(DawaIcons.ClosePlain, contentDescription = "Clear", modifier = Modifier.size(15.dp))
                                 }
-                            ) {
-                                Icon(DawaIcons.ClosePlain, contentDescription = "Clear", modifier = Modifier.size(15.dp))
                             }
-                        }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
 
-                // Compact Corridor Dropdown + Wrapped Top Neighbors (eliminates horizontal scrollbars!)
-                val corridorDropdownOptions = remember(eastAfricaCorridor, southernPanAfricaCorridor, globalCorridors) {
-                    eastAfricaCorridor.map { c ->
-                        DropdownOption(value = c, label = c, groupHeader = "East Africa Corridor")
-                    } + southernPanAfricaCorridor.map { c ->
-                        DropdownOption(value = c, label = c, groupHeader = "Southern & Pan-Africa")
-                    } + globalCorridors.map { c ->
-                        DropdownOption(value = c, label = c, groupHeader = "Popular Global Corridors")
-                    }
+                    EditorialFilterDropdown(
+                        options = corridorDropdownOptions,
+                        selected = corridorDropdownOptions.firstOrNull { it.value.equals(destination, ignoreCase = true) }?.value
+                            ?: eastAfricaCorridor.first(),
+                        onSelect = { country -> analyzeDestination(country) },
+                        prefixLabel = "Quick Corridor",
+                        leadingIcon = DawaIcons.Plane,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    EditorialPillButton(
+                        text = if (loading) "Checking destination regulations..." else "Analyze Trip & Dosing Drift",
+                        enabled = !loading && destination.isNotBlank(),
+                        onClick = { analyzeDestination(destination) },
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingChip = {
+                            Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                        },
+                    )
                 }
-
-                EditorialFilterDropdown(
-                    options = corridorDropdownOptions,
-                    selected = corridorDropdownOptions.firstOrNull { it.value.equals(destination, ignoreCase = true) }?.value
-                        ?: eastAfricaCorridor.first(),
-                    onSelect = { country -> analyzeDestination(country) },
-                    prefixLabel = "Quick Corridor",
-                    leadingIcon = DawaIcons.Plane,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                EditorialPillButton(
-                    text = if (loading) "Checking destination regulations..." else "Analyze Trip & Dosing Drift",
-                    enabled = !loading && destination.isNotBlank(),
-                    onClick = { analyzeDestination(destination) },
-                    modifier = Modifier.fillMaxWidth(),
-                    trailingChip = {
-                        Icon(DawaIcons.ArrowRight, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
-                    },
-                )
             }
         }
 
         // Main Results Area
         when {
             loading -> {
-                EditorialCard(contentPadding = PaddingValues(32.dp)) {
-                    PageLoader(inline = true, label = "Checking destination medication regulations...")
+                item(key = "travel_loading", contentType = "loading") {
+                    EditorialCard(contentPadding = PaddingValues(32.dp)) {
+                        PageLoader(inline = true, label = "Checking destination medication regulations...")
+                    }
                 }
             }
             advice != null -> {
                 val dos = advice!!
 
                 // Deep Aviation Indigo Clinical Boarding Pass (`TravelCompanionPage.tsx` lines 328-387 1:1)
-                EditorialPanelCard(
-                    tone = JewelTone.INDIGO,
-                    cornerRadius = 26.dp,
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Column {
-                        Column(
-                            modifier = Modifier.padding(22.dp),
-                            verticalArrangement = Arrangement.spacedBy(20.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
+                item(key = "travel_boarding_pass", contentType = "boarding_pass") {
+                    EditorialPanelCard(
+                        tone = JewelTone.INDIGO,
+                        cornerRadius = 26.dp,
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Column {
+                            Column(
+                                modifier = Modifier.padding(22.dp),
+                                verticalArrangement = Arrangement.spacedBy(20.dp),
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                    Text("PASSENGER", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.52f)), maxLines = 1, softWrap = false)
-                                    Text(
-                                        text = userProfile?.name?.takeIf { it.isNotBlank() } ?: "Member",
-                                        style = typo.titleMedium.copy(color = Color.White, fontWeight = FontWeight.Medium),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Surface(
-                                    shape = DawaShapes.pill,
-                                    color = Color.White.copy(alpha = 0.10f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
                                 ) {
-                                    Text(
-                                        text = "VERIFIED",
-                                        style = typo.monoEyebrow.copy(color = Color(0xFF6EE7B7), fontSize = 9.sp),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
-                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text("PASSENGER", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.52f)), maxLines = 1, softWrap = false)
+                                        Text(
+                                            text = userProfile?.name?.takeIf { it.isNotBlank() } ?: "Member",
+                                            style = typo.titleMedium.copy(color = Color.White, fontWeight = FontWeight.Medium),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Surface(
+                                        shape = DawaShapes.pill,
+                                        color = Color.White.copy(alpha = 0.10f),
+                                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                                    ) {
+                                        Text(
+                                            text = "VERIFIED",
+                                            style = typo.monoEyebrow.copy(color = Color(0xFF6EE7B7), fontSize = 9.sp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("FROM", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.45f)))
+                                        Text(
+                                            text = originCountry,
+                                            style = typo.displayMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Light, color = Color.White),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                    ) {
+                                        Icon(DawaIcons.Plane, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.height(3.dp))
+                                        Text("DIRECT", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                        Text("TO", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.45f)))
+                                        Text(
+                                            text = dos.destinationLabel.uppercase(),
+                                            style = typo.displayMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Light, color = Color(0xFF7DD3FC)),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = TextAlign.End,
+                                        )
+                                    }
                                 }
                             }
 
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color.White.copy(alpha = 0.04f))
+                                    .padding(horizontal = 22.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text("FROM", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.45f)))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text("ISSUED", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.45f)), maxLines = 1, softWrap = false)
                                     Text(
-                                        text = originCountry,
-                                        style = typo.displayMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Light, color = Color.White),
+                                        text = issuedDateLabel,
+                                        style = typo.caption.copy(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.Medium),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(horizontal = 10.dp),
-                                ) {
-                                    Icon(DawaIcons.Plane, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.height(3.dp))
-                                    Text("DIRECT", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.50f)))
-                                }
-
-                                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                                    Text("TO", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.45f)))
-                                    Text(
-                                        text = dos.destinationLabel.uppercase(),
-                                        style = typo.displayMedium.copy(fontSize = 26.sp, fontWeight = FontWeight.Light, color = Color(0xFF7DD3FC)),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.End,
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(Color.White.copy(alpha = 0.04f))
-                                .padding(horizontal = 22.dp, vertical = 13.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("ISSUED", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = Color.White.copy(alpha = 0.45f)), maxLines = 1, softWrap = false)
                                 Text(
-                                    text = SimpleDateFormat("MMM dd, yyyy", Locale.US).format(Date()),
-                                    style = typo.caption.copy(color = Color.White.copy(alpha = 0.9f), fontWeight = FontWeight.Medium),
+                                    text = "TRAVEL DOSSIER",
+                                    style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.62f)),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = false,
                                 )
                             }
-                            Text(
-                                text = "TRAVEL DOSSIER",
-                                style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = Color.White.copy(alpha = 0.62f)),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
                         }
                     }
                 }
 
                 // Local Pharmacy Equivalents
                 if (dos.equivalents.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(DawaIcons.Pill, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = "LOCAL PHARMACY EQUIVALENTS",
-                            style = typo.monoEyebrow.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.mutedForeground),
-                        )
+                    item(key = "travel_eq_hdr", contentType = "section_header") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(DawaIcons.Pill, contentDescription = null, tint = palette.primary, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = "LOCAL PHARMACY EQUIVALENTS",
+                                style = typo.monoEyebrow.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.mutedForeground),
+                            )
+                        }
                     }
 
-                    dos.equivalents.forEach { eq ->
+                    itemsIndexed(
+                        items = dos.equivalents,
+                        key = { idx, eq -> "travel_eq_${idx}_${eq.original}" },
+                        contentType = { _, _ -> "travel_eq" },
+                    ) { _, eq ->
                         EditorialCard(cornerRadius = 18.dp, contentPadding = PaddingValues(18.dp)) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(
@@ -3263,101 +3300,107 @@ fun TravelCompanionScreen(
                 }
 
                 // Timezone Dosing Strategy
-                EditorialCard(cornerRadius = 18.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(palette.primary.copy(alpha = 0.10f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(DawaIcons.Globe, contentDescription = null, tint = palette.primary, modifier = Modifier.size(19.dp))
+                item(key = "travel_tz", contentType = "advice_card") {
+                    EditorialCard(cornerRadius = 18.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(palette.primary.copy(alpha = 0.10f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(DawaIcons.Globe, contentDescription = null, tint = palette.primary, modifier = Modifier.size(19.dp))
+                            }
+                            Text(
+                                text = "TIMEZONE DOSING STRATEGY",
+                                style = typo.monoEyebrow.copy(color = palette.primary, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                            )
+                            DawaMarkdownText(
+                                markdown = dos.timezoneAdvice,
+                                textColor = palette.foreground,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                            )
                         }
-                        Text(
-                            text = "TIMEZONE DOSING STRATEGY",
-                            style = typo.monoEyebrow.copy(color = palette.primary, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                        )
-                        DawaMarkdownText(
-                            markdown = dos.timezoneAdvice,
-                            textColor = palette.foreground,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        )
                     }
                 }
 
                 // Customs & Legal Notes
-                EditorialCard(cornerRadius = 18.dp) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(palette.warning.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(DawaIcons.ShieldAlert, contentDescription = null, tint = palette.warning, modifier = Modifier.size(19.dp))
+                item(key = "travel_customs", contentType = "advice_card") {
+                    EditorialCard(cornerRadius = 18.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(palette.warning.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(DawaIcons.ShieldAlert, contentDescription = null, tint = palette.warning, modifier = Modifier.size(19.dp))
+                            }
+                            Text(
+                                text = "CUSTOMS & LEGAL NOTES",
+                                style = typo.monoEyebrow.copy(color = palette.warning, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
+                            )
+                            DawaMarkdownText(
+                                markdown = dos.customsNotes,
+                                textColor = palette.foreground,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                            )
                         }
-                        Text(
-                            text = "CUSTOMS & LEGAL NOTES",
-                            style = typo.monoEyebrow.copy(color = palette.warning, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                        )
-                        DawaMarkdownText(
-                            markdown = dos.customsNotes,
-                            textColor = palette.foreground,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        )
                     }
                 }
 
                 // Destination Health Risks
                 if (dos.healthRisks.isNotEmpty()) {
-                    EditorialCard(cornerRadius = 18.dp) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(palette.destructive.copy(alpha = 0.10f)),
-                                    contentAlignment = Alignment.Center,
+                    item(key = "travel_risks", contentType = "risks_card") {
+                        EditorialCard(cornerRadius = 18.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Icon(DawaIcons.Activity, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(19.dp))
-                                }
-                                Column {
-                                    Text(
-                                        text = "DESTINATION HEALTH RISKS",
-                                        style = typo.monoEyebrow.copy(color = palette.destructive, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
-                                    )
-                                    Text("STAY VIGILANT", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
-                                }
-                            }
-
-                            dos.healthRisks.forEach { risk ->
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = palette.secondary.copy(alpha = 0.45f),
-                                    border = BorderStroke(1.dp, palette.border),
-                                ) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.Top,
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(palette.destructive.copy(alpha = 0.10f)),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(16.dp))
-                                        DawaMarkdownText(
-                                            markdown = risk,
-                                            textColor = palette.foreground,
-                                            fontSize = 12.8.sp,
-                                            lineHeight = 19.sp,
+                                        Icon(DawaIcons.Activity, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(19.dp))
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "DESTINATION HEALTH RISKS",
+                                            style = typo.monoEyebrow.copy(color = palette.destructive, fontWeight = FontWeight.SemiBold, fontSize = 10.5.sp),
                                         )
+                                        Text("STAY VIGILANT", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
+                                    }
+                                }
+
+                                dos.healthRisks.forEach { risk ->
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = palette.secondary.copy(alpha = 0.45f),
+                                        border = BorderStroke(1.dp, palette.border),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(14.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(16.dp))
+                                            DawaMarkdownText(
+                                                markdown = risk,
+                                                textColor = palette.foreground,
+                                                fontSize = 12.8.sp,
+                                                lineHeight = 19.sp,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3366,116 +3409,118 @@ fun TravelCompanionScreen(
                 }
 
                 // Important Contacts: Ambulance / EMS + Drug Regulatory Authority (`draDatabase.ts` 1:1)
-                EditorialCard(cornerRadius = 18.dp, contentPadding = PaddingValues(0.dp)) {
-                    Column {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(palette.primary.copy(alpha = 0.10f)),
-                                contentAlignment = Alignment.Center,
+                item(key = "travel_contacts", contentType = "contacts_card") {
+                    EditorialCard(cornerRadius = 18.dp, contentPadding = PaddingValues(0.dp)) {
+                        Column {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(DawaIcons.Phone, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
-                            }
-                            Column {
-                                Text("IMPORTANT CONTACTS", style = typo.monoEyebrow.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.foreground))
-                                Text("SAVE BEFORE YOU TRAVEL", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
-                            }
-                        }
-                        HorizontalDivider(color = palette.border)
-
-                        // Ambulance / EMS
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(palette.destructive.copy(alpha = 0.03f))
-                                .clickable {
-                                    val firstDial = dos.ambulanceNumber.substringBefore("/").trim().filter { it.isDigit() || it == '+' }
-                                    if (firstDial.isNotEmpty()) {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$firstDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
-                                        }
-                                    }
-                                }
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Box(
                                     modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.destructive.copy(alpha = 0.15f)),
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(palette.primary.copy(alpha = 0.10f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(DawaIcons.Siren, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(14.dp))
+                                    Icon(DawaIcons.Phone, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
                                 }
-                                Text("AMBULANCE / EMS", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.destructive))
-                            }
-                            Text(dos.ambulanceNumber, style = typo.displaySmall.copy(fontWeight = FontWeight.Bold, color = palette.foreground))
-                            Text(dos.ambulanceService, style = typo.caption.copy(color = palette.mutedForeground))
-                        }
-
-                        HorizontalDivider(color = palette.border)
-
-                        // Drug Regulatory Authority
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(palette.primary.copy(alpha = 0.03f))
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.primary.copy(alpha = 0.15f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(DawaIcons.ShieldCheck, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                                Column {
+                                    Text("IMPORTANT CONTACTS", style = typo.monoEyebrow.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = palette.foreground))
+                                    Text("SAVE BEFORE YOU TRAVEL", style = typo.monoEyebrow.copy(fontSize = 9.sp, color = palette.mutedForeground))
                                 }
-                                Text("DRUG REGULATORY AUTHORITY", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.primary))
                             }
-                            Text(
-                                text = dos.draNumber,
-                                style = typo.headlineSmall.copy(fontWeight = FontWeight.Bold, color = palette.foreground),
-                                modifier = Modifier.clickable {
-                                    val dial = dos.draNumber.substringBefore("/").filter { it.isDigit() || it == '+' }
-                                    if (dial.isNotEmpty()) {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
+                            HorizontalDivider(color = palette.border)
+
+                            // Ambulance / EMS
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.destructive.copy(alpha = 0.03f))
+                                    .clickable {
+                                        val firstDial = dos.ambulanceNumber.substringBefore("/").trim().filter { it.isDigit() || it == '+' }
+                                        if (firstDial.isNotEmpty()) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$firstDial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
                                         }
                                     }
-                                },
-                            )
-                            Text(dos.draAuthority, style = typo.caption.copy(color = palette.mutedForeground))
-                            if (!dos.draWebsite.isNullOrBlank()) {
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.destructive.copy(alpha = 0.15f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(DawaIcons.Siren, contentDescription = null, tint = palette.destructive, modifier = Modifier.size(14.dp))
+                                    }
+                                    Text("AMBULANCE / EMS", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.destructive))
+                                }
+                                Text(dos.ambulanceNumber, style = typo.displaySmall.copy(fontWeight = FontWeight.Bold, color = palette.foreground))
+                                Text(dos.ambulanceService, style = typo.caption.copy(color = palette.mutedForeground))
+                            }
+
+                            HorizontalDivider(color = palette.border)
+
+                            // Drug Regulatory Authority
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.primary.copy(alpha = 0.03f))
+                                    .padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.primary.copy(alpha = 0.15f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(DawaIcons.ShieldCheck, contentDescription = null, tint = palette.primary, modifier = Modifier.size(14.dp))
+                                    }
+                                    Text("DRUG REGULATORY AUTHORITY", style = typo.monoEyebrow.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = palette.primary))
+                                }
                                 Text(
-                                    text = dos.draWebsite.removePrefix("https://").removePrefix("http://").removePrefix("www."),
-                                    style = typo.caption.copy(
-                                        color = palette.primary,
-                                        fontWeight = FontWeight.SemiBold,
-                                        textDecoration = TextDecoration.Underline,
-                                    ),
+                                    text = dos.draNumber,
+                                    style = typo.headlineSmall.copy(fontWeight = FontWeight.Bold, color = palette.foreground),
                                     modifier = Modifier.clickable {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(dos.draWebsite)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            )
+                                        val dial = dos.draNumber.substringBefore("/").filter { it.isDigit() || it == '+' }
+                                        if (dial.isNotEmpty()) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:$dial")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
                                         }
                                     },
                                 )
+                                Text(dos.draAuthority, style = typo.caption.copy(color = palette.mutedForeground))
+                                if (!dos.draWebsite.isNullOrBlank()) {
+                                    Text(
+                                        text = dos.draWebsite.removePrefix("https://").removePrefix("http://").removePrefix("www."),
+                                        style = typo.caption.copy(
+                                            color = palette.primary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            textDecoration = TextDecoration.Underline,
+                                        ),
+                                        modifier = Modifier.clickable {
+                                            runCatching {
+                                                context.startActivity(
+                                                    Intent(Intent.ACTION_VIEW, Uri.parse(dos.draWebsite)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -3483,46 +3528,50 @@ fun TravelCompanionScreen(
             }
             else -> {
                 // Empty Ready State (`TravelCompanionPage.tsx` lines 570-597)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 28.dp, horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
+                item(key = "travel_empty", contentType = "empty") {
+                    Column(
                         modifier = Modifier
-                            .size(64.dp)
-                            .clip(CircleShape)
-                            .background(palette.muted),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(
-                            imageVector = if (medicines.isEmpty()) DawaIcons.Pill else DawaIcons.Plane,
-                            contentDescription = null,
-                            tint = palette.mutedForeground,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
-                    if (medicines.isEmpty()) {
-                        Text("No Medications Found", style = typo.titleSmall.copy(fontWeight = FontWeight.Bold))
-                        Text(
-                            text = "Add medications to your cabinet for personalized pharmacy equivalents, or enter a destination above for travel health advisories.",
-                            style = typo.caption.copy(color = palette.mutedForeground),
-                            textAlign = TextAlign.Center,
-                        )
-                    } else {
-                        Text(
-                            text = "READY FOR YOUR NEXT ADVENTURE?\nENTER A DESTINATION TO GENERATE YOUR HEALTH PASS.",
-                            style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground),
-                            textAlign = TextAlign.Center,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(palette.muted),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (medicines.isEmpty()) DawaIcons.Pill else DawaIcons.Plane,
+                                contentDescription = null,
+                                tint = palette.mutedForeground,
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+                        if (medicines.isEmpty()) {
+                            Text("No Medications Found", style = typo.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            Text(
+                                text = "Add medications to your cabinet for personalized pharmacy equivalents, or enter a destination above for travel health advisories.",
+                                style = typo.caption.copy(color = palette.mutedForeground),
+                                textAlign = TextAlign.Center,
+                            )
+                        } else {
+                            Text(
+                                text = "READY FOR YOUR NEXT ADVENTURE?\nENTER A DESTINATION TO GENERATE YOUR HEALTH PASS.",
+                                style = typo.monoEyebrow.copy(fontSize = 10.sp, color = palette.mutedForeground),
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(96.dp))
+        item(key = "travel_spacer", contentType = "spacer") {
+            Spacer(Modifier.height(96.dp))
+        }
     }
 }
 
@@ -3551,7 +3600,13 @@ private fun TravelWorldMapView(
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
 
-    remember { MapLibre.getInstance(context) }
+    // Defer native MapView allocation past the 180ms page-enter transition for jank-free navigation
+    var mountMap by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        delay(180L)
+        mountMap = true
+    }
 
     val planeBitmap = remember(density) { buildTravelJetBitmap(with(density) { 34.dp.toPx() }.roundToInt().coerceAtLeast(48)) }
     var offlineWorldStyleJson by remember { mutableStateOf<String?>(null) }
@@ -3562,40 +3617,38 @@ private fun TravelWorldMapView(
 
     LaunchedEffect(isOnline, activeStyleTier) {
         if ((isOnline && activeStyleTier != 2) || offlineWorldStyleJson != null) return@LaunchedEffect
-        offlineWorldStyleJson = withContext(Dispatchers.IO) {
-            runCatching {
-                val landRaw = context.assets.open("maps/worldLand.json").bufferedReader().use { it.readText() }
-                """
-                {
-                  "version": 8,
-                  "sources": {
-                    "world-land": {
-                      "type": "geojson",
-                      "data": $landRaw
-                    }
-                  },
-                  "layers": [
-                    {
-                      "id": "world-bg",
-                      "type": "background",
-                      "paint": { "background-color": "#0d1527" }
-                    },
-                    {
-                      "id": "world-land-fill",
-                      "type": "fill",
-                      "source": "world-land",
-                      "paint": { "fill-color": "#1e293b", "fill-opacity": 0.96 }
-                    },
-                    {
-                      "id": "world-land-borders",
-                      "type": "line",
-                      "source": "world-land",
-                      "paint": { "line-color": "#3b82f6", "line-width": 0.8, "line-opacity": 0.55 }
-                    }
-                  ]
+        val landRaw = MapAssetCache.getWorldLandJson(context) ?: return@LaunchedEffect
+        offlineWorldStyleJson = withContext(Dispatchers.Default) {
+            """
+            {
+              "version": 8,
+              "sources": {
+                "world-land": {
+                  "type": "geojson",
+                  "data": $landRaw
                 }
-                """.trimIndent()
-            }.getOrNull()
+              },
+              "layers": [
+                {
+                  "id": "world-bg",
+                  "type": "background",
+                  "paint": { "background-color": "#0d1527" }
+                },
+                {
+                  "id": "world-land-fill",
+                  "type": "fill",
+                  "source": "world-land",
+                  "paint": { "fill-color": "#1e293b", "fill-opacity": 0.96 }
+                },
+                {
+                  "id": "world-land-borders",
+                  "type": "line",
+                  "source": "world-land",
+                  "paint": { "line-color": "#3b82f6", "line-width": 0.8, "line-opacity": 0.55 }
+                }
+              ]
+            }
+            """.trimIndent()
         }
     }
 
@@ -3647,11 +3700,17 @@ private fun TravelWorldMapView(
         0f
     }
 
-    val mapView = remember {
-        MapView(context).apply { onCreate(null) }
+    val mapView = remember(mountMap) {
+        if (!mountMap) null
+        else {
+            MapLibre.getInstance(context)
+            MapView(context).apply { onCreate(null) }
+        }
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
+        val mv = mapView ?: return@DisposableEffect onDispose {}
+        var destroyed = false
         val failListener = MapView.OnDidFailLoadingMapListener {
             // Automatic fallback cascade: OpenFreeMap Vector -> OSM Raster -> Offline worldLand.json
             if (activeStyleTier == 0) {
@@ -3660,23 +3719,30 @@ private fun TravelWorldMapView(
                 activeStyleTier = 2
             }
         }
-        mapView.addOnDidFailLoadingMapListener(failListener)
+        mv.addOnDidFailLoadingMapListener(failListener)
 
         val observer = LifecycleEventObserver { _, event ->
+            if (destroyed) return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_START -> mapView.onStart()
-                Lifecycle.Event.ON_RESUME -> mapView.onResume()
-                Lifecycle.Event.ON_PAUSE -> mapView.onPause()
-                Lifecycle.Event.ON_STOP -> mapView.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView.onDestroy()
+                Lifecycle.Event.ON_START -> mv.onStart()
+                Lifecycle.Event.ON_RESUME -> mv.onResume()
+                Lifecycle.Event.ON_PAUSE -> mv.onPause()
+                Lifecycle.Event.ON_STOP -> mv.onStop()
+                Lifecycle.Event.ON_DESTROY -> {
+                    destroyed = true
+                    mv.onDestroy()
+                }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            mapView.removeOnDidFailLoadingMapListener(failListener)
+            mv.removeOnDidFailLoadingMapListener(failListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView.onDestroy()
+            if (!destroyed) {
+                destroyed = true
+                runCatching { mv.onDestroy() }
+            }
         }
     }
 
@@ -3901,15 +3967,17 @@ private fun TravelWorldMapView(
             .background(if (usingOfflineMap) Color(0xFF0D1527) else palette.muted)
             .border(1.dp, palette.primary.copy(alpha = 0.18f), RoundedCornerShape(24.dp)),
     ) {
-        AndroidView(
-            factory = {
-                mapView.getMapAsync { map ->
-                    mapInstance = map
-                }
-                mapView
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (mapView != null) {
+            AndroidView(
+                factory = {
+                    mapView.getMapAsync { map ->
+                        mapInstance = map
+                    }
+                    mapView
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         if (!styleReady) {
             Box(
@@ -5203,14 +5271,14 @@ fun ReportScreen(
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
 
-    val userProfile by repository.userProfile.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val medicines by repository.scopedMedicines.collectAsState()
-    val reminders by repository.scopedReminders.collectAsState()
-    val doseLogs by repository.scopedDoseLogs.collectAsState()
-    val wellnessLogs by repository.scopedWellnessLogs.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val medicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val doseLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
+    val wellnessLogs by repository.scopedWellnessLogs.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
 
     val activePatient: Patient? = remember(prefs.selectedPatientId, patients) {
         patients.find { it.id == prefs.selectedPatientId }
@@ -5249,43 +5317,78 @@ fun ReportScreen(
         val start = Date(end.time - 6L * 86_400_000L)
         "${fmt.format(start)} – ${fmt.format(end)}".uppercase(Locale.US)
     }
-    val sevenDayDoseStats = remember(doseLogs) {
-        val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
-        val recent = doseLogs.filter { l ->
-            (ScheduleLogic.parseIsoToDate(l.scheduledTime.ifBlank { l.actionTime })?.time ?: 0L) >= cutoff
+    val doseStatsCacheKey = remember(prefs.selectedPatientId, doseLogs.size) {
+        "report_dose_stats|${prefs.selectedPatientId.orEmpty()}|${doseLogs.size}"
+    }
+    val sevenDayDoseStats by produceState(
+        initialValue = screenCache?.get<Pair<Int, Int>>(doseStatsCacheKey) ?: (0 to 0),
+        key1 = doseStatsCacheKey,
+        key2 = doseLogs,
+    ) {
+        val cached = screenCache?.get<Pair<Int, Int>>(doseStatsCacheKey)
+        if (cached != null) {
+            value = cached
+            return@produceState
         }
-        recent.count { it.action == "taken" } to recent.size
+        val computed = withContext(Dispatchers.Default) {
+            val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
+            val recent = doseLogs.filter { l ->
+                (ScheduleLogic.parseIsoToDate(l.scheduledTime.ifBlank { l.actionTime })?.time ?: 0L) >= cutoff
+            }
+            recent.count { it.action == "taken" } to recent.size
+        }
+        screenCache?.put(doseStatsCacheKey, computed)
+        value = computed
     }
     var selectedDayIdx by remember { mutableIntStateOf(6) }
     val clampedDayIdx = selectedDayIdx.coerceIn(0, (vitalityPoints.size - 1).coerceAtLeast(0))
     val selectedDay = vitalityPoints.getOrNull(clampedDayIdx)
 
-    val emotionalStats = remember(wellnessLogs) {
-        val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
-        val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-        val recentSym = wellnessLogs.filter { l ->
-            l.type != "food" && (ScheduleLogic.parseIsoToDate(l.timestamp)?.time ?: 0L) >= cutoff
-        }
-        if (recentSym.isEmpty()) null
-        else {
-            val daysCount = recentSym.mapNotNull { ScheduleLogic.parseIsoToDate(it.timestamp)?.let { d -> dayFmt.format(d) } }.distinct().size
-            val mAvg = recentSym.mapNotNull { it.mood }.takeIf { it.isNotEmpty() }?.average() ?: 3.5
-            val eAvg = recentSym.mapNotNull { it.energy }.takeIf { it.isNotEmpty() }?.average() ?: 3.5
-            val symCounts = recentSym.flatMap { it.symptoms.orEmpty() }
-                .groupingBy { it }
-                .eachCount()
-                .entries
-                .sortedByDescending { it.value }
-                .take(4)
-                .map { it.key to it.value }
-            val label = when {
-                mAvg >= 3.5 -> "Positive"
-                mAvg >= 2.5 -> "Neutral"
-                else -> "Low"
-            }
-            EmotionalWellnessSummary(mAvg, eAvg, daysCount, label, symCounts)
-        }
+    val emotionalCacheKey = remember(prefs.selectedPatientId, wellnessLogs.size) {
+        "report_emotional|${prefs.selectedPatientId.orEmpty()}|${wellnessLogs.size}"
     }
+    val emotionalStatsState by produceState<EmotionalWellnessSummary?>(
+        initialValue = screenCache?.get<EmotionalWellnessSummary>(emotionalCacheKey),
+        key1 = emotionalCacheKey,
+        key2 = wellnessLogs,
+    ) {
+        val cached = screenCache?.get<EmotionalWellnessSummary>(emotionalCacheKey)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        val computed = withContext(Dispatchers.Default) {
+            val cutoff = System.currentTimeMillis() - 7L * 86_400_000L
+            val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val recentSym = wellnessLogs.filter { l ->
+                l.type != "food" && (ScheduleLogic.parseIsoToDate(l.timestamp)?.time ?: 0L) >= cutoff
+            }
+            if (recentSym.isEmpty()) null
+            else {
+                val daysCount = recentSym.mapNotNull { ScheduleLogic.parseIsoToDate(it.timestamp)?.let { d -> dayFmt.format(d) } }.distinct().size
+                val mAvg = recentSym.mapNotNull { it.mood }.takeIf { it.isNotEmpty() }?.average() ?: 3.5
+                val eAvg = recentSym.mapNotNull { it.energy }.takeIf { it.isNotEmpty() }?.average() ?: 3.5
+                val symCounts = recentSym.flatMap { it.symptoms.orEmpty() }
+                    .groupingBy { it }
+                    .eachCount()
+                    .entries
+                    .sortedByDescending { it.value }
+                    .take(4)
+                    .map { it.key to it.value }
+                val label = when {
+                    mAvg >= 3.5 -> "Positive"
+                    mAvg >= 2.5 -> "Neutral"
+                    else -> "Low"
+                }
+                EmotionalWellnessSummary(mAvg, eAvg, daysCount, label, symCounts)
+            }
+        }
+        if (computed != null) {
+            screenCache?.put(emotionalCacheKey, computed)
+        }
+        value = computed
+    }
+    val emotionalStats = emotionalStatsState
 
     val assessmentCacheKey = remember(prefs.selectedPatientId, doseLogs.size, medicines.size, isOnline) {
         "report_assessment|${prefs.selectedPatientId.orEmpty()}|${doseLogs.size}|${medicines.size}|$isOnline"

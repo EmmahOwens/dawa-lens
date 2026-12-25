@@ -45,7 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,13 +126,13 @@ fun RemindersScreen(
     val typo = DawaTheme.typography
     val scope = rememberCoroutineScope()
 
-    val reminders by repository.scopedReminders.collectAsState()
-    val doseLogs by repository.scopedDoseLogs.collectAsState()
-    val pendingOps by repository.pendingOfflineOpsCount.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val userProfile by repository.userProfile.collectAsState()
+    val reminders by repository.scopedReminders.collectAsStateWithLifecycle()
+    val doseLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
+    val pendingOps by repository.pendingOfflineOpsCount.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val userProfile by repository.userProfile.collectAsStateWithLifecycle()
 
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf("all") } // "all" | "active" | "taken" | "skipped" | "missed" | "paused"
@@ -1450,11 +1450,11 @@ fun AddReminderScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val allReminders by repository.reminders.collectAsState()
-    val scopedMedicines by repository.scopedMedicines.collectAsState()
-    val patients by repository.patients.collectAsState()
-    val prefs by repository.prefsFlow.collectAsState()
-    val isOnline by repository.isOnline.collectAsState()
+    val allReminders by repository.reminders.collectAsStateWithLifecycle()
+    val scopedMedicines by repository.scopedMedicines.collectAsStateWithLifecycle()
+    val patients by repository.patients.collectAsStateWithLifecycle()
+    val prefs by repository.prefsFlow.collectAsStateWithLifecycle()
+    val isOnline by repository.isOnline.collectAsStateWithLifecycle()
 
     val existing = remember(editId, allReminders) {
         editId?.let { id -> allReminders.find { it.id == id } }

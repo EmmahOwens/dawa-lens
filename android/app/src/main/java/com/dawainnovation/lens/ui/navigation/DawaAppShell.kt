@@ -465,17 +465,27 @@ fun DawaAppShell(
     }
 
     var activeDockTab by rememberSaveable { mutableStateOf("dashboard") }
-    var visitedDockTabs by remember { mutableStateOf(setOf(activeDockTab)) }
-    LaunchedEffect(activeDockTab) {
-        if (activeDockTab !in visitedDockTabs) {
-            visitedDockTabs = visitedDockTabs + activeDockTab
-        }
-    }
 
     val navController: NavHostController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val navRoute = navBackStackEntry?.destination?.route ?: startDestination
     val currentRoute = if (navRoute == MAIN_TABS_ROUTE) activeDockTab else navRoute
+
+    val isAuthOrOnboarding = navRoute in setOf("welcome", "auth", "onboarding")
+    val activeWarmKey: String? = when {
+        navRoute == MAIN_TABS_ROUTE -> activeDockTab
+        navRoute in WARM_SECONDARY_ROUTES -> navRoute
+        else -> null
+    }
+    val warmPoolState = rememberWarmRoutePoolState(
+        activeWarmKey = activeWarmKey,
+        initialTab = activeDockTab,
+    )
+    LaunchedEffect(isAuthOrOnboarding) {
+        if (isAuthOrOnboarding) {
+            warmPoolState.resetForLogout(initialTab = "dashboard")
+        }
+    }
 
     val selectDockTab = remember(navController) {
         { tab: String ->
@@ -656,103 +666,137 @@ fun DawaAppShell(
                 )
             }
 
+            val onPopBack = remember(navController) { { navController.popBackStack(); Unit } }
+            val onAddReminderNav = remember(navController) { { navController.navigate("add_reminder") } }
+            val onEditReminderNav = remember(navController) {
+                { editId: String -> navController.navigate("add_reminder?editId=${Uri.encode(editId)}") }
+            }
+
             Box(modifier = Modifier.weight(1f)) {
+                // Persistent base layer: keeps dock tabs + bounded LRU secondary clinical screens warm
+                // and lifecycle-paused (0 layout/draw & 0 flow collection when inactive).
+                if (!isAuthOrOnboarding) {
+                    WarmScreensLayer(
+                        activeWarmKey = activeWarmKey,
+                        poolState = warmPoolState,
+                        shellViewModel = shellViewModel,
+                        dawaGptViewModel = dawaGptViewModel,
+                        onNavigate = onNavigateSmart,
+                        onBack = onPopBack,
+                        onAddReminder = onAddReminderNav,
+                        onEditReminder = onEditReminderNav,
+                    )
+                }
+
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
                     enterTransition = {
-                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
-                            DawaMotion.tabEnter()
-                        } else {
-                            DawaMotion.pageEnter()
+                        val fromWarm = initialState.destination.route == MAIN_TABS_ROUTE ||
+                            initialState.destination.route in WARM_SECONDARY_ROUTES
+                        val toWarm = targetState.destination.route == MAIN_TABS_ROUTE ||
+                            targetState.destination.route in WARM_SECONDARY_ROUTES
+                        when {
+                            fromWarm && toWarm -> EnterTransition.None
+                            initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES -> DawaMotion.tabEnter()
+                            else -> DawaMotion.pageEnter()
                         }
                     },
                     exitTransition = {
-                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
-                            DawaMotion.tabExit()
-                        } else {
-                            DawaMotion.pageExit()
+                        val fromWarm = initialState.destination.route == MAIN_TABS_ROUTE ||
+                            initialState.destination.route in WARM_SECONDARY_ROUTES
+                        val toWarm = targetState.destination.route == MAIN_TABS_ROUTE ||
+                            targetState.destination.route in WARM_SECONDARY_ROUTES
+                        when {
+                            fromWarm && toWarm -> ExitTransition.None
+                            initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES -> DawaMotion.tabExit()
+                            else -> DawaMotion.pageExit()
                         }
                     },
                     popEnterTransition = {
-                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
-                            DawaMotion.tabEnter()
-                        } else {
-                            DawaMotion.popEnter()
+                        val fromWarm = initialState.destination.route == MAIN_TABS_ROUTE ||
+                            initialState.destination.route in WARM_SECONDARY_ROUTES
+                        val toWarm = targetState.destination.route == MAIN_TABS_ROUTE ||
+                            targetState.destination.route in WARM_SECONDARY_ROUTES
+                        when {
+                            fromWarm && toWarm -> EnterTransition.None
+                            initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES -> DawaMotion.tabEnter()
+                            else -> DawaMotion.popEnter()
                         }
                     },
                     popExitTransition = {
-                        if (initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES) {
-                            DawaMotion.tabExit()
-                        } else {
-                            DawaMotion.popExit()
+                        val fromWarm = initialState.destination.route == MAIN_TABS_ROUTE ||
+                            initialState.destination.route in WARM_SECONDARY_ROUTES
+                        val toWarm = targetState.destination.route == MAIN_TABS_ROUTE ||
+                            targetState.destination.route in WARM_SECONDARY_ROUTES
+                        when {
+                            fromWarm && toWarm -> ExitTransition.None
+                            initialState.destination.route in DOCK_ROUTES && targetState.destination.route in DOCK_ROUTES -> DawaMotion.tabExit()
+                            else -> DawaMotion.popExit()
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     composable("welcome") {
-                        WelcomeScreen(
-                            haptics = shellViewModel.haptics,
-                            onFinished = {
-                                authViewModel.finishWelcome {
-                                    navController.navigate("auth") {
-                                        popUpTo("welcome") { inclusive = true }
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            WelcomeScreen(
+                                haptics = shellViewModel.haptics,
+                                onFinished = {
+                                    authViewModel.finishWelcome {
+                                        navController.navigate("auth") {
+                                            popUpTo("welcome") { inclusive = true }
+                                        }
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
 
                     composable("auth") {
-                        AuthScreen(
-                            viewModel = authViewModel,
-                            onAuthenticated = { needsOnboarding ->
-                                if (needsOnboarding) {
-                                    navController.navigate("onboarding") {
-                                        popUpTo("auth") { inclusive = true }
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            AuthScreen(
+                                viewModel = authViewModel,
+                                onAuthenticated = { needsOnboarding ->
+                                    if (needsOnboarding) {
+                                        navController.navigate("onboarding") {
+                                            popUpTo("auth") { inclusive = true }
+                                        }
+                                    } else {
+                                        activeDockTab = "dashboard"
+                                        navController.navigate(MAIN_TABS_ROUTE) {
+                                            popUpTo("auth") { inclusive = true }
+                                        }
                                     }
-                                } else {
-                                    activeDockTab = "dashboard"
-                                    navController.navigate(MAIN_TABS_ROUTE) {
-                                        popUpTo("auth") { inclusive = true }
+                                },
+                                onContinueLocal = {
+                                    authViewModel.continueLocalOnly {
+                                        activeDockTab = "dashboard"
+                                        navController.navigate(MAIN_TABS_ROUTE) {
+                                            popUpTo("auth") { inclusive = true }
+                                        }
                                     }
-                                }
-                            },
-                            onContinueLocal = {
-                                authViewModel.continueLocalOnly {
-                                    activeDockTab = "dashboard"
-                                    navController.navigate(MAIN_TABS_ROUTE) {
-                                        popUpTo("auth") { inclusive = true }
-                                    }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
 
                     composable("onboarding") {
-                        OnboardingScreen(
-                            viewModel = authViewModel,
-                            onCompleted = {
-                                activeDockTab = "dashboard"
-                                navController.navigate(MAIN_TABS_ROUTE) {
-                                    popUpTo("onboarding") { inclusive = true }
-                                }
-                            },
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            OnboardingScreen(
+                                viewModel = authViewModel,
+                                onCompleted = {
+                                    activeDockTab = "dashboard"
+                                    navController.navigate(MAIN_TABS_ROUTE) {
+                                        popUpTo("onboarding") { inclusive = true }
+                                    }
+                                },
+                            )
+                        }
                     }
 
+                    // Transparent anchor: actual UI is rendered by WarmScreensLayer underneath.
                     composable(MAIN_TABS_ROUTE) {
-                        WarmDockTabsHost(
-                            activeTab = activeDockTab,
-                            visitedTabs = visitedDockTabs,
-                            shellViewModel = shellViewModel,
-                            dawaGptViewModel = dawaGptViewModel,
-                            onNavigate = onNavigateSmart,
-                            onAddReminder = { navController.navigate("add_reminder") },
-                            onEditReminder = { editId ->
-                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
-                            },
-                        )
+                        Box(modifier = Modifier.fillMaxSize())
                     }
 
                     composable(
@@ -762,34 +806,38 @@ fun DawaAppShell(
                         popEnterTransition = { EnterTransition.None },
                         popExitTransition = { ExitTransition.None },
                     ) {
-                        ScanScreen(
-                            viewModel = scanViewModel,
-                            haptics = shellViewModel.haptics,
-                            onClose = { navController.popBackStack() },
-                            onCaptured = {
-                                navController.navigate("results") {
-                                    popUpTo("scan") { inclusive = true }
-                                }
-                            },
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            ScanScreen(
+                                viewModel = scanViewModel,
+                                haptics = shellViewModel.haptics,
+                                onClose = { navController.popBackStack() },
+                                onCaptured = {
+                                    navController.navigate("results") {
+                                        popUpTo("scan") { inclusive = true }
+                                    }
+                                },
+                            )
+                        }
                     }
 
                     composable("results") {
-                        ResultsScreen(
-                            viewModel = scanViewModel,
-                            onBack = { navController.popBackStack() },
-                            onCreateReminder = { medName, dosage ->
-                                val encName = Uri.encode(medName)
-                                val encDose = Uri.encode(dosage)
-                                navController.navigate("add_reminder?medName=$encName&dose=$encDose")
-                            },
-                            onOpenMedicineInfo = { medName ->
-                                navController.navigate("medicine_info/${Uri.encode(medName)}")
-                            },
-                            onEditReminder = { editId ->
-                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
-                            },
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            ResultsScreen(
+                                viewModel = scanViewModel,
+                                onBack = { navController.popBackStack() },
+                                onCreateReminder = { medName, dosage ->
+                                    val encName = Uri.encode(medName)
+                                    val encDose = Uri.encode(dosage)
+                                    navController.navigate("add_reminder?medName=$encName&dose=$encDose")
+                                },
+                                onOpenMedicineInfo = { medName ->
+                                    navController.navigate("medicine_info/${Uri.encode(medName)}")
+                                },
+                                onEditReminder = { editId ->
+                                    navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                                },
+                            )
+                        }
                     }
 
                     composable(
@@ -797,37 +845,41 @@ fun DawaAppShell(
                         arguments = listOf(navArgument("query") { type = NavType.StringType; defaultValue = "" }),
                     ) { backStack ->
                         val q = backStack.arguments?.getString("query").orEmpty()
-                        MedicineInfoScreen(
-                            initialQuery = q,
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            apiService = shellViewModel.apiService,
-                            onBack = { navController.popBackStack() },
-                            onCreateReminder = { medName ->
-                                navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
-                            },
-                            onEditReminder = { editId ->
-                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
-                            },
-                            screenCache = shellViewModel.screenCache,
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            MedicineInfoScreen(
+                                initialQuery = q,
+                                repository = shellViewModel.repository,
+                                searchEngine = shellViewModel.searchEngine,
+                                apiService = shellViewModel.apiService,
+                                onBack = { navController.popBackStack() },
+                                onCreateReminder = { medName ->
+                                    navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
+                                },
+                                onEditReminder = { editId ->
+                                    navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                                },
+                                screenCache = shellViewModel.screenCache,
+                            )
+                        }
                     }
 
                     composable("search") {
-                        MedicineInfoScreen(
-                            initialQuery = "",
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            apiService = shellViewModel.apiService,
-                            onBack = { navController.popBackStack() },
-                            onCreateReminder = { medName ->
-                                navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
-                            },
-                            onEditReminder = { editId ->
-                                navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
-                            },
-                            screenCache = shellViewModel.screenCache,
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            MedicineInfoScreen(
+                                initialQuery = "",
+                                repository = shellViewModel.repository,
+                                searchEngine = shellViewModel.searchEngine,
+                                apiService = shellViewModel.apiService,
+                                onBack = { navController.popBackStack() },
+                                onCreateReminder = { medName ->
+                                    navController.navigate("add_reminder?medName=${Uri.encode(medName)}")
+                                },
+                                onEditReminder = { editId ->
+                                    navController.navigate("add_reminder?editId=${Uri.encode(editId)}")
+                                },
+                                screenCache = shellViewModel.screenCache,
+                            )
+                        }
                     }
 
                     composable(
@@ -838,103 +890,24 @@ fun DawaAppShell(
                             navArgument("dose") { type = NavType.StringType; nullable = true; defaultValue = null },
                         ),
                     ) { backStack ->
-                        AddReminderScreen(
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            editId = backStack.arguments?.getString("editId"),
-                            prefillMedicineName = backStack.arguments?.getString("medName"),
-                            prefillDose = backStack.arguments?.getString("dose"),
-                            onBack = { navController.popBackStack() },
-                        )
+                        Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
+                            AddReminderScreen(
+                                repository = shellViewModel.repository,
+                                searchEngine = shellViewModel.searchEngine,
+                                editId = backStack.arguments?.getString("editId"),
+                                prefillMedicineName = backStack.arguments?.getString("medName"),
+                                prefillDose = backStack.arguments?.getString("dose"),
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
                     }
 
-                    composable("medications") {
-                        MedicationsScreen(
-                            repository = shellViewModel.repository,
-                            onCreateReminder = { medName, dosage ->
-                                if (medName.isBlank()) {
-                                    navController.navigate("add_reminder")
-                                } else {
-                                    navController.navigate(
-                                        "add_reminder?medName=${Uri.encode(medName)}&dose=${Uri.encode(dosage)}"
-                                    )
-                                }
-                            },
-                            onOpenMonograph = { medName ->
-                                navController.navigate("medicine_info/${Uri.encode(medName)}")
-                            },
-                            onOpenMedVault = { onNavigateSmart("medvault") },
-                        )
-                    }
-
-                    composable("medvault") {
-                        MedVaultScreen(
-                            repository = shellViewModel.repository,
-                            onOpenPharmacies = { onNavigateSmart("pharmacies") },
-                            onOpenMedications = { onNavigateSmart("medications") },
-                            onOpenMonograph = { medName ->
-                                navController.navigate("medicine_info/${Uri.encode(medName)}")
-                            },
-                        )
-                    }
-
-                    composable("pharmacies") {
-                        PharmacyFinderScreen(
-                            pharmacyService = shellViewModel.pharmacyService,
-                            locationManager = shellViewModel.locationManager,
-                            mapsNavigation = shellViewModel.mapsNavigation,
-                            onBack = { navController.popBackStack() },
-                            screenCache = shellViewModel.screenCache,
-                        )
-                    }
-
-                    composable("interactions") {
-                        InteractionsScreen(
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            apiService = shellViewModel.apiService,
-                            haptics = shellViewModel.haptics,
-                            onConsultDawaGpt = { prompt -> dawaGptViewModel.open("interactions", prompt) },
-                            screenCache = shellViewModel.screenCache,
-                        )
-                    }
-
-                    composable("family") {
-                        FamilyHubScreen(
-                            repository = shellViewModel.repository,
-                            haptics = shellViewModel.haptics,
-                            onNavigate = onNavigateSmart,
-                        )
-                    }
-
-                    composable("wellness") {
-                        WellnessScreen(
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            apiService = shellViewModel.apiService,
-                            haptics = shellViewModel.haptics,
-                            screenCache = shellViewModel.screenCache,
-                        )
-                    }
-
-                    composable("travel") {
-                        TravelCompanionScreen(
-                            repository = shellViewModel.repository,
-                            apiService = shellViewModel.apiService,
-                            locationManager = shellViewModel.locationManager,
-                            haptics = shellViewModel.haptics,
-                        )
-                    }
-
-                    composable("report") {
-                        ReportScreen(
-                            repository = shellViewModel.repository,
-                            searchEngine = shellViewModel.searchEngine,
-                            apiService = shellViewModel.apiService,
-                            pdfGenerator = shellViewModel.pdfGenerator,
-                            haptics = shellViewModel.haptics,
-                            screenCache = shellViewModel.screenCache,
-                        )
+                    // Transparent back-stack anchors for LRU-cached warm secondary clinical routes.
+                    // Actual composables live in WarmScreensLayer underneath NavHost.
+                    WARM_SECONDARY_ROUTES.forEach { warmRoute ->
+                        composable(warmRoute) {
+                            Box(modifier = Modifier.fillMaxSize())
+                        }
                     }
                 }
             }
@@ -989,93 +962,6 @@ fun DawaAppShell(
     }
 }
 
-private const val MAIN_TABS_ROUTE = "main_tabs"
-private val DOCK_TAB_ORDER = listOf("dashboard", "reminders", "history", "settings")
-private val DOCK_ROUTES = setOf("dashboard", "reminders", "history", "settings")
-
-@Composable
-private fun WarmDockTabsHost(
-    activeTab: String,
-    visitedTabs: Set<String>,
-    shellViewModel: AppShellViewModel,
-    dawaGptViewModel: DawaGPTViewModel,
-    onNavigate: (String) -> Unit,
-    onAddReminder: () -> Unit,
-    onEditReminder: (String) -> Unit,
-) {
-    val reducedMotion = rememberReducedMotion()
-    val tabAlpha = remember { Animatable(1f) }
-    var previousTab by remember { mutableStateOf(activeTab) }
-    LaunchedEffect(activeTab, reducedMotion) {
-        if (activeTab != previousTab) {
-            previousTab = activeTab
-            if (reducedMotion) {
-                tabAlpha.snapTo(1f)
-            } else {
-                tabAlpha.snapTo(0.86f)
-                tabAlpha.animateTo(1f, tween(durationMillis = 120, easing = DawaMotion.EditorialOut))
-            }
-        }
-    }
-
-    val onOpenDawaGptDashboard = remember(dawaGptViewModel) {
-        { prompt: String? -> dawaGptViewModel.open("dashboard", prompt) }
-    }
-    val onOpenPharmacies = remember(onNavigate) { { onNavigate("pharmacies") } }
-    val onOpenMedications = remember(onNavigate) { { onNavigate("medications") } }
-    val onOpenMedVault = remember(onNavigate) { { onNavigate("medvault") } }
-
-    Layout(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = tabAlpha.value },
-        content = {
-            DOCK_TAB_ORDER.forEach { tab ->
-                if (tab in visitedTabs || tab == activeTab) {
-                    key(tab) {
-                        Box(modifier = Modifier.layoutId(tab).fillMaxSize()) {
-                            CompositionLocalProvider(LocalIsActiveScreen provides (tab == activeTab)) {
-                                when (tab) {
-                                    "dashboard" -> DashboardScreen(
-                                        repository = shellViewModel.repository,
-                                        alarmManager = shellViewModel.alarmManager,
-                                        haptics = shellViewModel.haptics,
-                                        soundManager = shellViewModel.soundManager,
-                                        onNavigate = onNavigate,
-                                        onOpenDawaGpt = onOpenDawaGptDashboard,
-                                        onOpenPharmacies = onOpenPharmacies,
-                                    )
-                                    "reminders" -> RemindersScreen(
-                                        repository = shellViewModel.repository,
-                                        onAddReminder = onAddReminder,
-                                        onEditReminder = onEditReminder,
-                                        onOpenMedications = onOpenMedications,
-                                        onOpenMedVault = onOpenMedVault,
-                                    )
-                                    "history" -> HistoryScreen(
-                                        repository = shellViewModel.repository,
-                                        onNavigate = onNavigate,
-                                    )
-                                    "settings" -> SettingsScreen(
-                                        onNavigate = onNavigate,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-    ) { measurables, constraints ->
-        // Only measure and place the active tab so inactive warm tabs keep state with 0 layout/draw cost
-        val activeMeasurable = measurables.firstOrNull { it.layoutId == activeTab }
-        val placeable = activeMeasurable?.measure(constraints)
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            placeable?.placeRelative(0, 0)
-        }
-    }
-}
-
 @Composable
 private fun ShellPatientBanner(
     selectedPatientId: String?,
@@ -1121,8 +1007,9 @@ private fun ShellBottomDock(
 ) {
     val scopedReminders by repository.scopedReminders.collectAsState()
     val allDoseLogs by repository.doseLogs.collectAsState()
+    val todayFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val pendingReminderCount = remember(scopedReminders, allDoseLogs) {
-        val todayPrefix = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val todayPrefix = todayFmt.format(Date())
         val loggedIds = allDoseLogs.asSequence()
             .filter { it.actionTime.startsWith(todayPrefix) && it.action != "snoozed" }
             .map { it.reminderId }

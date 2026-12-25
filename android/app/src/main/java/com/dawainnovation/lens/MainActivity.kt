@@ -33,6 +33,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.dawainnovation.lens.adherence.AlarmReceiver
+import com.dawainnovation.lens.core.data.cache.MapAssetCache
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.data.repository.DawaRepository
@@ -138,6 +139,8 @@ class MainActivity : ComponentActivity() {
                         prewarmAssets.forEach { preloadDawaAsset(this@MainActivity, it) }
                         TravelDraRegistry.preload(this@MainActivity)
                         FoodDrugCsvEngine.getRules(this@MainActivity)
+                        MapAssetCache.getWorldLandJson(this@MainActivity)
+                        MapAssetCache.getUgandaBoundaryJson(this@MainActivity)
                         // Only pre-warm CameraX when permission is already granted (some OEM ROMs cache empty lists otherwise)
                         if (ContextCompat.checkSelfPermission(
                                 this@MainActivity,
