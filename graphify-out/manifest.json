@@ -10,8 +10,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/firebase.json": {
-    "mtime": 1792741006.89646,
-    "ast_hash": "0feefb77a79604350c4a2a7d1f0b1c39",
+    "mtime": 1798242134.8175762,
+    "ast_hash": "6c4e8e2c7c81d3d22a6054a24917c1d1",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/firestore.indexes.json": {
@@ -215,8 +215,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/validations/aiValidation.js": {
-    "mtime": 1792510239.8316612,
-    "ast_hash": "9dd84a2e790e838b592af00363a7a602",
+    "mtime": 1798241628.2445185,
+    "ast_hash": "5d629cd9b74cda2667ca851d6a422e76",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/validations/doseLogValidation.js": {
@@ -2000,17 +2000,17 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/public/tesseract/core/tesseract-core-lstm.wasm.js": {
-    "mtime": 1790240686.9854712,
+    "mtime": 1798242137.390545,
     "ast_hash": "a3c227d2e04b7be5d1ef50d75f3a5ee3",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/public/tesseract/core/tesseract-core-simd-lstm.wasm.js": {
-    "mtime": 1790240686.940471,
+    "mtime": 1798242138.1085362,
     "ast_hash": "2bd630487581a49b7d7cce1bfe42314c",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/public/tesseract/worker.min.js": {
-    "mtime": 1790240686.9204707,
+    "mtime": 1798242137.0235493,
     "ast_hash": "b1ab464237e687b323da236fff45ba05",
     "semantic_hash": ""
   },
@@ -4290,7 +4290,7 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/public/ort/ort-wasm-simd-threaded.mjs": {
-    "mtime": 1797174530.8813179,
+    "mtime": 1798242135.736565,
     "ast_hash": "15c3086f3c051eb69f357ae566f8c6f9",
     "semantic_hash": ""
   },
@@ -4310,8 +4310,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/src/services/edgeHtrService.ts": {
-    "mtime": 1797174178.091586,
-    "ast_hash": "e84e40ca4ad85bd130a0d6f7d9a8757e",
+    "mtime": 1798242134.7935765,
+    "ast_hash": "6e7ac69e5e24689bdfe19d2f8475f113",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/build.gradle.kts": {

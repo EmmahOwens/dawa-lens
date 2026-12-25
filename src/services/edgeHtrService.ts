@@ -43,8 +43,8 @@ const ORT_WASM_BASE = "/ort/";
 const EMLU_SNAP_THRESHOLD = 0.78;
 
 // Lazy-loaded singleton state
-let _ortModule: typeof import("onnxruntime-web") | null = null;
-let _sessionPromise: Promise<import("onnxruntime-web").InferenceSession> | null = null;
+let _ortModule: typeof import("onnxruntime-web/wasm") | null = null;
+let _sessionPromise: Promise<import("onnxruntime-web/wasm").InferenceSession> | null = null;
 let _meta: EdgeHtrMetadata = {
   alphabet: DEFAULT_ALPHABET,
   blank_idx: 0,
@@ -306,11 +306,11 @@ async function imageUrlToGrayscale(
   });
 }
 
-async function getOrCreateSession(): Promise<import("onnxruntime-web").InferenceSession> {
+async function getOrCreateSession(): Promise<import("onnxruntime-web/wasm").InferenceSession> {
   if (_sessionPromise) return _sessionPromise;
 
   _sessionPromise = (async () => {
-    const ort = await import("onnxruntime-web");
+    const ort = await import("onnxruntime-web/wasm");
     _ortModule = ort;
 
     // Force single-threaded local WASM so offline Android WebView / PWA needs zero CDN or COOP/COEP headers
