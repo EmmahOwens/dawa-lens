@@ -154,10 +154,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val todayMoodLevel by repository.todayMoodLevel.collectAsState()
+
             DawaTheme(
                 themeMode = prefs.themeMode,
                 adaptiveMoodEnabled = prefs.adaptiveMoodEnabled,
-                activeMoodLevel = prefs.activeMoodLevel,
+                activeMoodLevel = todayMoodLevel,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (mountAppShell) {
@@ -180,9 +182,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        repository.refreshCurrentDay()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        repository.refreshCurrentDay()
         if (intent.action == Intent.ACTION_MAIN) {
             launchTrigger++
         }

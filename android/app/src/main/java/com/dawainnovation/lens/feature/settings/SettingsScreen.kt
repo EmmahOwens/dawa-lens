@@ -511,6 +511,7 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val prefsFlow = repository.prefsFlow
+    val todayMoodLevel: StateFlow<Int?> = repository.todayMoodLevel
     val userProfile = repository.userProfile
     val currentUserId = repository.currentUserId
     val reminders = repository.reminders
@@ -638,6 +639,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     val prefs by viewModel.prefsFlow.collectAsState()
+    val todayMoodLevel by viewModel.todayMoodLevel.collectAsState()
     val profile by viewModel.userProfile.collectAsState()
     val userId by viewModel.currentUserId.collectAsState()
     val isOnline by viewModel.isOnline.collectAsState()
@@ -957,6 +959,7 @@ fun SettingsScreen(
 
                     AdaptiveMoodThemeSection(
                         prefs = prefs,
+                        activeMoodLevel = todayMoodLevel,
                         tones = tones,
                         onToggle = { enabled ->
                             viewModel.haptics.selection(view)
@@ -2041,6 +2044,7 @@ private fun ProfileSpotlightPill(
 @Composable
 private fun AdaptiveMoodThemeSection(
     prefs: UserPrefsSnapshot,
+    activeMoodLevel: Int?,
     tones: SettingsTones,
     onToggle: (Boolean) -> Unit,
 ) {
@@ -2094,7 +2098,7 @@ private fun AdaptiveMoodThemeSection(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             moods.forEach { (level, label, dotColor) ->
-                val isActive = prefs.adaptiveMoodEnabled && prefs.activeMoodLevel == level
+                val isActive = prefs.adaptiveMoodEnabled && activeMoodLevel == level
                 Row(
                     modifier = Modifier
                         .weight(1f)

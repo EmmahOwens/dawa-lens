@@ -603,7 +603,7 @@ fun WellnessScreen(
             energy = (latestDayLog.energy ?: 3).coerceIn(1, 5)
             symptoms = latestDayLog.symptoms.orEmpty()
         } else {
-            mood = prefs.activeMoodLevel?.coerceIn(1, 5) ?: 3
+            mood = 3
             energy = 3
             symptoms = emptyList()
         }

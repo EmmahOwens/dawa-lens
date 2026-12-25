@@ -97,6 +97,23 @@ import javax.inject.Singleton
 
 private const val TAG = "DawaSync"
 
+fun resolveLatestTodayMood(
+    wellnessLogs: List<WellnessLog>,
+    referenceDate: Date = Date(),
+): Int? {
+    val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val todayKey = dayFmt.format(referenceDate)
+    return wellnessLogs
+        .asSequence()
+        .filter { log ->
+            (log.type == "symptom" || log.type == "mood") &&
+                log.mood != null && log.mood in 1..5 &&
+                ScheduleLogic.parseIsoToDate(log.timestamp)?.let { dayFmt.format(it) } == todayKey
+        }
+        .maxByOrNull { ScheduleLogic.parseIsoToDate(it.timestamp)?.time ?: 0L }
+        ?.mood
+}
+
 @Singleton
 class DawaRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -239,6 +256,22 @@ class DawaRepository @Inject constructor(
         combine(wellnessLogs, selectedPatientIdFlow) { logs, selectedPatientId ->
             logs.filter { matchesPatientScope(it.patientId, selectedPatientId) }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private val _currentDayKey = MutableStateFlow(
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    )
+
+    fun refreshCurrentDay() {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        if (_currentDayKey.value != today) {
+            _currentDayKey.value = today
+        }
+    }
+
+    val todayMoodLevel: StateFlow<Int?> =
+        combine(scopedWellnessLogs, _currentDayKey) { logs, _ ->
+            resolveLatestTodayMood(logs)
+        }.stateIn(scope, SharingStarted.Eagerly, null)
 
     private val snapshotListeners = mutableListOf<ListenerRegistration>()
 
@@ -1311,9 +1344,7 @@ class DawaRepository @Inject constructor(
             timestamp = log.timestamp.ifBlank { ScheduleLogic.nowIso() },
         )
         wellnessLogDao.upsert(WellnessLogEntity.fromModel(item, json))
-        if (item.mood != null && item.mood in 1..5) {
-            prefs.setActiveMoodLevel(item.mood)
-        }
+        refreshCurrentDay()
 
         if (cloudUid != null) {
             val nestedData = LinkedHashMap<String, Any?>()

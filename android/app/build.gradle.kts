@@ -9,9 +9,15 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-    alias(libs.plugins.google.services)
-    alias(libs.plugins.firebase.crashlytics)
-    alias(libs.plugins.firebase.perf)
+}
+
+val hasGoogleServices = file("google-services.json").let { it.exists() && it.length() > 0 }
+if (hasGoogleServices) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+    apply(plugin = "com.google.firebase.firebase-perf")
+} else {
+    logger.lifecycle("google-services.json not found; skipping Google Services, Crashlytics, and Performance plugins.")
 }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -98,10 +104,13 @@ android {
             // Matches Capacitor's `signingConfigs.debug` (`~/.android/debug.keystore`) by default
             // unless `keystore.properties` or `DAWA_KEYSTORE_*` env vars are provided.
             signingConfig = signingConfigs.findByName("releaseCustom") ?: signingConfigs.getByName("debug")
-            configure<CrashlyticsExtension> {
-                mappingFileUploadEnabled = true
-                nativeSymbolUploadEnabled = true
-                unstrippedNativeLibsDir = file("src/main/jniLibs")
+            if (hasGoogleServices) {
+                val disableCrashlyticsUpload = System.getenv("DISABLE_CRASHLYTICS_UPLOAD").equals("true", ignoreCase = true)
+                configure<CrashlyticsExtension> {
+                    mappingFileUploadEnabled = !disableCrashlyticsUpload
+                    nativeSymbolUploadEnabled = !disableCrashlyticsUpload
+                    unstrippedNativeLibsDir = file("src/main/jniLibs")
+                }
             }
         }
     }

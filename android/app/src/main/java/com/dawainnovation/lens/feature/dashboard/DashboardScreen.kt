@@ -450,6 +450,7 @@ fun DashboardScreen(
 
     val userProfile by repository.userProfile.collectAsState()
     val prefs by repository.prefsFlow.collectAsState()
+    val todayMoodLevel by repository.todayMoodLevel.collectAsState()
     val patients by repository.patients.collectAsState()
     val medicines by repository.scopedMedicines.collectAsState()
     val reminders by repository.scopedReminders.collectAsState()
@@ -629,8 +630,8 @@ fun DashboardScreen(
         }
     }
 
-    val moodLabel = remember(prefs.activeMoodLevel) {
-        when (prefs.activeMoodLevel) {
+    val moodLabel = remember(todayMoodLevel) {
+        when (todayMoodLevel) {
             5 -> "Feeling great"
             4 -> "Feeling good"
             3 -> "Steady mood"
@@ -1133,7 +1134,7 @@ fun DashboardScreen(
         // 04 / Tactile Neumorphic Mood Check-In
         item(key = "mood_checkin", contentType = "mood_checkin") {
         QuickMoodCheckinCard(
-            activeMood = prefs.activeMoodLevel,
+            activeMood = todayMoodLevel,
             tones = tones,
             onMoodSelect = { moodLevel ->
                 haptics.selection(view)
