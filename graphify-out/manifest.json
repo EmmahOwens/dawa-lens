@@ -20,8 +20,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/package.json": {
-    "mtime": 1798091490.1588686,
-    "ast_hash": "a3fcec40bb5cf753cf015b60223e3a51",
+    "mtime": 1798237841.455089,
+    "ast_hash": "0ec49befdb9c28d31ad8ed6e213b6311",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/postcss.config.js": {
@@ -65,8 +65,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/package.json": {
-    "mtime": 1792510240.0446668,
-    "ast_hash": "c8ed56b6c2454401bed0cc979f20fe4b",
+    "mtime": 1798240678.8951933,
+    "ast_hash": "1e69c357e88cf203457e9c6faca2405b",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/db.js": {
@@ -75,8 +75,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/index.js": {
-    "mtime": 1797855464.0862498,
-    "ast_hash": "d414df07dd27828caa8b21799ea088f0",
+    "mtime": 1798240648.4080942,
+    "ast_hash": "2420e32d2537bad97cde7c32f301d674",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/middleware/authMiddleware.js": {
@@ -145,8 +145,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/aiService.js": {
-    "mtime": 1793710551.0074313,
-    "ast_hash": "d6ece8714603a99d786ce3d8d78ccc79",
+    "mtime": 1798240680.9700017,
+    "ast_hash": "e4eef381a9e6e6a3baa7e340743c2ec4",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/autonomousService.js": {
@@ -180,8 +180,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/rateLimitManager.js": {
-    "mtime": 1790241498.563785,
-    "ast_hash": "05909c84a773e19090cc8eefba76bc82",
+    "mtime": 1798240648.4040945,
+    "ast_hash": "b7c3fafe5ee3e840f2c885c04f4f1245",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/reminderService.js": {
@@ -195,13 +195,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/vectorService.js": {
-    "mtime": 1792510239.9236636,
-    "ast_hash": "5498c2b278efee50e15155941c28b581",
+    "mtime": 1798240648.399095,
+    "ast_hash": "eded8b7195e3da77e18ea908311d9f55",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/visionService.js": {
-    "mtime": 1792510239.8556619,
-    "ast_hash": "2904d66bf83f05da93d9bf8bca69bca5",
+    "mtime": 1798240648.401095,
+    "ast_hash": "188bd982967d79d8d93123f7bb7c4060",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/wellnessService.js": {
@@ -4315,8 +4315,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/build.gradle.kts": {
-    "mtime": 1798235005.4840007,
-    "ast_hash": "e7400062698c3800d8bf14564088d2a2",
+    "mtime": 1798237863.6127913,
+    "ast_hash": "df33a930a5a7739c1d70d480dc42ccce",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/assets/data/ndaDrugShops.json": {

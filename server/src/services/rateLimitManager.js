@@ -18,8 +18,7 @@ class RateLimitManager {
     // each key gets its own independent counter bucket with the full free-tier quota.
     this.configs = {
       // ── Cerebras ────────────────────────────────────────────────────────────────
-      // Free tier: ~30 RPM, 1M TPD (llama-4-scout, qwen3-32b etc.)
-      // NOTE: llama-3.3-70b was deprecated Feb 2026; CEREBRAS_MODEL env should be updated.
+      // Free tier: ~30 RPM, 1M TPD (gpt-oss-120b)
       'cerebras-120b': {
         rpm: 30,
         tpm: 60000,     // Conservative 60k TPM to avoid burst errors
@@ -27,7 +26,7 @@ class RateLimitManager {
         tpd: 1000000,   // 1M tokens/day (free tier)
       },
 
-      // ── Groq Account 1 (GROQ_API_KEY) — Active Models: gpt-oss-120b, qwen3.6-27b, gpt-oss-20b ──
+      // ── Groq Account 1 (GROQ_API_KEY) — Active Models: gpt-oss-120b, qwen3.8-27b, gpt-oss-20b ──
       // Official Groq Free Plan Quotas: 30 RPM, 8,000 TPM, 1,000 RPD, 200,000 TPD (Developer Tier up to 250,000 TPM)
       'groq-70b': {
         rpm: 30,
@@ -49,7 +48,7 @@ class RateLimitManager {
         rpd: parseInt(process.env.GROQ_RPD_LIMIT || '1000', 10),
         tpd: parseInt(process.env.GROQ_TPD_LIMIT || '200000', 10),
       },
-      // qwen/qwen3.6-27b (balanced reasoning model)
+      // qwen/qwen3.8-27b (balanced reasoning model)
       'groq-qwen': {
         rpm: 30,
         tpm: parseInt(process.env.GROQ_TPM_LIMIT || '8000', 10),
@@ -110,18 +109,12 @@ class RateLimitManager {
       },
 
       // ── Gemini (Google AI Studio free tier) ──────────────────────────────────
-      // gemini-2.5-flash: 10 RPM, 250,000 TPM, 1,500 RPD
+      // gemini-3.5-flash / gemini-3.5-flash-lite: 10 RPM, 250,000 TPM, 1,500 RPD
       'gemini': {
         rpm: 10,
         tpm: 250000,
         rpd: 1500,
         tpd: 50000000,  // Very generous — no published hard TPD cap for flash
-      },
-      'gemini-2.5-flash': {
-        rpm: 10,
-        tpm: 250000,
-        rpd: 1500,
-        tpd: 50000000,
       },
       'gemini-3.5-flash': {
         rpm: 10,
@@ -129,15 +122,9 @@ class RateLimitManager {
         rpd: 1500,
         tpd: 50000000,
       },
-      'gemini-2.0-flash': {
+      'gemini-3.5-flash-lite': {
         rpm: 10,
         tpm: 250000,
-        rpd: 1500,
-        tpd: 50000000,
-      },
-      'gemini-1.5-flash': {
-        rpm: 15,
-        tpm: 1000000,
         rpd: 1500,
         tpd: 50000000,
       },
@@ -158,7 +145,7 @@ class RateLimitManager {
       },
 
       // ── SambaNova Cloud (free tier) ──────────────────────────────────────────
-      // Meta-Llama-3.3-70B-Instruct: 240 RPM, 48,000 RPD
+      // MiniMax-M3.1-Flash (replaces deprecated Meta-Llama-3.3-70B-Instruct)
       'sambanova-70b': {
         rpm: 240,
         tpm: 600000,    // No published TPM cap — use generous estimate
@@ -201,9 +188,6 @@ class RateLimitManager {
         rpd: 1000,
         tpd: 5000000,
       },
-
-      // ── Cloudflare AI ────────────────────────────────────────────────────────
-      'cloudflare-llama-3.2-vision': { rpm: 50, tpm: 100000, rpd: 1000, tpd: 1000000 },
     };
 
     // Budgets / Counters

@@ -1,15 +1,18 @@
 import axios from 'axios';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { db } from '../db.js';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
+const VOYAGE_MODEL = process.env.VOYAGE_MODEL || 'voyage-4-lite';
+
 const getGeminiApiKey = () => process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY_2;
 const getVoyageApiKey = () => process.env.VOYAGEAI_API || process.env.VOYAGE_API_KEY;
 
 /**
- * Generates text embeddings using Voyage AI (voyage-3-lite).
+ * Generates text embeddings using Voyage AI (voyage-4-lite by default).
+ * Note: Firestore's medical_knowledge index expects 768-dim vectors matching gemini-embedding-001.
  * @param {string} text - Text to embed.
  * @returns {Promise<number[]|null>} Array of floats or null.
  */
@@ -22,7 +25,7 @@ const generateVoyageEmbedding = async (text) => {
       'https://api.voyageai.com/v1/embeddings',
       {
         input: [text],
-        model: 'voyage-3-lite'
+        model: VOYAGE_MODEL
       },
       {
         headers: {
@@ -36,7 +39,7 @@ const generateVoyageEmbedding = async (text) => {
     const embedding = response.data?.data?.[0]?.embedding;
     return Array.isArray(embedding) && embedding.length > 0 ? embedding : null;
   } catch (err) {
-    console.warn('⚠️ Voyage AI (voyage-3-lite) embedding failed:', err.message);
+    console.warn(`⚠️ Voyage AI (${VOYAGE_MODEL}) embedding failed:`, err.message);
     return null;
   }
 };
@@ -51,13 +54,15 @@ const generateGeminiEmbedding = async (text) => {
   if (!apiKey || !text) return null;
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-embedding-001' });
-    const result = await model.embedContent({
-      content: { parts: [{ text }] },
-      outputDimensionality: 768
+    const ai = new GoogleGenAI({ apiKey });
+    const result = await ai.models.embedContent({
+      model: 'gemini-embedding-001',
+      contents: text,
+      config: {
+        outputDimensionality: 768
+      }
     });
-    return result.embedding?.values || null;
+    return result.embeddings?.[0]?.values || result.embedding?.values || null;
   } catch (err) {
     console.warn('⚠️ Gemini gemini-embedding-001 embedding failed:', err.message);
     return null;
@@ -86,7 +91,7 @@ const testVoyageAiProvider = async () => {
     return {
       status: 'healthy',
       configured: true,
-      provider: 'Voyage AI (voyage-3-lite)',
+      provider: `Voyage AI (${VOYAGE_MODEL})`,
       latencyMs: Date.now() - startTime,
       dimension: embedding.length
     };
@@ -94,7 +99,7 @@ const testVoyageAiProvider = async () => {
     return {
       status: 'error',
       configured: true,
-      provider: 'Voyage AI (voyage-3-lite)',
+      provider: `Voyage AI (${VOYAGE_MODEL})`,
       latencyMs: Date.now() - startTime,
       error: err.message
     };
@@ -104,7 +109,7 @@ const testVoyageAiProvider = async () => {
 /**
  * Retrieves relevant medical knowledge snippets from Firestore Vector Search.
  * Uses Gemini gemini-embedding-001 (768-dim) as primary for Firestore 768-dim index,
- * with Voyage AI voyage-3-lite available as alternative embedding provider.
+ * with Voyage AI (${VOYAGE_MODEL}) available as alternative embedding provider.
  * 
  * @param {string} query - The user's question or search term.
  * @param {number} limit - Number of snippets to retrieve.

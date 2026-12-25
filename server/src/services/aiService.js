@@ -35,8 +35,13 @@ const sanitizeGroqModel = (model) => {
   const lower = m.toLowerCase();
 
   // Active production Groq models (official current recommendations)
-  if (lower.includes('gpt-oss') || lower.includes('qwen3.6')) {
+  if (lower.includes('gpt-oss') || lower.includes('qwen3.8')) {
     return m;
+  }
+
+  // Deprecated qwen3.6 (shut down Sep 14, 2026) -> direct successor qwen3.8
+  if (lower.includes('qwen3.6')) {
+    return 'qwen/qwen3.8-27b';
   }
 
   // Deprecated Groq models mapped to active recommended replacements:
@@ -53,12 +58,27 @@ const sanitizeGroqModel = (model) => {
   return m;
 };
 
-const sanitizeGeminiModel = (model) => {
-  if (!model || typeof model !== 'string') return 'gemini-2.5-flash';
+const sanitizeCerebrasModel = (model) => {
+  if (!model || typeof model !== 'string') return 'gpt-oss-120b';
   const m = model.trim();
   const lower = m.toLowerCase();
-  if (lower.includes('gemini-1.0')) {
-    return 'gemini-2.5-flash';
+  if (lower.includes('llama-3.3-70b')) {
+    return 'gpt-oss-120b';
+  }
+  return m;
+};
+
+const sanitizeGeminiModel = (model) => {
+  if (!model || typeof model !== 'string') return 'gemini-3.5-flash';
+  const m = model.trim();
+  const lower = m.toLowerCase();
+  if (
+    lower.includes('gemini-1.0') ||
+    lower.includes('gemini-1.5') ||
+    lower.includes('gemini-2.0') ||
+    lower.includes('gemini-2.5-flash')
+  ) {
+    return 'gemini-3.5-flash';
   }
   return m;
 };
@@ -69,31 +89,31 @@ const GROQ_LIGHT_MODEL = sanitizeGroqModel(process.env.GROQ_LIGHT_MODEL || 'open
 const GROQ_API_URL = 'https://api.groq.com/openai/v1/chat/completions';
 
 const CEREBRAS_API_KEY = process.env.CEREBRAS_API_KEY;
-const CEREBRAS_MODEL = process.env.CEREBRAS_MODEL || 'llama-3.3-70b';
+const CEREBRAS_MODEL = sanitizeCerebrasModel(process.env.CEREBRAS_MODEL || 'gpt-oss-120b');
 const CEREBRAS_API_URL = 'https://api.cerebras.ai/v1/chat/completions';
 
 const Z_AI_API_KEY = process.env.Z_AI_API_KEY;
-const Z_AI_MODEL = 'glm-5-flash';
+const Z_AI_MODEL = process.env.Z_AI_MODEL || 'glm-5.3-flash';
 const Z_AI_API_URL = 'https://api.z.ai/api/coding/paas/v4/chat/completions';
 
 const SAMBANOVA_API_KEY = process.env.SAMBACLOUD_API_KEY || process.env.SAMBANOVA_API_KEY;
-const SAMBANOVA_MODEL = 'Meta-Llama-3.3-70B-Instruct';
+const SAMBANOVA_MODEL = process.env.SAMBANOVA_MODEL || 'MiniMax-M3.1-Flash';
 const SAMBANOVA_API_URL = 'https://api.sambanova.ai/v1/chat/completions';
 
 const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
-const OPENROUTER_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL || 'openrouter/free';
 const OPENROUTER_API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 const NVIDIA_API_KEY = process.env.NVIDIA_API || process.env.NVIDIA_NIM_API_KEY;
-const NVIDIA_MODEL = 'nvidia/llama-3.3-nemotron-super-49b-instruct';
+const NVIDIA_MODEL = process.env.NVIDIA_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 const NVIDIA_API_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
 
 const SILICONFLOW_API_KEY = process.env.SILICONFLOW_API || process.env.SILICONFLOW_API_KEY;
-const SILICONFLOW_MODEL = 'Qwen/Qwen2.5-7B-Instruct';
+const SILICONFLOW_MODEL = process.env.SILICONFLOW_MODEL || 'Qwen/Qwen3-8B';
 const SILICONFLOW_API_URL = 'https://api.siliconflow.cn/v1/chat/completions';
 
 const MISTRAL_API_KEY = process.env.MISTRAL_API_KEY;
-const MISTRAL_MODEL = 'mistral-small-latest'; // Mistral Small 4 family alias (mistral-small-2501)
+const MISTRAL_MODEL = process.env.MISTRAL_MODEL || 'mistral-small-latest';
 const MISTRAL_API_URL = 'https://api.mistral.ai/v1/chat/completions';
 
 /**
@@ -269,7 +289,7 @@ const callGeminiChat = async (finalMessages, priority = 'high', maxTokens = 4096
       };
     }
 
-    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].filter(Boolean)));
+    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'].filter(Boolean)));
     let response = null;
     let lastGeminiErr = null;
 
@@ -381,7 +401,7 @@ const callGeminiChatStream = async (finalMessages, priority = 'high', maxTokens 
   if (geminiKeys.length === 0) return null;
 
   const { contents, nativeSystemInstruction } = buildGeminiContentsAndInstruction(finalMessages, customSystemPrompt);
-  const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'].filter(Boolean)));
+  const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'].filter(Boolean)));
 
   for (const gKey of geminiKeys) {
     for (const mId of candidateModels) {
@@ -515,12 +535,9 @@ const Z_AI_ENDPOINTS = [
 ];
 
 const Z_AI_MODELS = [
+  'glm-5.3-flash',
   'glm-5-flash',
-  'glm-4.7-flash',
-  'glm-4-flash',
-  'glm-4',
-  'glm-4-air',
-  'glm-4.5-air'
+  'glm-4.7-flash'
 ];
 
 let zaiWorkingEndpoint = null;
@@ -769,7 +786,7 @@ const callGroqChat = async (messages, responseFormat = { type: 'json_object' }, 
       sanitizeGroqModel(modelId),
       GROQ_MODEL,
       'openai/gpt-oss-120b',
-      'qwen/qwen3.6-27b',
+      'qwen/qwen3.8-27b',
       GROQ_LIGHT_MODEL,
       'openai/gpt-oss-20b'
     ];
@@ -860,7 +877,7 @@ export const callAiWithFallback = async (messages, options = {}) => {
 
   // Strict forced model (used primarily for isolated provider test diagnostics)
   if (forceModel) {
-    if (forceModel === 'cerebras' || forceModel === CEREBRAS_MODEL || forceModel === 'llama-3.3-70b') {
+    if (forceModel === 'cerebras' || forceModel === CEREBRAS_MODEL || forceModel === 'gpt-oss-120b' || forceModel === 'llama-3.3-70b') {
       return await callCerebrasChat(messages, responseFormat, CEREBRAS_MODEL, priority, maxTokens, false, temperature);
     }
     if (forceModel === 'groq-70b' || forceModel === GROQ_MODEL) {
@@ -887,10 +904,10 @@ export const callAiWithFallback = async (messages, options = {}) => {
     if (forceModel === 'mistral' || forceModel === MISTRAL_MODEL || forceModel === 'mistral-small-2501') {
       return await callMistralChat(messages, responseFormat, MISTRAL_MODEL, priority, maxTokens, false, temperature);
     }
-    if (forceModel === 'zai' || forceModel === Z_AI_MODEL || forceModel === 'glm-4.7-flash') {
+    if (forceModel === 'zai' || forceModel === Z_AI_MODEL || forceModel === 'glm-5.3-flash' || forceModel === 'glm-4.7-flash') {
       return await callZaiChat(messages, responseFormat, Z_AI_MODEL, priority, maxTokens, false, temperature);
     }
-    if (forceModel === 'gemini' || forceModel === GEMINI_MODEL || forceModel === 'gemini-2.5-flash' || forceModel === 'gemini-2.0-flash') {
+    if (forceModel === 'gemini' || forceModel === GEMINI_MODEL || forceModel === 'gemini-3.5-flash' || forceModel === 'gemini-3.5-flash-lite' || forceModel === 'gemini-2.5-flash' || forceModel === 'gemini-2.0-flash') {
       return await callGeminiChat(messages, priority, maxTokens, temperature, null, isJson);
     }
   }
@@ -997,11 +1014,11 @@ export const callAiWithFallback = async (messages, options = {}) => {
     }
   }
 
-  // 8b. Try Groq Qwen (qwen/qwen3.6-27b)
+  // 8b. Try Groq Qwen (qwen/qwen3.8-27b)
   if (activeGroqKeys.length > 0) {
     for (let i = 0; i < activeGroqKeys.length; i++) {
       try {
-        return await callGroqChat(messages, responseFormat, 'qwen/qwen3.6-27b', priority, maxTokens, true, temperature);
+        return await callGroqChat(messages, responseFormat, 'qwen/qwen3.8-27b', priority, maxTokens, true, temperature);
       } catch (err) {
         console.warn(`Fallback: Groq Qwen key attempt ${i + 1} failed.`, err.message);
       }
@@ -2099,7 +2116,7 @@ async function tryGroqProviderStream(finalMessages, chatMaxTokens, lastUserMsgFo
   const groqCandidateModels = Array.from(new Set([
     GROQ_MODEL,
     'openai/gpt-oss-120b',
-    'qwen/qwen3.6-27b',
+    'qwen/qwen3.8-27b',
     GROQ_LIGHT_MODEL,
     'openai/gpt-oss-20b'
   ].filter(Boolean)));
@@ -2237,7 +2254,7 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
       {
         apiKey: OPENROUTER_API_KEY,
         urls: [OPENROUTER_API_URL],
-        models: Array.from(new Set([OPENROUTER_MODEL, 'meta-llama/llama-3.3-70b-instruct:free', 'meta-llama/llama-3.1-8b-instruct:free', 'mistralai/mistral-7b-instruct:free', 'google/gemma-2-9b-it:free'].filter(Boolean))),
+        models: Array.from(new Set([OPENROUTER_MODEL, 'openrouter/free'].filter(Boolean))),
         rateLimitKey: 'openrouter-free',
         extraHeaders: { 'HTTP-Referer': 'https://dawalens.web.app', 'X-Title': 'Dawa-Lens' },
         providerLabel: 'OpenRouter'
@@ -2245,14 +2262,14 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
       {
         apiKey: MISTRAL_API_KEY,
         urls: [MISTRAL_API_URL],
-        models: Array.from(new Set([MISTRAL_MODEL, 'mistral-small-latest', 'open-mistral-nemo', 'open-mistral-7b'].filter(Boolean))),
+        models: Array.from(new Set([MISTRAL_MODEL, 'mistral-small-latest'].filter(Boolean))),
         rateLimitKey: 'mistral-small',
         providerLabel: 'Mistral AI'
       },
       {
         apiKey: SILICONFLOW_API_KEY,
         urls: [SILICONFLOW_API_URL],
-        models: Array.from(new Set([SILICONFLOW_MODEL, 'Qwen/Qwen2.5-7B-Instruct', 'deepseek-ai/DeepSeek-V3', 'meta-llama/Meta-Llama-3.1-8B-Instruct'].filter(Boolean))),
+        models: Array.from(new Set([SILICONFLOW_MODEL, 'Qwen/Qwen3-8B', 'deepseek-ai/DeepSeek-V3.2'].filter(Boolean))),
         rateLimitKey: 'siliconflow-qwen',
         providerLabel: 'SiliconFlow'
       },
@@ -3024,7 +3041,7 @@ export const testZaiProvider = async () => {
     return {
       status: 'healthy',
       configured: true,
-      provider: 'Z.ai (GLM-5-Flash)',
+      provider: `Z.ai (${Z_AI_MODEL})`,
       latencyMs: Date.now() - startTime,
       data: result
     };
@@ -3032,7 +3049,7 @@ export const testZaiProvider = async () => {
     return {
       status: 'error',
       configured: true,
-      provider: 'Z.ai (GLM-5-Flash)',
+      provider: `Z.ai (${Z_AI_MODEL})`,
       latencyMs: Date.now() - startTime,
       error: err.message,
       details: err.responseData || err.response?.data || null
@@ -3142,19 +3159,20 @@ export const testAllAiProviders = async () => {
     testSiliconFlowProvider()
   ]);
 
+  const activeGroqKeys = getActiveGroqKeys();
   return {
     timestamp: new Date().toISOString(),
     providers: {
       cerebras: { configured: !!CEREBRAS_API_KEY, model: CEREBRAS_MODEL },
-      groq: { configured: !!GROQ_API_KEY, model: GROQ_MODEL },
+      groq: { configured: activeGroqKeys.length > 0, keyCount: activeGroqKeys.length, model: GROQ_MODEL },
       sambanova: { configured: !!SAMBANOVA_API_KEY, model: SAMBANOVA_MODEL },
       nvidia_nim: nvidia,
       siliconflow: siliconflow,
       openrouter: { configured: !!OPENROUTER_API_KEY, model: OPENROUTER_MODEL },
       mistral: { configured: !!MISTRAL_API_KEY, model: MISTRAL_MODEL },
       zai,
-      gemini: { configured: !!(GEMINI_API_KEY || process.env.GEMINI_API_KEY_2) },
-      voyage_ai: { configured: !!(process.env.VOYAGEAI_API || process.env.VOYAGE_API_KEY), model: 'voyage-3-lite' }
+      gemini: { configured: !!(GEMINI_API_KEY || process.env.GEMINI_API_KEY_2), model: GEMINI_MODEL },
+      voyage_ai: { configured: !!(process.env.VOYAGEAI_API || process.env.VOYAGE_API_KEY), model: process.env.VOYAGE_MODEL || 'voyage-4-lite' }
     }
   };
 };

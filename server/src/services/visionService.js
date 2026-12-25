@@ -8,7 +8,22 @@ import { callAiWithFallback, sanitizeJson } from './aiService.js';
 dotenv.config();
 
 // ── API Config ───────────────────────────────────────────────────────────────
-const GEMINI_FLASH_MODEL = process.env.GEMINI_SCAN_MODEL || 'gemini-2.5-flash';
+const sanitizeGeminiScanModel = (model) => {
+  if (!model || typeof model !== 'string') return 'gemini-3.5-flash';
+  const m = model.trim();
+  const lower = m.toLowerCase();
+  if (
+    lower.includes('gemini-1.0') ||
+    lower.includes('gemini-1.5') ||
+    lower.includes('gemini-2.0') ||
+    lower.includes('gemini-2.5-flash')
+  ) {
+    return 'gemini-3.5-flash';
+  }
+  return m;
+};
+
+const GEMINI_FLASH_MODEL = sanitizeGeminiScanModel(process.env.GEMINI_SCAN_MODEL || 'gemini-3.5-flash');
 
 const getGeminiApiKeyForScan = () => {
   const key = process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY;
@@ -286,8 +301,8 @@ const identifyWithGemini = async (ocrText, patientAge, imageBase64) => {
 
   const candidateModels = Array.from(new Set([
     GEMINI_FLASH_MODEL,
-    'gemini-2.5-flash',
-    'gemini-1.5-flash',
+    'gemini-3.5-flash',
+    'gemini-3.5-flash-lite',
   ].filter(Boolean)));
 
   let response;
