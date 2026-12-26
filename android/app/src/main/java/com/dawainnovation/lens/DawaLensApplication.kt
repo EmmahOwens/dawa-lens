@@ -11,6 +11,7 @@ import com.dawainnovation.lens.adherence.CloudSyncWorker
 import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
+import com.dawainnovation.lens.core.ota.OtaSyncWorker
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import com.dawainnovation.lens.ui.components.preloadDawaAssetSync
 import dagger.hilt.android.HiltAndroidApp
@@ -53,5 +54,7 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
         )
         MissedDoseWorker.enqueuePeriodic(this)
         CloudSyncWorker.enqueuePeriodic(this)
+        OtaSyncWorker.enqueuePeriodic(this)
+        OtaSyncWorker.enqueueImmediate(this)
     }
 }

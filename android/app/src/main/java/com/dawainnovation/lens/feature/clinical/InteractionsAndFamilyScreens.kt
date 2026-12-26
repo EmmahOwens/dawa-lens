@@ -81,6 +81,7 @@ import com.dawainnovation.lens.core.data.model.ParsedInteraction
 import com.dawainnovation.lens.core.data.model.Patient
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.network.DawaApiService
+import com.dawainnovation.lens.core.ota.OtaAssetStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.util.HapticImpactStyle
 import com.dawainnovation.lens.core.util.NativeHapticsManager
@@ -151,34 +152,53 @@ data class HolisticInteractionItem(
 )
 
 object FoodDrugCsvEngine {
+    private const val ASSET_PATH = "data/localFoodDrugInteractions.csv"
     @Volatile private var cachedRules: List<UgandanFoodDrugRule>? = null
 
-    suspend fun getRules(context: Context): List<UgandanFoodDrugRule> = withContext(Dispatchers.IO) {
-        cachedRules?.let { return@withContext it }
+    fun invalidateCache() {
+        cachedRules = null
+    }
+
+    private fun parseRulesFromStream(stream: java.io.InputStream): List<UgandanFoodDrugRule> {
         val rules = mutableListOf<UgandanFoodDrugRule>()
-        runCatching {
-            context.assets.open("data/localFoodDrugInteractions.csv").bufferedReader().useLines { seq ->
-                seq.drop(1).forEach { line ->
-                    if (line.isBlank()) return@forEach
-                    val cols = parseCsvLine(line)
-                    if (cols.size >= 11) {
-                        rules += UgandanFoodDrugRule(
-                            id = cols[0],
-                            localFood = cols[1],
-                            localNames = cols[2],
-                            drugGeneric = cols[3],
-                            drugClass = cols[4],
-                            brandSynonyms = cols[5],
-                            severity = cols[6],
-                            mechanism = cols[7],
-                            risk = cols[8],
-                            spacingHours = cols[9].toIntOrNull() ?: 0,
-                            guidance = cols[10],
-                        )
-                    }
+        stream.bufferedReader().useLines { seq ->
+            seq.drop(1).forEach { line ->
+                if (line.isBlank()) return@forEach
+                val cols = parseCsvLine(line)
+                if (cols.size >= 11) {
+                    rules += UgandanFoodDrugRule(
+                        id = cols[0],
+                        localFood = cols[1],
+                        localNames = cols[2],
+                        drugGeneric = cols[3],
+                        drugClass = cols[4],
+                        brandSynonyms = cols[5],
+                        severity = cols[6],
+                        mechanism = cols[7],
+                        risk = cols[8],
+                        spacingHours = cols[9].toIntOrNull() ?: 0,
+                        guidance = cols[10],
+                    )
                 }
             }
         }
+        return rules
+    }
+
+    suspend fun getRules(context: Context): List<UgandanFoodDrugRule> = withContext(Dispatchers.IO) {
+        cachedRules?.let { return@withContext it }
+        val hadOtaOverride = OtaAssetStore.hasOtaOverride(context, ASSET_PATH)
+        var rules = runCatching {
+            parseRulesFromStream(OtaAssetStore.openAsset(context, ASSET_PATH))
+        }.getOrDefault(emptyList())
+
+        if (rules.isEmpty() && hadOtaOverride) {
+            OtaAssetStore.clearCorruptOverride(context, ASSET_PATH)
+            rules = runCatching {
+                parseRulesFromStream(context.assets.open(ASSET_PATH))
+            }.getOrDefault(emptyList())
+        }
+
         cachedRules = rules
         rules
     }

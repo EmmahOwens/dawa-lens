@@ -71,6 +71,7 @@ import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.model.NdaPharmacy
 import com.dawainnovation.lens.core.data.model.OutletCompactInput
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.ota.OtaAssetStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.util.NativeLocationManager
 import com.dawainnovation.lens.core.util.NativeMapsNavigationManager
@@ -176,13 +177,29 @@ class NdaPharmacyService @Inject constructor(
     @Volatile private var pharmaciesCache: List<NdaPharmacy>? = null
     @Volatile private var drugShopsCache: List<NdaPharmacy>? = null
 
+    fun invalidateCache(datasetId: Int? = null) {
+        if (datasetId == null || datasetId == 0) pharmaciesCache = null
+        if (datasetId == null || datasetId == 1) drugShopsCache = null
+    }
+
     private suspend fun ensureDatasetLoaded(datasetId: Int): List<NdaPharmacy> = withContext(Dispatchers.IO) {
         if (datasetId == 0) {
             pharmaciesCache?.let { return@withContext it }
-            val raw = context.assets.open("data/ndaPharmacies.json").bufferedReader().use { it.readText() }
-            val list = json.decodeFromString<PharmaciesAssetWrapper>(raw).pharmacies.map {
-                it.copy(outletType = "pharmacy")
-            }
+            val assetPath = "data/ndaPharmacies.json"
+            val hadOtaOverride = OtaAssetStore.hasOtaOverride(context, assetPath)
+            val list = runCatching {
+                val raw = OtaAssetStore.openAsset(context, assetPath).bufferedReader().use { it.readText() }
+                json.decodeFromString<PharmaciesAssetWrapper>(raw).pharmacies.map {
+                    it.copy(outletType = "pharmacy")
+                }
+            }.recoverCatching { firstErr ->
+                if (!hadOtaOverride) throw firstErr
+                OtaAssetStore.clearCorruptOverride(context, assetPath)
+                val raw = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                json.decodeFromString<PharmaciesAssetWrapper>(raw).pharmacies.map {
+                    it.copy(outletType = "pharmacy")
+                }
+            }.getOrThrow()
             pharmaciesCache = list
             val compact = list.mapIndexed { idx, o ->
                 OutletCompactInput(
@@ -198,10 +215,21 @@ class NdaPharmacyService @Inject constructor(
             list
         } else {
             drugShopsCache?.let { return@withContext it }
-            val raw = context.assets.open("data/ndaDrugShops.json").bufferedReader().use { it.readText() }
-            val list = json.decodeFromString<DrugShopsAssetWrapper>(raw).drugShops.map {
-                it.copy(outletType = "drug_shop")
-            }
+            val assetPath = "data/ndaDrugShops.json"
+            val hadOtaOverride = OtaAssetStore.hasOtaOverride(context, assetPath)
+            val list = runCatching {
+                val raw = OtaAssetStore.openAsset(context, assetPath).bufferedReader().use { it.readText() }
+                json.decodeFromString<DrugShopsAssetWrapper>(raw).drugShops.map {
+                    it.copy(outletType = "drug_shop")
+                }
+            }.recoverCatching { firstErr ->
+                if (!hadOtaOverride) throw firstErr
+                OtaAssetStore.clearCorruptOverride(context, assetPath)
+                val raw = context.assets.open(assetPath).bufferedReader().use { it.readText() }
+                json.decodeFromString<DrugShopsAssetWrapper>(raw).drugShops.map {
+                    it.copy(outletType = "drug_shop")
+                }
+            }.getOrThrow()
             drugShopsCache = list
             val compact = list.mapIndexed { idx, o ->
                 OutletCompactInput(

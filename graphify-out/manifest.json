@@ -75,8 +75,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/index.js": {
-    "mtime": 1798240648.4080942,
-    "ast_hash": "2420e32d2537bad97cde7c32f301d674",
+    "mtime": 1798243120.9795995,
+    "ast_hash": "c36365ff3943c11a41dc93573b278b37",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/server/src/middleware/authMiddleware.js": {
@@ -4350,8 +4350,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/DawaLensApplication.kt": {
-    "mtime": 1798091540.9803677,
-    "ast_hash": "46aa3288bc88976ae53fe61cb0927e47",
+    "mtime": 1798243160.4166842,
+    "ast_hash": "ef7490516b2f3203fd840acf1789747d",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/MainActivity.kt": {
@@ -4465,8 +4465,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ml/EdgeHtrEngine.kt": {
-    "mtime": 1798012241.3078463,
-    "ast_hash": "0011240230768b1f1f94542f8e87f8aa",
+    "mtime": 1798243160.3856826,
+    "ast_hash": "4858f8071835a73f006d7de4f784ac62",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/network/DawaApiService.kt": {
@@ -4515,13 +4515,13 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/InteractionsAndFamilyScreens.kt": {
-    "mtime": 1798236828.0619087,
-    "ast_hash": "4b26174ff28061384fdfb622f4b9d494",
+    "mtime": 1798243160.395683,
+    "ast_hash": "a62a1a9f35e76b4dd086c9f85d6dc809",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/TravelDraRegistry.kt": {
-    "mtime": 1798090826.5638864,
-    "ast_hash": "b31b8cae70b4dc4d61e153f8af82e3bd",
+    "mtime": 1798243160.4046836,
+    "ast_hash": "0d3542a3d2d2d232fa0f843cf4d0af79",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/clinical/WellnessTravelReportScreens.kt": {
@@ -4555,8 +4555,8 @@
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/pharmacy/PharmacyFinderScreen.kt": {
-    "mtime": 1798236923.727145,
-    "ast_hash": "f53a9daa206b518a0e21a70619949356",
+    "mtime": 1798243160.4106839,
+    "ast_hash": "a0b4e8ae83c7365c89059414a4df24fd",
     "semantic_hash": ""
   },
   "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/feature/reminders/RemindersScreen.kt": {
@@ -5112,6 +5112,56 @@
   "/home/iammbayo/Documents/Projects/dawa-lens/scripts/prune-firebase-hosting.mjs": {
     "mtime": 1798235144.6500685,
     "ast_hash": "37f0a38ef3877a6ba62a6fe3a6c9cb8a",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/OtaAssetStore.kt": {
+    "mtime": 1798243142.3267407,
+    "ast_hash": "3319de6ec66623bb66f4a933f53aecae",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/OtaModels.kt": {
+    "mtime": 1798243142.197734,
+    "ast_hash": "2531cd547f723235fd994673d3083e47",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/OtaPolicy.kt": {
+    "mtime": 1798243142.2627375,
+    "ast_hash": "c8aa0056f47c21ba62337947744d57c1",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/OtaSyncManager.kt": {
+    "mtime": 1798243142.3717432,
+    "ast_hash": "e167db7bb625456947aa9d97218af8ae",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/OtaSyncWorker.kt": {
+    "mtime": 1798243142.3857439,
+    "ast_hash": "3b1f484d7df716fc7677dd10864524e9",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/main/java/com/dawainnovation/lens/core/ota/RemoteConfigStore.kt": {
+    "mtime": 1798243142.3547423,
+    "ast_hash": "ef202d27346927aab3bf2b4bbd2aac36",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/android/app/src/test/java/com/dawainnovation/lens/core/ota/OtaPolicyAndModelsTest.kt": {
+    "mtime": 1798243168.8851185,
+    "ast_hash": "554192e4fd9f869ced3d6c3dc3281a00",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/public/tesseract/core/tesseract-core-relaxedsimd-lstm.wasm.js": {
+    "mtime": 1798242138.6855292,
+    "ast_hash": "f267f4efd6219843707c73b3a9a70604",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/server/src/routes/ota.js": {
+    "mtime": 1798243120.9265966,
+    "ast_hash": "61c11d3d6bdf7ad7f8af4f0042537a4d",
+    "semantic_hash": ""
+  },
+  "/home/iammbayo/Documents/Projects/dawa-lens/server/src/services/otaService.js": {
+    "mtime": 1798243120.8905947,
+    "ast_hash": "0482fe9f6b3bafce48d422e905162437",
     "semantic_hash": ""
   }
 }

@@ -5,6 +5,8 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import com.dawainnovation.lens.core.ota.RemoteConfigStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -51,6 +53,7 @@ class EdgeHtrEngine @Inject constructor(
     @ApplicationContext private val appContext: Context,
     private val searchEngine: NativeSearchEngine,
     private val json: Json,
+    private val remoteConfigStore: RemoteConfigStore,
 ) {
     private val sessionMutex = Mutex()
     @Volatile private var ortEnv: OrtEnvironment? = null
@@ -70,6 +73,14 @@ class EdgeHtrEngine @Inject constructor(
         )
     }
 
+    suspend fun invalidateSession() {
+        sessionMutex.withLock {
+            runCatching { ortSession?.close() }
+            ortSession = null
+            ortEnv = null
+        }
+    }
+
     private suspend fun ensureSession(): Pair<OrtEnvironment, OrtSession>? = withContext(Dispatchers.Default) {
         val existingEnv = ortEnv
         val existingSession = ortSession
@@ -82,13 +93,21 @@ class EdgeHtrEngine @Inject constructor(
             val sess2 = ortSession
             if (env2 != null && sess2 != null) return@withLock env2 to sess2
 
-            runCatching {
+            fun loadSession(useOtaOverlay: Boolean): Pair<OrtEnvironment, OrtSession> {
                 runCatching {
-                    val metaJson = appContext.assets.open(META_ASSET_PATH).bufferedReader().use { it.readText() }
+                    val metaJson = if (useOtaOverlay) {
+                        OtaAssetStore.openAsset(appContext, META_ASSET_PATH).bufferedReader().use { it.readText() }
+                    } else {
+                        appContext.assets.open(META_ASSET_PATH).bufferedReader().use { it.readText() }
+                    }
                     meta = json.decodeFromString<EdgeHtrMetadata>(metaJson)
                 }
 
-                val modelBytes = appContext.assets.open(MODEL_ASSET_PATH).use { it.readBytes() }
+                val modelBytes = if (useOtaOverlay) {
+                    OtaAssetStore.openAsset(appContext, MODEL_ASSET_PATH).use { it.readBytes() }
+                } else {
+                    appContext.assets.open(MODEL_ASSET_PATH).use { it.readBytes() }
+                }
                 val env = OrtEnvironment.getEnvironment()
                 val session = OrtSession.SessionOptions().use { opts ->
                     opts.setIntraOpNumThreads(1)
@@ -99,7 +118,20 @@ class EdgeHtrEngine @Inject constructor(
                 inputName = session.inputNames.firstOrNull() ?: "image"
                 ortEnv = env
                 ortSession = session
-                env to session
+                return env to session
+            }
+
+            val hadOtaOverride = OtaAssetStore.hasOtaOverride(appContext, MODEL_ASSET_PATH) ||
+                OtaAssetStore.hasOtaOverride(appContext, META_ASSET_PATH)
+
+            runCatching {
+                loadSession(useOtaOverlay = true)
+            }.recoverCatching { firstErr ->
+                if (!hadOtaOverride) throw firstErr
+                DawaTelemetry.recordNonFatal("edge_htr_ota_fallback", firstErr)
+                OtaAssetStore.clearCorruptOverride(appContext, META_ASSET_PATH)
+                OtaAssetStore.clearCorruptOverride(appContext, MODEL_ASSET_PATH)
+                loadSession(useOtaOverlay = false)
             }.onFailure { err ->
                 DawaTelemetry.recordNonFatal("edge_htr_init", err)
             }.getOrNull()
@@ -197,8 +229,12 @@ class EdgeHtrEngine @Inject constructor(
                         .trim()
 
                     if (drugQuery.length >= 3) {
+                        val snapThreshold = remoteConfigStore.current.tunables.emluSnapThreshold
+                            .takeIf { it.isFinite() }
+                            ?.coerceIn(0.5, 0.99)
+                            ?: EMLU_SNAP_THRESHOLD
                         val top = searchEngine.fuzzySearch(drugQuery, limit = 3).firstOrNull()
-                        if (top != null && top.score >= EMLU_SNAP_THRESHOLD) {
+                        if (top != null && top.score >= snapThreshold) {
                             matchedDrug = top.name
                             matchScore = (top.score * 1000.0).roundToInt() / 1000.0
                             rxcui = top.rxcui

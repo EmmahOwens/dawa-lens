@@ -2,6 +2,7 @@ package com.dawainnovation.lens.feature.clinical
 
 import android.content.Context
 import com.dawainnovation.lens.core.data.model.Medicine
+import com.dawainnovation.lens.core.ota.OtaAssetStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -65,12 +66,20 @@ private data class TravelDatabaseSnapshot(
  */
 object TravelDraRegistry {
 
+    private const val ASSET_PATH = "data/travel_dra_database.json"
+
     @Volatile
     private var cachedDb: TravelDatabaseSnapshot? = null
     private val lock = Any()
     private val geocodeCache = ConcurrentHashMap<String, Pair<Double, Double>>()
 
     fun isLoaded(): Boolean = cachedDb != null
+
+    fun invalidateCache() {
+        synchronized(lock) {
+            cachedDb = null
+        }
+    }
 
     suspend fun preload(context: Context) {
         if (cachedDb != null) return
@@ -92,10 +101,20 @@ object TravelDraRegistry {
         cachedDb?.let { return it }
         synchronized(lock) {
             cachedDb?.let { return it }
-            val rawJson = context.assets.open("data/travel_dra_database.json")
-                .bufferedReader()
-                .use { it.readText() }
-            val root = JSONObject(rawJson)
+            val hadOtaOverride = OtaAssetStore.hasOtaOverride(context, ASSET_PATH)
+            val root = runCatching {
+                val rawJson = OtaAssetStore.openAsset(context, ASSET_PATH)
+                    .bufferedReader()
+                    .use { it.readText() }
+                JSONObject(rawJson)
+            }.recoverCatching { firstErr ->
+                if (!hadOtaOverride) throw firstErr
+                OtaAssetStore.clearCorruptOverride(context, ASSET_PATH)
+                val bundledJson = context.assets.open(ASSET_PATH)
+                    .bufferedReader()
+                    .use { it.readText() }
+                JSONObject(bundledJson)
+            }.getOrThrow()
 
             val draMap = LinkedHashMap<String, DraAuthorityEntry>()
             root.optJSONObject("dra")?.let { draObj ->
