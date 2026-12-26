@@ -1,5 +1,24 @@
 package com.dawainnovation.lens.core.ml
 
+import android.content.Context
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class OtaShorthandRule(
+    val code: String,
+    val timesPerDay: Int? = null,
+    val intervalHours: Int? = null,
+    val slots: List<String> = emptyList(),
+    val label: String,
+)
+
+@Serializable
+data class OtaDosageShorthandPayload(
+    val rules: List<OtaShorthandRule> = emptyList(),
+)
+
 /**
  * East African / Ugandan Prescription Shorthand & Schedule Parser.
  *
@@ -29,12 +48,60 @@ data class ParsedScheduleHint(
 
 object EastAfricanDosageParser {
 
+    const val OTA_ASSET_PATH = "data/dosage_shorthand_extra.json"
+
+    private val otaJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
     private data class ShorthandSpec(
         val timesPerDay: Int?,
         val intervalHours: Int?,
         val slots: List<String>,
         val label: String,
     )
+
+    @Volatile
+    private var otaSpecs: Map<String, ShorthandSpec> = emptyMap()
+
+    fun loadOtaOverrides(context: Context) {
+        if (!OtaAssetStore.hasOtaOverride(context, OTA_ASSET_PATH)) {
+            otaSpecs = emptyMap()
+            return
+        }
+        runCatching {
+            val raw = OtaAssetStore.readTextAsset(context, OTA_ASSET_PATH)
+            val payload = otaJson.decodeFromString<OtaDosageShorthandPayload>(raw)
+            otaSpecs = payload.rules
+                .filter { it.code.isNotBlank() && it.label.isNotBlank() }
+                .associate { r ->
+                    r.code.trim().uppercase() to ShorthandSpec(
+                        timesPerDay = r.timesPerDay,
+                        intervalHours = r.intervalHours,
+                        slots = r.slots,
+                        label = r.label.trim(),
+                    )
+                }
+        }.onFailure {
+            OtaAssetStore.clearCorruptOverride(context, OTA_ASSET_PATH)
+            otaSpecs = emptyMap()
+        }
+    }
+
+    fun setOtaRulesForTest(rules: List<OtaShorthandRule>) {
+        otaSpecs = rules
+            .filter { it.code.isNotBlank() && it.label.isNotBlank() }
+            .associate { r ->
+                r.code.trim().uppercase() to ShorthandSpec(
+                    timesPerDay = r.timesPerDay,
+                    intervalHours = r.intervalHours,
+                    slots = r.slots,
+                    label = r.label.trim(),
+                )
+            }
+    }
+
+    fun invalidateOtaOverrides() {
+        otaSpecs = emptyMap()
+    }
 
     private val SHORTHAND_SPECS: Map<String, ShorthandSpec> = mapOf(
         "OD" to ShorthandSpec(1, 24, listOf("morning"), "once daily"),
@@ -157,6 +224,20 @@ object EastAfricanDosageParser {
                 val code = abbrMatch.groupValues[1].uppercase()
                 val spec = SHORTHAND_SPECS[code]
                 if (spec != null) {
+                    timesPerDay = spec.timesPerDay
+                    intervalHours = spec.intervalHours
+                    slots = spec.slots
+                    shorthandCode = code
+                    frequencyLabel = "$code (${spec.label})"
+                }
+            }
+
+            otaSpecs.isNotEmpty() -> {
+                val matchedEntry = otaSpecs.entries.firstOrNull { (code, _) ->
+                    Regex("""\b${Regex.escape(code)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(input)
+                }
+                if (matchedEntry != null) {
+                    val (code, spec) = matchedEntry
                     timesPerDay = spec.timesPerDay
                     intervalHours = spec.intervalHours
                     slots = spec.slots

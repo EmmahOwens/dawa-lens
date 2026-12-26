@@ -8,11 +8,16 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.dawainnovation.lens.adherence.AlarmReceiver
 import com.dawainnovation.lens.adherence.CloudSyncWorker
+import com.dawainnovation.lens.adherence.EngagementQuotesCatalog
 import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.NativeRecurrenceStore
+import com.dawainnovation.lens.core.ml.EastAfricanDosageParser
 import com.dawainnovation.lens.core.ota.OtaSyncWorker
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
+import com.dawainnovation.lens.core.util.SpecialDayResolver
+import com.dawainnovation.lens.feature.dashboard.WellnessPulseQuoteStore
+import com.dawainnovation.lens.feature.dawagpt.DawaGPTContextualSuggestions
 import com.dawainnovation.lens.ui.components.preloadDawaAssetSync
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -45,6 +50,16 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
             priority = Thread.MAX_PRIORITY
             start()
         }
+        Thread(
+            {
+                runCatching { EngagementQuotesCatalog.loadOtaOverrides(this@DawaLensApplication) }
+                runCatching { WellnessPulseQuoteStore.loadOtaOverrides(this@DawaLensApplication) }
+                runCatching { SpecialDayResolver.loadOtaOverrides(this@DawaLensApplication) }
+                runCatching { DawaGPTContextualSuggestions.loadOtaOverrides(this@DawaLensApplication) }
+                runCatching { EastAfricanDosageParser.loadOtaOverrides(this@DawaLensApplication) }
+            },
+            "dawa-ota-preload",
+        ).start()
         DawaTelemetry.initialize()
         AlarmReceiver.ensureChannels(this)
         val hasStoredActive = NativeRecurrenceStore.getReminders(this).any { it.enabled }

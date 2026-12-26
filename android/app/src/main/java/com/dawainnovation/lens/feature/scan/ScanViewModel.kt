@@ -17,6 +17,7 @@ import com.dawainnovation.lens.core.ml.EdgeHtrResult
 import com.dawainnovation.lens.core.ml.ParsedScheduleHint
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.network.PillIdRequest
+import com.dawainnovation.lens.core.ota.RemoteConfigStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -87,6 +88,7 @@ class ScanViewModel @Inject constructor(
     private val searchEngine: NativeSearchEngine,
     private val edgeHtrEngine: EdgeHtrEngine,
     private val apiService: DawaApiService,
+    private val remoteConfigStore: RemoteConfigStore,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ScanUiState())
@@ -98,6 +100,7 @@ class ScanViewModel @Inject constructor(
     }
 
     fun preloadEdgeHtr() {
+        if (!remoteConfigStore.current.features.edgeHtrEnabled) return
         viewModelScope.launch {
             edgeHtrEngine.preload()
         }
@@ -175,8 +178,14 @@ class ScanViewModel @Inject constructor(
     }
 
     private suspend fun processBitmapInternal(bitmap: Bitmap) {
+        val features = remoteConfigStore.current.features
+
         // 1. Custom on-device INT8 Edge HTR (ONNX Runtime Android + Rust EMLU matcher)
-        val edgeResult = runCatching { edgeHtrEngine.recognize(bitmap) }.getOrNull()
+        val edgeResult = if (features.edgeHtrEnabled) {
+            runCatching { edgeHtrEngine.recognize(bitmap) }.getOrNull()
+        } else {
+            null
+        }
 
         // 2. On-device ML Kit OCR directly on Bitmap (non-fatal)
         val mlKitText = runCatching {
@@ -215,7 +224,7 @@ class ScanViewModel @Inject constructor(
         var cloudSummary = ""
         var apiFailure: Pair<String, String?>? = null
 
-        if (repository.isOnline.value && (cleanBase64.length > 50 || ocrText.isNotBlank())) {
+        if (features.cloudVisionFallbackEnabled && repository.isOnline.value && (cleanBase64.length > 50 || ocrText.isNotBlank())) {
             val request = PillIdRequest(
                 image = cleanBase64,
                 patientAge = patientAge,

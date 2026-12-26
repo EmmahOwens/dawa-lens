@@ -50,6 +50,159 @@ export const OTA_ASSET_CATALOG = Object.freeze({
     wifiOnly: false,
     fallbacks: [],
   },
+  // GeoJSON offline maps
+  map_uganda_boundary: {
+    relativePath: 'maps/ugandaBoundary.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  map_world_land: {
+    relativePath: 'maps/worldLand.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  // In-app WebP visual assets
+  img_logo: {
+    relativePath: 'images/logo.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_dawa_gpt: {
+    relativePath: 'images/dawa-gpt.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_1: {
+    relativePath: 'images/onboarding/step-1-welcome.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_2: {
+    relativePath: 'images/onboarding/step-2-scan.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_3: {
+    relativePath: 'images/onboarding/step-3-safety.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_4: {
+    relativePath: 'images/onboarding/step-4-interactions.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_5: {
+    relativePath: 'images/onboarding/step-5-reminders.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_6: {
+    relativePath: 'images/onboarding/step-6-family.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_7: {
+    relativePath: 'images/onboarding/step-7-guidance.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_onboarding_8: {
+    relativePath: 'images/onboarding/step-8-ready.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_care_report: {
+    relativePath: 'images/screens/care-report.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_family_hub: {
+    relativePath: 'images/screens/family-hub.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_interactions_safety: {
+    relativePath: 'images/screens/interactions-safety.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_med_vault: {
+    relativePath: 'images/screens/med-vault.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_reminders_schedule: {
+    relativePath: 'images/screens/reminders-schedule.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_travel_companion: {
+    relativePath: 'images/screens/travel-companion.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  img_screen_wellness_tracker: {
+    relativePath: 'images/screens/wellness-tracker.webp',
+    contentType: 'image/webp',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  // Optional OTA JSON catalogs (omitted from manifest until provided on disk or in Firestore)
+  engagement_quotes: {
+    relativePath: 'data/engagement_quotes.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  wellness_pulse_quotes: {
+    relativePath: 'data/wellness_pulse_quotes.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  special_days_extra: {
+    relativePath: 'data/special_days_extra.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  dawagpt_suggestions: {
+    relativePath: 'data/dawagpt_suggestions.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  emlu_lexicon_delta: {
+    relativePath: 'data/emlu_lexicon_delta.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
+  dosage_shorthand_extra: {
+    relativePath: 'data/dosage_shorthand_extra.json',
+    contentType: 'application/json; charset=utf-8',
+    wifiOnly: false,
+    fallbacks: [],
+  },
 });
 
 export const DEFAULT_REMOTE_APP_CONFIG = Object.freeze({

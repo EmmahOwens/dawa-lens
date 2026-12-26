@@ -1,8 +1,28 @@
 package com.dawainnovation.lens.adherence
 
+import android.content.Context
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.random.Random
+
+@Serializable
+data class EngagementQuotesOtaPayload(
+    val daily: List<String>? = null,
+    val hydration: List<String>? = null,
+    val movement: List<String>? = null,
+    val outdoorReset: List<String>? = null,
+    val nutrition: List<String>? = null,
+    val eyeRest: List<String>? = null,
+    val mindfulness: List<String>? = null,
+    val windDown: List<String>? = null,
+    val eveningCheckIn: List<String>? = null,
+    val weeklySummary: List<String>? = null,
+    val encouragement: List<String>? = null,
+    val skipEncouragement: List<String>? = null,
+)
 
 /**
  * Deterministic calendar-day quote & engagement message rotation engine matching
@@ -337,50 +357,81 @@ object EngagementQuotesCatalog {
         "📌 Skipped dose saved. Stay attentive to how you feel today and reach out to a pharmacist if you have any concerns.",
     )
 
+    const val OTA_ASSET_PATH = "data/engagement_quotes.json"
+
+    private val otaJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    @Volatile
+    private var otaOverride: EngagementQuotesOtaPayload? = null
+
+    fun loadOtaOverrides(context: Context) {
+        if (!OtaAssetStore.hasOtaOverride(context, OTA_ASSET_PATH)) {
+            otaOverride = null
+            return
+        }
+        runCatching {
+            val raw = OtaAssetStore.readTextAsset(context, OTA_ASSET_PATH)
+            otaOverride = otaJson.decodeFromString<EngagementQuotesOtaPayload>(raw)
+        }.onFailure {
+            OtaAssetStore.clearCorruptOverride(context, OTA_ASSET_PATH)
+            otaOverride = null
+        }
+    }
+
+    fun invalidateOtaOverrides() {
+        otaOverride = null
+    }
+
+    private fun resolveList(override: List<String>?, fallback: List<String>): List<String> =
+        override?.takeIf { it.isNotEmpty() } ?: fallback
+
     private var lastSkipIdx = -1
 
     fun getDailyQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(DAILY_HEALTH_QUOTES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.daily, DAILY_HEALTH_QUOTES), dayOffset(dateMillis))
 
     fun getHydrationQuote(dateMillis: Long = System.currentTimeMillis(), slotIndex: Int = 0): String =
-        pickByOffset(HYDRATION_MESSAGES, dayOffset(dateMillis) * 6L + slotIndex)
+        pickByOffset(resolveList(otaOverride?.hydration, HYDRATION_MESSAGES), dayOffset(dateMillis) * 6L + slotIndex)
 
     fun getMovementQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(MOVEMENT_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.movement, MOVEMENT_MESSAGES), dayOffset(dateMillis))
 
     fun getOutdoorResetQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(OUTDOOR_RESET_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.outdoorReset, OUTDOOR_RESET_MESSAGES), dayOffset(dateMillis))
 
     fun getNutritionQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(NUTRITION_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.nutrition, NUTRITION_MESSAGES), dayOffset(dateMillis))
 
     fun getEyeRestQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(EYE_REST_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.eyeRest, EYE_REST_MESSAGES), dayOffset(dateMillis))
 
     fun getMindfulnessQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(MINDFULNESS_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.mindfulness, MINDFULNESS_MESSAGES), dayOffset(dateMillis))
 
     fun getWindDownQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(WIND_DOWN_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.windDown, WIND_DOWN_MESSAGES), dayOffset(dateMillis))
 
     fun getEveningCheckInQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(EVENING_CHECKIN_MESSAGES, dayOffset(dateMillis))
+        pickByOffset(resolveList(otaOverride?.eveningCheckIn, EVENING_CHECKIN_MESSAGES), dayOffset(dateMillis))
 
     fun getWeeklySummaryQuote(dateMillis: Long = System.currentTimeMillis()): String =
-        pickByOffset(WEEKLY_SUMMARY_MESSAGES, dayOffset(dateMillis) / 7L)
+        pickByOffset(resolveList(otaOverride?.weeklySummary, WEEKLY_SUMMARY_MESSAGES), dayOffset(dateMillis) / 7L)
 
-    fun getEncouragementQuote(): String =
-        ENCOURAGEMENT_QUOTES[Random.nextInt(ENCOURAGEMENT_QUOTES.size)]
+    fun getEncouragementQuote(): String {
+        val list = resolveList(otaOverride?.encouragement, ENCOURAGEMENT_QUOTES)
+        return list[Random.nextInt(list.size)]
+    }
 
     fun getSkipEncouragementQuote(): String {
-        if (SKIP_ENCOURAGEMENT_QUOTES.size <= 1) return SKIP_ENCOURAGEMENT_QUOTES.first()
-        var idx = Random.nextInt(SKIP_ENCOURAGEMENT_QUOTES.size)
+        val list = resolveList(otaOverride?.skipEncouragement, SKIP_ENCOURAGEMENT_QUOTES)
+        if (list.size <= 1) return list.first()
+        var idx = Random.nextInt(list.size)
         var attempts = 0
         while (idx == lastSkipIdx && attempts < 8) {
-            idx = Random.nextInt(SKIP_ENCOURAGEMENT_QUOTES.size)
+            idx = Random.nextInt(list.size)
             attempts++
         }
         lastSkipIdx = idx
-        return SKIP_ENCOURAGEMENT_QUOTES[idx]
+        return list[idx]
     }
 }

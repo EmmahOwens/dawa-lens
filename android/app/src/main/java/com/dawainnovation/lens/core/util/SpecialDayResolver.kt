@@ -1,12 +1,39 @@
 package com.dawainnovation.lens.core.util
 
+import android.content.Context
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Patient
 import com.dawainnovation.lens.core.data.model.Reminder
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+
+@Serializable
+data class OtaSpecialDayRule(
+    val id: String,
+    val month: Int,
+    val day: Int,
+    val year: Int? = null,
+    val region: String = "GLOBAL",
+    val title: String,
+    val emoji: String = "🌟",
+    val category: String = "HEALTH_AWARENESS",
+    val tone: String = "SAPPHIRE",
+    val shortGreeting: String,
+    val bannerMessage: String,
+    val notificationBody: String,
+    val isPublicHolidayClosure: Boolean = false,
+    val matchKeywordsRegex: String? = null,
+)
+
+@Serializable
+data class OtaSpecialDaysPayload(
+    val events: List<OtaSpecialDayRule> = emptyList(),
+)
 
 enum class SpecialDayCategory(val priority: Int) {
     USER_BIRTHDAY(100),
@@ -92,6 +119,36 @@ data class HolidayRefillAdvisory(
  * health awareness days, and opt-in device calendar events.
  */
 object SpecialDayResolver {
+
+    const val OTA_ASSET_PATH = "data/special_days_extra.json"
+
+    private val otaJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    @Volatile
+    private var otaRules: List<OtaSpecialDayRule> = emptyList()
+
+    fun loadOtaOverrides(context: Context) {
+        if (!OtaAssetStore.hasOtaOverride(context, OTA_ASSET_PATH)) {
+            otaRules = emptyList()
+            return
+        }
+        runCatching {
+            val raw = OtaAssetStore.readTextAsset(context, OTA_ASSET_PATH)
+            val payload = otaJson.decodeFromString<OtaSpecialDaysPayload>(raw)
+            otaRules = payload.events.filter { it.id.isNotBlank() && it.month in 1..12 && it.day in 1..31 }
+        }.onFailure {
+            OtaAssetStore.clearCorruptOverride(context, OTA_ASSET_PATH)
+            otaRules = emptyList()
+        }
+    }
+
+    fun setOtaRulesForTest(rules: List<OtaSpecialDayRule>) {
+        otaRules = rules
+    }
+
+    fun invalidateOtaOverrides() {
+        otaRules = emptyList()
+    }
 
     private data class LunarDate(val year: Int, val month: Int, val day: Int)
 
@@ -695,6 +752,37 @@ object SpecialDayResolver {
                 shortGreeting = "World Diabetes Day",
                 bannerMessage = "Consistent meal and medication timing helps keep blood glucose steadier through the day.",
                 notificationBody = "World Diabetes Day: small daily habits make a big difference for glucose balance.",
+            )
+        }
+
+        // 7b. OTA-delivered movable holidays, regional observances, and health campaigns
+        for (rule in otaRules) {
+            if (rule.month != month || rule.day != day) continue
+            if (rule.year != null && rule.year != year) continue
+            val regionMatches = rule.region.equals("GLOBAL", ignoreCase = true) ||
+                region == SpecialDayRegion.AUTO ||
+                rule.region.equals(region.code, ignoreCase = true)
+            if (!regionMatches) continue
+            val kw = rule.matchKeywordsRegex?.trim()
+            if (!kw.isNullOrEmpty()) {
+                val matched = runCatching { Regex(kw, RegexOption.IGNORE_CASE).containsMatchIn(haystack) }
+                    .getOrDefault(false)
+                if (!matched) continue
+            }
+            val cat = runCatching { SpecialDayCategory.valueOf(rule.category.trim().uppercase(Locale.ROOT)) }
+                .getOrDefault(SpecialDayCategory.HEALTH_AWARENESS)
+            val tone = runCatching { SpecialDayTone.valueOf(rule.tone.trim().uppercase(Locale.ROOT)) }
+                .getOrDefault(SpecialDayTone.SAPPHIRE)
+            events += SpecialDayEvent(
+                id = "${rule.id}_$year",
+                title = rule.title,
+                emoji = rule.emoji,
+                category = cat,
+                tone = tone,
+                shortGreeting = rule.shortGreeting,
+                bannerMessage = rule.bannerMessage,
+                notificationBody = rule.notificationBody,
+                isPublicHolidayClosure = rule.isPublicHolidayClosure,
             )
         }
 

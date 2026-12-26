@@ -14,6 +14,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,8 +26,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,7 +50,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -70,6 +76,8 @@ import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
 import com.dawainnovation.lens.core.network.DawaApiService
+import com.dawainnovation.lens.core.ota.RemoteAppConfig
+import com.dawainnovation.lens.core.ota.RemoteConfigStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import com.dawainnovation.lens.core.updater.AppInstallEvent
@@ -78,6 +86,7 @@ import com.dawainnovation.lens.core.updater.AppUpdateProgress
 import com.dawainnovation.lens.core.updater.AppUpdateRelease
 import com.dawainnovation.lens.core.updater.AppUpdateUiState
 import com.dawainnovation.lens.core.updater.NativeAppUpdater
+import com.dawainnovation.lens.core.updater.UpdateReleaseMatcher
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeLocationManager
 import com.dawainnovation.lens.core.util.NativeMapsNavigationManager
@@ -155,6 +164,7 @@ class AppShellViewModel @Inject constructor(
     val pdfGenerator: NativePdfReportGenerator,
     val appUpdater: NativeAppUpdater,
     val screenCache: ScreenDataCache,
+    val remoteConfigStore: RemoteConfigStore,
 ) : ViewModel() {
 
     private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Hidden)
@@ -455,6 +465,8 @@ fun DawaAppShell(
     }
     val prefs = prefsLoaded!!
     val currentUserId by shellViewModel.repository.currentUserId.collectAsState()
+    val remoteConfig by shellViewModel.remoteConfigStore.config.collectAsState()
+    var dismissedBannerText by rememberSaveable { mutableStateOf<String?>(null) }
 
     val startDestination = remember {
         when {
@@ -663,6 +675,22 @@ fun DawaAppShell(
                 ShellPatientBanner(
                     selectedPatientId = prefs.selectedPatientId,
                     repository = shellViewModel.repository,
+                )
+                ShellRemoteConfigBanner(
+                    config = remoteConfig,
+                    dismissedBannerText = dismissedBannerText,
+                    onDismissBanner = { text -> dismissedBannerText = text },
+                    onTapUpdate = {
+                        shellViewModel.checkForUpdateOnLaunch(initialDelayMs = 0L)
+                    },
+                    onOpenUrl = { url ->
+                        val parsed = runCatching { Uri.parse(url) }.getOrNull()
+                        if (parsed != null && parsed.scheme.equals("https", ignoreCase = true)) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, parsed))
+                            }
+                        }
+                    },
                 )
             }
 
@@ -913,12 +941,14 @@ fun DawaAppShell(
             }
         }
 
-        // Floating DawaGPT Orb (bottom-right above dock)
-        DawaGPTFloatingOrb(
-            currentRoute = currentRoute,
-            onClick = { dawaGptViewModel.open(currentRoute.substringBefore("?")) },
-            modifier = Modifier.align(Alignment.BottomEnd),
-        )
+        // Floating DawaGPT Orb (bottom-right above dock) — respects remote kill-switch
+        if (remoteConfig.features.dawaGptEnabled) {
+            DawaGPTFloatingOrb(
+                currentRoute = currentRoute,
+                onClick = { dawaGptViewModel.open(currentRoute.substringBefore("?")) },
+                modifier = Modifier.align(Alignment.BottomEnd),
+            )
+        }
 
         // Floating Frosted Capsule Bottom Dock with 3-tier live liquid-glass backdrop blur
         ShellBottomDock(
@@ -1099,4 +1129,86 @@ private fun ShellUpdateModal(
         onManualInstallFallback = { shellViewModel.triggerActionViewInstallFromCurrentState() },
         onDismiss = { shellViewModel.dismissUpdateModal() },
     )
+}
+
+@Composable
+private fun ShellRemoteConfigBanner(
+    config: RemoteAppConfig,
+    dismissedBannerText: String?,
+    onDismissBanner: (String) -> Unit,
+    onTapUpdate: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+) {
+    val palette = DawaTheme.palette
+    val requiresUpdate = !config.minSupportedAppVersion.isNullOrBlank() &&
+        UpdateReleaseMatcher.isNewerVersion(config.minSupportedAppVersion, BuildConfig.VERSION_NAME)
+
+    val (message, isDismissible, onClick) = when {
+        config.maintenanceMode -> Triple(
+            config.maintenanceMessage?.takeIf { it.isNotBlank() }
+                ?: "Cloud features are temporarily under maintenance. Offline features remain available.",
+            false,
+            null,
+        )
+        requiresUpdate -> Triple(
+            "App update available (${config.minSupportedAppVersion}+ required for all features). Tap to check for update.",
+            false,
+            onTapUpdate,
+        )
+        !config.announcementBanner.isNullOrBlank() && config.announcementBanner != dismissedBannerText -> {
+            val text = config.announcementBanner.trim()
+            val url = config.announcementUrl?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
+            Triple(text, true, url?.let { target -> { onOpenUrl(target) } })
+        }
+        else -> return
+    }
+
+    val containerColor = if (config.maintenanceMode || requiresUpdate) {
+        palette.destructive.copy(alpha = 0.12f)
+    } else {
+        palette.primary.copy(alpha = 0.10f)
+    }
+    val contentColor = if (config.maintenanceMode || requiresUpdate) {
+        palette.destructive
+    } else {
+        palette.primary
+    }
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = message,
+                color = contentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (isDismissible) {
+                Text(
+                    text = "✕",
+                    color = contentColor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable { onDismissBanner(message) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
 }

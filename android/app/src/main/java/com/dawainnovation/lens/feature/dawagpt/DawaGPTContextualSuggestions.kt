@@ -1,11 +1,26 @@
 package com.dawainnovation.lens.feature.dawagpt
 
+import android.content.Context
 import com.dawainnovation.lens.core.data.model.AIAction
 import com.dawainnovation.lens.core.data.model.ChatMessage
 import com.dawainnovation.lens.core.data.model.Medicine
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.util.Locale
+
+@Serializable
+data class OtaSuggestionTopic(
+    val regex: String,
+    val suggestions: List<String>,
+)
+
+@Serializable
+data class OtaSuggestionsPayload(
+    val topics: List<OtaSuggestionTopic> = emptyList(),
+)
 
 /**
  * Conversation-aware prompt suggestion engine for DawaGPT (Android Kotlin).
@@ -15,6 +30,44 @@ import java.util.Locale
  * - Deprioritizes prompts already offered in earlier assistant turns so chips evolve every turn
  */
 object DawaGPTContextualSuggestions {
+
+    const val OTA_ASSET_PATH = "data/dawagpt_suggestions.json"
+
+    private val otaJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    @Volatile
+    private var otaTopics: List<TopicPattern> = emptyList()
+
+    fun loadOtaOverrides(context: Context) {
+        if (!OtaAssetStore.hasOtaOverride(context, OTA_ASSET_PATH)) {
+            otaTopics = emptyList()
+            return
+        }
+        runCatching {
+            val raw = OtaAssetStore.readTextAsset(context, OTA_ASSET_PATH)
+            val payload = otaJson.decodeFromString<OtaSuggestionsPayload>(raw)
+            otaTopics = payload.topics.mapNotNull { t ->
+                val re = runCatching { Regex(t.regex, RegexOption.IGNORE_CASE) }.getOrNull() ?: return@mapNotNull null
+                val clean = t.suggestions.filter { it.isNotBlank() }
+                if (clean.isEmpty()) null else TopicPattern(re, clean)
+            }
+        }.onFailure {
+            OtaAssetStore.clearCorruptOverride(context, OTA_ASSET_PATH)
+            otaTopics = emptyList()
+        }
+    }
+
+    fun setOtaTopicsForTest(topics: List<OtaSuggestionTopic>) {
+        otaTopics = topics.mapNotNull { t ->
+            val re = runCatching { Regex(t.regex, RegexOption.IGNORE_CASE) }.getOrNull() ?: return@mapNotNull null
+            val clean = t.suggestions.filter { it.isNotBlank() }
+            if (clean.isEmpty()) null else TopicPattern(re, clean)
+        }
+    }
+
+    fun invalidateOtaOverrides() {
+        otaTopics = emptyList()
+    }
 
     private val GENERIC_BOILERPLATE_PATTERNS = listOf(
         Regex("^check medications$", RegexOption.IGNORE_CASE),
@@ -532,13 +585,14 @@ object DawaGPTContextualSuggestions {
         if (latestMeds.isNotEmpty()) {
             pool += medicationSuggestions(mergedMeds, latestNorm)
         }
-        for (p in SYMPTOM_PATTERNS) {
+        val activeSymptomPatterns = if (otaTopics.isEmpty()) SYMPTOM_PATTERNS else otaTopics + SYMPTOM_PATTERNS
+        for (p in activeSymptomPatterns) {
             if (p.regex.containsMatchIn(latestNorm)) pool += p.suggestions
         }
         if (earlierMeds.isNotEmpty()) {
             pool += medicationSuggestions(earlierMeds, combinedNorm)
         }
-        for (p in SYMPTOM_PATTERNS) {
+        for (p in activeSymptomPatterns) {
             if (p.regex.containsMatchIn(earlierNorm)) pool += p.suggestions
         }
         for (p in DIET_PATTERNS) {

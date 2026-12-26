@@ -4,11 +4,19 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.dawainnovation.lens.BuildConfig
+import com.dawainnovation.lens.adherence.EngagementQuotesCatalog
+import com.dawainnovation.lens.core.data.cache.MapAssetCache
+import com.dawainnovation.lens.core.ml.EastAfricanDosageParser
 import com.dawainnovation.lens.core.ml.EdgeHtrEngine
+import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
+import com.dawainnovation.lens.core.util.SpecialDayResolver
 import com.dawainnovation.lens.feature.clinical.FoodDrugCsvEngine
 import com.dawainnovation.lens.feature.clinical.TravelDraRegistry
+import com.dawainnovation.lens.feature.dashboard.WellnessPulseQuoteStore
+import com.dawainnovation.lens.feature.dawagpt.DawaGPTContextualSuggestions
 import com.dawainnovation.lens.feature.pharmacy.NdaPharmacyService
+import com.dawainnovation.lens.ui.components.invalidateDawaAssetBitmapCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -32,6 +40,7 @@ class OtaSyncManager @Inject constructor(
     private val remoteConfigStore: RemoteConfigStore,
     private val edgeHtrEngine: EdgeHtrEngine,
     private val ndaPharmacyService: NdaPharmacyService,
+    private val nativeSearchEngine: NativeSearchEngine,
 ) {
     private val syncMutex = Mutex()
 
@@ -163,6 +172,35 @@ class OtaSyncManager @Inject constructor(
         }
         if ("htr_model_onnx" in updatedKeys || "htr_model_meta" in updatedKeys) {
             edgeHtrEngine.invalidateSession()
+        }
+        if ("map_uganda_boundary" in updatedKeys || "map_world_land" in updatedKeys) {
+            MapAssetCache.invalidateCache()
+        }
+        if (updatedKeys.any { it.startsWith("img_") }) {
+            invalidateDawaAssetBitmapCache()
+        }
+        if ("engagement_quotes" in updatedKeys) {
+            EngagementQuotesCatalog.invalidateOtaOverrides()
+            EngagementQuotesCatalog.loadOtaOverrides(context)
+        }
+        if ("wellness_pulse_quotes" in updatedKeys) {
+            WellnessPulseQuoteStore.invalidateOtaOverrides()
+            WellnessPulseQuoteStore.loadOtaOverrides(context)
+        }
+        if ("special_days_extra" in updatedKeys) {
+            SpecialDayResolver.invalidateOtaOverrides()
+            SpecialDayResolver.loadOtaOverrides(context)
+        }
+        if ("dawagpt_suggestions" in updatedKeys) {
+            DawaGPTContextualSuggestions.invalidateOtaOverrides()
+            DawaGPTContextualSuggestions.loadOtaOverrides(context)
+        }
+        if ("dosage_shorthand_extra" in updatedKeys) {
+            EastAfricanDosageParser.invalidateOtaOverrides()
+            EastAfricanDosageParser.loadOtaOverrides(context)
+        }
+        if ("emlu_lexicon_delta" in updatedKeys) {
+            nativeSearchEngine.invalidateOtaLexicon()
         }
     }
 

@@ -1,6 +1,14 @@
 package com.dawainnovation.lens.core.ota
 
+import com.dawainnovation.lens.core.ml.EastAfricanDosageParser
+import com.dawainnovation.lens.core.ml.OtaShorthandRule
+import com.dawainnovation.lens.core.util.OtaSpecialDayRule
+import com.dawainnovation.lens.core.util.SpecialDayRegion
+import com.dawainnovation.lens.core.util.SpecialDayResolver
+import com.dawainnovation.lens.feature.dawagpt.DawaGPTContextualSuggestions
+import com.dawainnovation.lens.feature.dawagpt.OtaSuggestionTopic
 import kotlinx.serialization.json.Json
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -106,5 +114,113 @@ class OtaPolicyAndModelsTest {
         assertEquals(12, manifest.config.tunables.otaSyncIntervalHours)
         assertEquals(1, manifest.assets.size)
         assertEquals("nda_pharmacies", manifest.assets[0].key)
+    }
+
+    @Test
+    fun `SpecialDayResolver evaluates OTA special day rules`() {
+        try {
+            SpecialDayResolver.setOtaRulesForTest(
+                listOf(
+                    OtaSpecialDayRule(
+                        id = "ug_immunization_drive",
+                        month = 7,
+                        day = 15,
+                        year = 2026,
+                        region = "UG",
+                        title = "National Immunization Drive",
+                        emoji = "💉",
+                        category = "HEALTH_AWARENESS",
+                        tone = "EMERALD",
+                        shortGreeting = "Immunization Drive",
+                        bannerMessage = "Visit your nearest NDA facility.",
+                        notificationBody = "National Immunization Drive is today.",
+                    ),
+                    OtaSpecialDayRule(
+                        id = "keyword_only_campaign",
+                        month = 7,
+                        day = 15,
+                        region = "GLOBAL",
+                        title = "Asthma Care Check",
+                        shortGreeting = "Asthma Check",
+                        bannerMessage = "Check inhaler count.",
+                        notificationBody = "Asthma Care Check.",
+                        matchKeywordsRegex = "asthma|salbutamol",
+                    ),
+                ),
+            )
+            val july15 = Calendar.getInstance().apply {
+                set(2026, Calendar.JULY, 15, 9, 0, 0)
+            }.timeInMillis
+
+            val unmatched = SpecialDayResolver.collectAllEventsForDate(
+                dateMillis = july15,
+                region = SpecialDayRegion.UG,
+                conditions = emptyList(),
+                medicineNames = listOf("Paracetamol"),
+            )
+            assertTrue(unmatched.any { it.id == "ug_immunization_drive_2026" })
+            assertFalse(unmatched.any { it.id == "keyword_only_campaign_2026" })
+
+            val matched = SpecialDayResolver.collectAllEventsForDate(
+                dateMillis = july15,
+                region = SpecialDayRegion.UG,
+                conditions = listOf("Asthma"),
+                medicineNames = listOf("Salbutamol"),
+            )
+            assertTrue(matched.any { it.id == "keyword_only_campaign_2026" })
+        } finally {
+            SpecialDayResolver.invalidateOtaOverrides()
+        }
+    }
+
+    @Test
+    fun `EastAfricanDosageParser applies OTA custom shorthand rules and keeps confirmation`() {
+        try {
+            EastAfricanDosageParser.setOtaRulesForTest(
+                listOf(
+                    OtaShorthandRule(
+                        code = "EOD",
+                        timesPerDay = 1,
+                        intervalHours = 48,
+                        slots = listOf("morning"),
+                        label = "every other day",
+                    ),
+                ),
+            )
+            val parsed = EastAfricanDosageParser.parse("Warfarin 5mg EOD")
+            assertEquals("5mg", parsed.strength)
+            assertEquals("EOD", parsed.shorthandCode)
+            assertEquals(48, parsed.intervalHours)
+            assertEquals("EOD (every other day)", parsed.frequencyLabel)
+            assertTrue(parsed.requiresConfirmation)
+        } finally {
+            EastAfricanDosageParser.invalidateOtaOverrides()
+        }
+    }
+
+    @Test
+    fun `DawaGPTContextualSuggestions prioritizes OTA topic rules`() {
+        try {
+            DawaGPTContextualSuggestions.setOtaTopicsForTest(
+                listOf(
+                    OtaSuggestionTopic(
+                        regex = "\\btyphoid\\b",
+                        suggestions = listOf(
+                            "How long is typhoid treatment?",
+                            "Best hygiene tips during typhoid recovery",
+                        ),
+                    ),
+                ),
+            )
+            val chips = DawaGPTContextualSuggestions.generate(
+                userQuery = "I was diagnosed with typhoid today",
+                assistantText = "Complete your full antibiotic course.",
+                medicines = emptyList(),
+                currentRoute = "dashboard",
+            )
+            assertTrue(chips.any { it.contains("typhoid", ignoreCase = true) })
+        } finally {
+            DawaGPTContextualSuggestions.invalidateOtaOverrides()
+        }
     }
 }

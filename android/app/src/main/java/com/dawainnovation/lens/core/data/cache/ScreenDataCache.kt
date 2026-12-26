@@ -1,6 +1,7 @@
 package com.dawainnovation.lens.core.data.cache
 
 import android.content.Context
+import com.dawainnovation.lens.core.ota.OtaAssetStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -18,14 +19,32 @@ object MapAssetCache {
     @Volatile
     private var ugandaBoundaryJson: String? = null
 
+    fun invalidateCache() {
+        worldLandJson = null
+        ugandaBoundaryJson = null
+    }
+
+    private fun readMapAssetWithFallback(context: Context, assetPath: String): String? {
+        val appCtx = context.applicationContext
+        val hadOtaOverride = OtaAssetStore.hasOtaOverride(appCtx, assetPath)
+        val primary = runCatching {
+            OtaAssetStore.openAsset(appCtx, assetPath).bufferedReader().use { it.readText() }
+        }.getOrNull()
+        if (!primary.isNullOrBlank()) return primary
+        if (hadOtaOverride) {
+            OtaAssetStore.clearCorruptOverride(appCtx, assetPath)
+            return runCatching {
+                appCtx.assets.open(assetPath).bufferedReader().use { it.readText() }
+            }.getOrNull()
+        }
+        return primary
+    }
+
     suspend fun getWorldLandJson(context: Context): String? {
         worldLandJson?.let { return it }
         return withContext(Dispatchers.IO) {
-            worldLandJson ?: runCatching {
-                context.applicationContext.assets.open("maps/worldLand.json")
-                    .bufferedReader()
-                    .use { it.readText() }
-            }.getOrNull()?.also { worldLandJson = it }
+            worldLandJson ?: readMapAssetWithFallback(context, "maps/worldLand.json")
+                ?.also { worldLandJson = it }
         }
     }
 
@@ -34,11 +53,8 @@ object MapAssetCache {
     suspend fun getUgandaBoundaryJson(context: Context): String {
         ugandaBoundaryJson?.let { return it }
         return withContext(Dispatchers.IO) {
-            ugandaBoundaryJson ?: runCatching {
-                context.applicationContext.assets.open("maps/ugandaBoundary.json")
-                    .bufferedReader()
-                    .use { it.readText() }
-            }.getOrDefault(EMPTY_FEATURE_COLLECTION).also { ugandaBoundaryJson = it }
+            ugandaBoundaryJson ?: (readMapAssetWithFallback(context, "maps/ugandaBoundary.json")
+                ?: EMPTY_FEATURE_COLLECTION).also { ugandaBoundaryJson = it }
         }
     }
 

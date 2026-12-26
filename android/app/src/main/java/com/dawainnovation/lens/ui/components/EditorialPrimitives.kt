@@ -3,6 +3,7 @@ package com.dawainnovation.lens.ui.components
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import com.dawainnovation.lens.core.ota.OtaAssetStore
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -701,17 +702,40 @@ private fun normalizeDawaAssetPath(assetPath: String): String =
         .removePrefix("/")
 
 /**
+ * Clears cached decoded asset bitmaps so newly synced OTA `.webp` images appear immediately.
+ */
+fun invalidateDawaAssetBitmapCache(assetPath: String? = null) {
+    if (assetPath == null) {
+        dawaAssetBitmapCache.evictAll()
+    } else {
+        dawaAssetBitmapCache.remove(normalizeDawaAssetPath(assetPath))
+    }
+}
+
+/**
  * Synchronous cache lookup or decode for critical Frame-0 bundled APK assets (e.g. splash logo).
+ * Prefers a verified OTA override from `OtaAssetStore` and falls back to the APK asset on error.
  * Safe to invoke from a high-priority background pre-warm thread in `Application.onCreate()`.
  */
 fun preloadDawaAssetSync(context: Context, assetPath: String): ImageBitmap? {
     val normalized = normalizeDawaAssetPath(assetPath)
     dawaAssetBitmapCache.get(normalized)?.let { return it }
-    return runCatching {
-        context.assets.open(normalized).use { stream ->
+    val hadOtaOverride = OtaAssetStore.hasOtaOverride(context, normalized)
+    val decoded = runCatching {
+        OtaAssetStore.openAsset(context, normalized).use { stream ->
             BitmapFactory.decodeStream(stream)?.asImageBitmap()
         }
-    }.getOrNull()?.also { dawaAssetBitmapCache.put(normalized, it) }
+    }.getOrNull() ?: if (hadOtaOverride) {
+        OtaAssetStore.clearCorruptOverride(context, normalized)
+        runCatching {
+            context.assets.open(normalized).use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()
+    } else {
+        null
+    }
+    return decoded?.also { dawaAssetBitmapCache.put(normalized, it) }
 }
 
 /**

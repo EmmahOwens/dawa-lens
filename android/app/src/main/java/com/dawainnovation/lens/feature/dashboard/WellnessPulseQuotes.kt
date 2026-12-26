@@ -3,11 +3,20 @@ package com.dawainnovation.lens.feature.dashboard
 import android.content.Context
 import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.ota.OtaAssetStore
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.util.Calendar
 import kotlin.math.roundToInt
 
 internal const val WELLNESS_PULSE_PREFS_NAME = "dawa_wellness_pulse"
 internal const val WELLNESS_PULSE_STORAGE_KEY = "dawa_wellness_pulse_index"
+internal const val WELLNESS_PULSE_OTA_ASSET_PATH = "data/wellness_pulse_quotes.json"
+
+@Serializable
+internal data class WellnessPulseOtaPayload(
+    val quotes: List<String> = emptyList(),
+)
 
 internal val WELLNESS_PULSE_QUOTES: List<String> = listOf(
     "Consistency is your greatest superpower, {name}.",
@@ -93,18 +102,44 @@ internal fun formatWellnessPulseQuote(template: String, name: String?): String {
 }
 
 internal object WellnessPulseQuoteStore {
+    private val otaJson = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    @Volatile
+    private var otaQuotes: List<String>? = null
+
     @Volatile
     private var sessionIndex: Int? = null
 
+    fun loadOtaOverrides(context: Context) {
+        if (!OtaAssetStore.hasOtaOverride(context, WELLNESS_PULSE_OTA_ASSET_PATH)) {
+            otaQuotes = null
+            return
+        }
+        runCatching {
+            val raw = OtaAssetStore.readTextAsset(context, WELLNESS_PULSE_OTA_ASSET_PATH)
+            val parsed = otaJson.decodeFromString<WellnessPulseOtaPayload>(raw)
+            otaQuotes = parsed.quotes.filter { it.isNotBlank() }.takeIf { it.isNotEmpty() }
+        }.onFailure {
+            OtaAssetStore.clearCorruptOverride(context, WELLNESS_PULSE_OTA_ASSET_PATH)
+            otaQuotes = null
+        }
+    }
+
+    fun invalidateOtaOverrides() {
+        otaQuotes = null
+        sessionIndex = null
+    }
+
     fun getSessionQuote(context: Context, userName: String?): String {
-        val total = WELLNESS_PULSE_QUOTES.size
+        val activeQuotes = otaQuotes?.takeIf { it.isNotEmpty() } ?: WELLNESS_PULSE_QUOTES
+        val total = activeQuotes.size
         if (total == 0) {
             return "Wellness is a daily journey of small, positive habits."
         }
 
         val activeIndex = sessionIndex
         if (activeIndex != null && activeIndex in 0 until total) {
-            return formatWellnessPulseQuote(WELLNESS_PULSE_QUOTES[activeIndex], userName)
+            return formatWellnessPulseQuote(activeQuotes[activeIndex], userName)
         }
 
         return runCatching {
@@ -114,9 +149,9 @@ internal object WellnessPulseQuoteStore {
             val nextIndex = (currentIndex + 1) % total
             prefs.edit().putInt(WELLNESS_PULSE_STORAGE_KEY, nextIndex).apply()
             sessionIndex = currentIndex
-            formatWellnessPulseQuote(WELLNESS_PULSE_QUOTES[currentIndex], userName)
+            formatWellnessPulseQuote(activeQuotes[currentIndex], userName)
         }.getOrElse {
-            formatWellnessPulseQuote(WELLNESS_PULSE_QUOTES[0], userName)
+            formatWellnessPulseQuote(activeQuotes[0], userName)
         }
     }
 
