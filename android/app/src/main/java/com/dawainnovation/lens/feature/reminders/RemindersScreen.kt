@@ -32,7 +32,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
+import com.dawainnovation.lens.adherence.SoundPrefsReader
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -793,6 +796,17 @@ fun RemindersScreen(
                             )
                         }
                     },
+                    onSnooze = {
+                        scope.launch {
+                            repository.snoozeReminder(rem, rem.snoozeMinutes ?: prefs.defaultSnoozeMinutes)
+                        }
+                    },
+                    onUndoLog = { logId ->
+                        scope.launch { repository.deleteDoseLog(logId) }
+                    },
+                    onTakeLate = { missedLogId, slotIso ->
+                        scope.launch { repository.recoverMissedDose(rem, missedLogId, slotIso) }
+                    },
                     onEdit = { onEditReminder(rem.id) },
                     onDelete = { deleteTarget = rem },
                 )
@@ -953,6 +967,9 @@ private fun ReminderCardItem(
     todayPrefix: String,
     onToggle: (Boolean) -> Unit,
     onLogAction: (action: String, scheduledIso: String) -> Unit,
+    onSnooze: () -> Unit = {},
+    onUndoLog: (String) -> Unit = {},
+    onTakeLate: (String, String) -> Unit = { _, _ -> },
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -977,17 +994,33 @@ private fun ReminderCardItem(
         computeDisplayTimesAndShift(reminder, baseTimes, doseLogs)
     }
 
-    val repeatText = remember(reminder.repeatSchedule, reminder.repeatDays, baseTimes.size) {
+    val repeatText = remember(reminder) {
         when (reminder.repeatSchedule) {
             "daily" -> "Every day"
             "once" -> "One time"
+            "interval" -> "Every ${reminder.intervalDays ?: 2} days"
+            "cyclic" -> "${reminder.cycleOnDays ?: 21}d on / ${reminder.cycleOffDays ?: 7}d off"
+            "as_needed" -> {
+                val cap = reminder.prnMaxDailyDoses?.let { " · max $it/day" }.orEmpty()
+                "As needed (PRN)$cap"
+            }
             "weekly", "custom" -> {
                 val base = if (baseTimes.size > 1) "${baseTimes.size} times a day" else "Custom"
-                val daysStr = reminder.repeatDays?.joinToString(", ") { DAY_LABELS.getOrElse(it) { "" } }
+                val daysStr = reminder.repeatDays?.sorted()?.joinToString(" · ") { DAY_LABELS.getOrElse(it) { "" } }
                 if (!daysStr.isNullOrBlank()) "$base ($daysStr)" else base
             }
             else -> reminder.repeatSchedule
         }
+    }
+    val prnStatus = remember(reminder, doseLogs) {
+        if (reminder.repeatSchedule == "as_needed") ScheduleLogic.evaluatePrnStatus(reminder, doseLogs) else null
+    }
+    val mealLabel = when (reminder.mealTiming) {
+        "before_meal" -> "Before meal"
+        "with_meal" -> "With meal"
+        "after_meal" -> "After meal"
+        "empty_stomach" -> "Empty stomach"
+        else -> null
     }
 
     var menuOpen by remember { mutableStateOf(false) }
@@ -1242,8 +1275,94 @@ private fun ReminderCardItem(
                     }
                 }
 
-                // Today's Per-Slot Dose Status Pills + 1-Tap Take on Pending Slots
-                if (baseTimes.isNotEmpty()) {
+                // Regimen Metadata Chips (Meal Timing, Course End, Snooze)
+                if (mealLabel != null || !reminder.endDate.isNullOrBlank() || reminder.snoozeMinutes != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (mealLabel != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = sky.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, sky.copy(alpha = 0.25f)),
+                            ) {
+                                Text(
+                                    text = mealLabel,
+                                    style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = sky),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        if (!reminder.endDate.isNullOrBlank()) {
+                            Surface(
+                                shape = CircleShape,
+                                color = amber.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, amber.copy(alpha = 0.25f)),
+                            ) {
+                                Text(
+                                    text = "Ends ${reminder.endDate}",
+                                    style = typo.caption.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium, color = amber),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                        if (reminder.snoozeMinutes != null) {
+                            Surface(
+                                shape = CircleShape,
+                                color = palette.secondary,
+                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.6f)),
+                            ) {
+                                Text(
+                                    text = "Snooze ${reminder.snoozeMinutes}m",
+                                    style = typo.caption.copy(fontSize = 10.sp, color = palette.mutedForeground),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // PRN ("As Needed") Logging Control OR Per-Slot Dose Pills with Snooze / Take Late / Undo
+                if (reminder.repeatSchedule == "as_needed" && prnStatus != null) {
+                    val cooldownMins = prnStatus.nextAllowedAtMillis?.let {
+                        ((it - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("${prnStatus.dosesTakenToday}")
+                                if (prnStatus.maxDailyDoses != null) append("/${prnStatus.maxDailyDoses}")
+                                append(" taken today")
+                                if (cooldownMins != null) append(" · next in ${cooldownMins}m")
+                            },
+                            style = typo.caption.copy(fontSize = 11.5.sp, color = palette.mutedForeground),
+                        )
+                        Surface(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(enabled = reminder.enabled && prnStatus.canTakeNow) {
+                                    onLogAction("taken", ScheduleLogic.nowIso())
+                                },
+                            shape = CircleShape,
+                            color = if (prnStatus.canTakeNow && reminder.enabled) emerald else palette.muted,
+                        ) {
+                            Text(
+                                text = if (prnStatus.canTakeNow) "Log PRN Dose" else "Limit / Cooldown",
+                                style = typo.caption.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (prnStatus.canTakeNow && reminder.enabled) Color.White else palette.mutedForeground,
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                } else if (baseTimes.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1282,7 +1401,7 @@ private fun ReminderCardItem(
                             Surface(
                                 modifier = Modifier
                                     .clip(CircleShape)
-                                    .clickable(enabled = act == null && reminder.enabled) {
+                                    .clickable(enabled = (act == null || act == "snoozed") && reminder.enabled) {
                                         onLogAction("taken", todaySlotIso(slotTime))
                                     },
                                 shape = CircleShape,
@@ -1317,6 +1436,52 @@ private fun ReminderCardItem(
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            if (act == "missed" && matchedLog != null && reminder.enabled) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onTakeLate(matchedLog.id, todaySlotIso(slotTime)) },
+                                    shape = CircleShape,
+                                    color = palette.primary,
+                                ) {
+                                    Text(
+                                        text = "Take Late",
+                                        style = typo.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
+                                }
+                            } else if (act in listOf("taken", "skipped") && matchedLog != null) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onUndoLog(matchedLog.id) },
+                                    shape = CircleShape,
+                                    color = palette.secondary,
+                                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f)),
+                                ) {
+                                    Text(
+                                        text = "Undo",
+                                        style = typo.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = palette.mutedForeground),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    )
+                                }
+                            } else if (act == null && reminder.enabled) {
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onSnooze() },
+                                    shape = CircleShape,
+                                    color = sky.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, sky.copy(alpha = 0.30f)),
+                                ) {
+                                    Text(
+                                        text = "Snooze",
+                                        style = typo.caption.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = sky),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     )
                                 }
                             }
@@ -1494,10 +1659,48 @@ fun AddReminderScreen(
             when {
                 existing == null -> if (timeSlots.size > 1) "custom" else "daily"
                 existing.repeatSchedule == "daily" && timeSlots.size > 1 -> "custom"
-                existing.repeatSchedule in listOf("once", "daily", "custom") -> existing.repeatSchedule
+                existing.repeatSchedule in listOf("once", "daily", "weekly", "custom", "interval", "cyclic", "as_needed") -> existing.repeatSchedule
                 else -> if (timeSlots.size > 1) "custom" else "daily"
             }
         )
+    }
+    var selectedDays by remember(existing) {
+        mutableStateOf(existing?.repeatDays?.toSet() ?: emptySet())
+    }
+    var intervalDaysInput by remember(existing) {
+        mutableStateOf((existing?.intervalDays ?: 2).toString())
+    }
+    var cycleOnInput by remember(existing) {
+        mutableStateOf((existing?.cycleOnDays ?: 21).toString())
+    }
+    var cycleOffInput by remember(existing) {
+        mutableStateOf((existing?.cycleOffDays ?: 7).toString())
+    }
+    var cycleStartDate by remember(existing) {
+        mutableStateOf(
+            existing?.cycleStartDate ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        )
+    }
+    var startDate by remember(existing) {
+        mutableStateOf(existing?.startDate.orEmpty())
+    }
+    var endDate by remember(existing) {
+        mutableStateOf(existing?.endDate.orEmpty())
+    }
+    var prnMaxDailyInput by remember(existing) {
+        mutableStateOf((existing?.prnMaxDailyDoses ?: 4).toString())
+    }
+    var prnMinIntervalInput by remember(existing) {
+        mutableStateOf((existing?.prnMinIntervalHours ?: 4.0).let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() })
+    }
+    var mealTiming by remember(existing) {
+        mutableStateOf(existing?.mealTiming.orEmpty())
+    }
+    var customChimeId by remember(existing) {
+        mutableStateOf(existing?.customChimeId.orEmpty())
+    }
+    var snoozeMinutesOverride by remember(existing) {
+        mutableStateOf(existing?.snoozeMinutes)
     }
     var colorKey by remember(existing) { mutableStateOf(existing?.color ?: "blue") }
     var iconKey by remember(existing) { mutableStateOf(existing?.icon ?: "pill") }
@@ -1959,7 +2162,8 @@ fun AddReminderScreen(
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 EditorialEyebrow(index = "03", label = "Schedule & Timing", dotColor = Color(0xFF6366F1))
 
-                // Block 1: Time / Scheduled Times
+                // Block 1: Time / Scheduled Times (hidden for PRN "as_needed")
+                AnimatedVisibility(visible = repeatSchedule != "as_needed") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
@@ -2010,8 +2214,9 @@ fun AddReminderScreen(
                         }
                     }
                 }
+                }
 
-                // Block 2: Repeat Schedule (ONCE / DAILY / FREQUENCY)
+                // Block 2: Repeat Schedule (Complex Regimen Modes)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Repeat Schedule",
@@ -2021,59 +2226,354 @@ fun AddReminderScreen(
                             color = palette.mutedForeground,
                         ),
                     )
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         listOf(
-                            "once" to "ONCE",
                             "daily" to "DAILY",
-                            "custom" to "FREQUENCY",
+                            "weekly" to "SPECIFIC DAYS",
+                            "custom" to "MULTI / FREQ",
+                            "interval" to "EVERY N DAYS",
+                            "cyclic" to "CYCLIC 21/7",
+                            "as_needed" to "AS NEEDED (PRN)",
+                            "once" to "ONCE",
                         ).forEach { (key, label) ->
                             val sel = repeatSchedule == key
                             Surface(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(46.dp)
+                                    .height(40.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
                                         repeatSchedule = key
-                                        if (key != "custom" && timeSlots.size > 1) {
-                                            timeSlots = listOf(timeSlots.first())
-                                        } else if (key == "custom" && timeSlots.size <= 1) {
+                                        if (key == "custom" && timeSlots.size <= 1) {
                                             timeSlots = ScheduleLogic.distributeScheduleTimes(
                                                 timeSlots.firstOrNull() ?: "08:00",
                                                 2,
                                             )
+                                        } else if (key in listOf("once", "daily", "interval", "cyclic") && timeSlots.size > 1) {
+                                            timeSlots = listOf(timeSlots.first())
                                         }
                                     },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (sel) palette.primary.copy(alpha = 0.10f) else palette.card,
+                                color = if (sel) palette.primary.copy(alpha = 0.12f) else palette.card,
                                 border = BorderStroke(
                                     width = if (sel) 1.25.dp else 1.dp,
-                                    color = if (sel) palette.primary.copy(alpha = 0.40f) else palette.border.copy(alpha = 0.70f),
+                                    color = if (sel) palette.primary.copy(alpha = 0.45f) else palette.border.copy(alpha = 0.70f),
                                 ),
                             ) {
                                 Box(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
                                         text = label,
                                         style = typo.labelMedium.copy(
-                                            fontSize = 11.sp,
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.7.sp,
+                                            letterSpacing = 0.5.sp,
                                             color = if (sel) palette.primary else palette.mutedForeground,
                                         ),
                                         maxLines = 1,
                                         softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                             }
                         }
                     }
+                }
+
+                // Day-of-Week Selector (unlocked for "weekly" and "custom")
+                AnimatedVisibility(visible = repeatSchedule == "weekly" || repeatSchedule == "custom") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Active Days (leave empty for every day)",
+                            style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            listOf(0 to "S", 1 to "M", 2 to "T", 3 to "W", 4 to "T", 5 to "F", 6 to "S").forEach { (dayIdx, label) ->
+                                val sel = dayIdx in selectedDays
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            selectedDays = if (sel) selectedDays - dayIdx else selectedDays + dayIdx
+                                        },
+                                    shape = CircleShape,
+                                    color = if (sel) palette.primary else palette.muted.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.7f)),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = label,
+                                            style = typo.labelMedium.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (sel) Color.White else palette.mutedForeground,
+                                            ),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Interval Days ("Every N Days")
+                AnimatedVisibility(visible = repeatSchedule == "interval") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Repeat Every N Days",
+                            style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf(2, 3, 4, 7, 14).forEach { d ->
+                                val sel = intervalDaysInput.toIntOrNull() == d
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { intervalDaysInput = d.toString() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (sel) palette.primary else palette.card,
+                                    border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.7f)),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("${d}d", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (sel) Color.White else palette.mutedForeground)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = intervalDaysInput,
+                            onValueChange = { intervalDaysInput = it.filter(Char::isDigit).take(3) },
+                            label = { Text("Custom interval (days)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // Cyclic Schedule ("21 on / 7 off")
+                AnimatedVisibility(visible = repeatSchedule == "cyclic") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Cyclic Regimen",
+                                style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                            )
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        cycleOnInput = "21"
+                                        cycleOffInput = "7"
+                                    },
+                                shape = CircleShape,
+                                color = palette.primary.copy(alpha = 0.12f),
+                            ) {
+                                Text(
+                                    "21 on / 7 off",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.primary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = cycleOnInput,
+                                onValueChange = { cycleOnInput = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Active days") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = cycleOffInput,
+                                onValueChange = { cycleOffInput = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Rest days") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = cycleStartDate,
+                            onValueChange = { cycleStartDate = it.take(10) },
+                            label = { Text("Cycle start date (YYYY-MM-DD)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+
+                // PRN ("As Needed") Settings
+                AnimatedVisibility(visible = repeatSchedule == "as_needed") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "As-Needed Safety Limits (No fixed alarms)",
+                            style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = prnMaxDailyInput,
+                                onValueChange = { prnMaxDailyInput = it.filter(Char::isDigit).take(2) },
+                                label = { Text("Max doses / day") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedTextField(
+                                value = prnMinIntervalInput,
+                                onValueChange = { prnMinIntervalInput = it.filter { c -> c.isDigit() || c == '.' }.take(4) },
+                                label = { Text("Min hours apart") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                // Course Duration, Meal Timing, Snooze & Custom Chime
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+                    Text(
+                        text = "Course Duration",
+                        style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val todayStr = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+                        listOf(0 to "Ongoing", 5 to "5d", 7 to "7d", 10 to "10d", 14 to "14d", 30 to "30d").forEach { (days, lbl) ->
+                            val isOngoing = days == 0 && endDate.isBlank()
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        if (days == 0) {
+                                            startDate = ""
+                                            endDate = ""
+                                        } else {
+                                            startDate = todayStr
+                                            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, days - 1) }
+                                            endDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+                                        }
+                                    },
+                                shape = CircleShape,
+                                color = if (isOngoing) palette.primary.copy(alpha = 0.14f) else palette.card,
+                                border = BorderStroke(1.dp, if (isOngoing) palette.primary else palette.border.copy(alpha = 0.7f)),
+                            ) {
+                                Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (isOngoing) palette.primary else palette.mutedForeground, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = startDate,
+                            onValueChange = { startDate = it.take(10) },
+                            label = { Text("Start (YYYY-MM-DD)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = endDate,
+                            onValueChange = { endDate = it.take(10) },
+                            label = { Text("End (YYYY-MM-DD)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+
+                    Text(
+                        text = "Meal Timing",
+                        style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(
+                            "" to "Any time",
+                            "before_meal" to "Before meal",
+                            "with_meal" to "With meal",
+                            "after_meal" to "After meal",
+                            "empty_stomach" to "Empty stomach",
+                        ).forEach { (k, lbl) ->
+                            val sel = mealTiming == k
+                            Surface(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { mealTiming = k },
+                                shape = CircleShape,
+                                color = if (sel) palette.primary else palette.card,
+                                border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.7f)),
+                            ) {
+                                Text(lbl, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (sel) Color.White else palette.mutedForeground, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "Snooze Override",
+                        style = typo.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = palette.mutedForeground),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(null to "Default", 5 to "5m", 10 to "10m", 15 to "15m", 30 to "30m", 60 to "60m").forEach { (mins, lbl) ->
+                            val sel = snoozeMinutesOverride == mins
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(34.dp)
+                                    .clip(CircleShape)
+                                    .clickable { snoozeMinutesOverride = mins },
+                                shape = CircleShape,
+                                color = if (sel) palette.primary else palette.card,
+                                border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.7f)),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(lbl, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else palette.mutedForeground, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+
+                    val chimeOptions = remember {
+                        listOf(DropdownOption(value = "", label = "Global Default Chime")) +
+                            SoundPrefsReader.AVAILABLE_SOUNDS.map { (id, label) -> DropdownOption(value = id, label = label) }
+                    }
+                    EditorialFilterDropdown(
+                        options = chimeOptions,
+                        selected = customChimeId,
+                        onSelect = { customChimeId = it },
+                        prefixLabel = "Chime",
+                        leadingIcon = DawaIcons.Bell,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
 
                 // Block 3: Frequency selector (1x..6x) revealed when FREQUENCY is selected
@@ -2391,9 +2891,24 @@ fun AddReminderScreen(
                             medicineId = resolvedMedId,
                             medicineName = medicineName.trim(),
                             dose = dose.trim(),
-                            time = timeSlots.joinToString(","),
+                            time = if (repeatSchedule == "as_needed") "" else timeSlots.joinToString(","),
                             repeatSchedule = repeatSchedule,
-                            repeatDays = null,
+                            repeatDays = if (repeatSchedule in listOf("weekly", "custom") && selectedDays.isNotEmpty()) {
+                                selectedDays.sorted()
+                            } else {
+                                null
+                            },
+                            startDate = startDate.trim().ifBlank { null },
+                            endDate = endDate.trim().ifBlank { null },
+                            intervalDays = if (repeatSchedule == "interval") intervalDaysInput.toIntOrNull()?.coerceIn(1, 365) ?: 2 else null,
+                            cycleOnDays = if (repeatSchedule == "cyclic") cycleOnInput.toIntOrNull()?.coerceIn(1, 90) ?: 21 else null,
+                            cycleOffDays = if (repeatSchedule == "cyclic") cycleOffInput.toIntOrNull()?.coerceIn(1, 90) ?: 7 else null,
+                            cycleStartDate = if (repeatSchedule == "cyclic") cycleStartDate.trim().ifBlank { null } else null,
+                            prnMaxDailyDoses = if (repeatSchedule == "as_needed") prnMaxDailyInput.toIntOrNull()?.coerceIn(1, 24) else null,
+                            prnMinIntervalHours = if (repeatSchedule == "as_needed") prnMinIntervalInput.toDoubleOrNull()?.coerceIn(0.5, 72.0) else null,
+                            mealTiming = mealTiming.trim().ifBlank { null },
+                            customChimeId = customChimeId.trim().ifBlank { null },
+                            snoozeMinutes = snoozeMinutesOverride,
                             notes = notes.trim().ifBlank { null },
                             enabled = existing?.enabled ?: true,
                             createdAt = existing?.createdAt.orEmpty(),

@@ -1,7 +1,24 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { Clock, CheckCircle2, ArrowRight } from "@/lib/icons";
+import { isSameDay, isTomorrow } from "date-fns";
 import { NextDoseInfo } from "@/services/reminderService";
+
+function formatNextDoseDateTime(scheduledAt: Date): string {
+  const timeStr = scheduledAt.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  if (isSameDay(scheduledAt, new Date())) return `Today · ${timeStr}`;
+  if (isTomorrow(scheduledAt)) return `Tomorrow · ${timeStr}`;
+  const dayStr = scheduledAt.toLocaleDateString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  });
+  return `${dayStr} · ${timeStr}`;
+}
 import { EDITORIAL_EASE, EditorialEyebrow } from "@/components/editorial/EditorialPrimitives";
 
 interface StatusHeroProps {
@@ -103,7 +120,7 @@ export function StatusHero({
                   <p className="text-[14px] sm:text-[15px] font-normal text-white/70 truncate">
                     <span className="text-white font-medium">{nextDose.reminder.medicineName}</span>
                     <span className="mx-2 text-white/30">·</span>
-                    <span className="editorial-tabular">{nextDose.reminder.time}</span>
+                    <span className="editorial-tabular">{formatNextDoseDateTime(nextDose.scheduledAt)}</span>
                   </p>
                 </>
               ) : (

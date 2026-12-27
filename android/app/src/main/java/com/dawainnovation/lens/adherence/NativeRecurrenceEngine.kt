@@ -11,7 +11,42 @@ object NativeRecurrenceEngine {
         val repeatDays: List<Int>? = null,
         val enabled: Boolean = true,
         val createdAt: Long = System.currentTimeMillis(),
+        val startDate: String? = null,
+        val endDate: String? = null,
+        val intervalDays: Int? = null,
+        val cycleOnDays: Int? = null,
+        val cycleOffDays: Int? = null,
+        val cycleStartDate: String? = null,
     )
+
+    internal fun parseLocalDateMillis(dateStr: String?): Long? {
+        if (dateStr.isNullOrBlank()) return null
+        val clean = dateStr.trim().take(10)
+        val parts = clean.split("-")
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        if (m !in 1..12 || d !in 1..31) return null
+        return Calendar.getInstance().apply {
+            set(y, m - 1, d, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+
+    internal fun startOfDayMillis(millis: Long): Long =
+        Calendar.getInstance().apply {
+            timeInMillis = millis
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+    internal fun daysBetweenLocalDays(startMillis: Long, targetMillis: Long): Int {
+        val diff = startOfDayMillis(targetMillis) - startOfDayMillis(startMillis)
+        return kotlin.math.round(diff / 86_400_000.0).toInt()
+    }
 
     data class TimeSlot(val hour: Int, val minute: Int)
 
@@ -33,13 +68,30 @@ object NativeRecurrenceEngine {
 
     fun computeNextOccurrence(reminder: ReminderSchedule, fromMillis: Long): Long? {
         if (!reminder.enabled) return null
+        val scheduleType = reminder.repeatSchedule.lowercase().trim().ifEmpty { "daily" }
+        if (scheduleType == "as_needed") return null
+
         val timeSlots = parseTimeSlots(reminder.time)
         if (timeSlots.isEmpty()) return null
 
-        val scheduleType = reminder.repeatSchedule.lowercase().trim().ifEmpty { "daily" }
+        val startMillis = parseLocalDateMillis(reminder.startDate)
+        val endMillis = parseLocalDateMillis(reminder.endDate)
+        val cycleAnchorMillis = parseLocalDateMillis(reminder.cycleStartDate)
+            ?: startMillis
+            ?: startOfDayMillis(if (reminder.createdAt > 0L) reminder.createdAt else fromMillis)
+        val intervalAnchorMillis = startMillis
+            ?: startOfDayMillis(if (reminder.createdAt > 0L) reminder.createdAt else fromMillis)
+
+        val safeInterval = (reminder.intervalDays ?: 0).coerceAtLeast(1)
+        val safeOn = (reminder.cycleOnDays ?: 0).coerceAtLeast(0)
+        val safeOff = (reminder.cycleOffDays ?: 0).coerceAtLeast(0)
+        val cycleLen = safeOn + safeOff
+
         val searchHorizonDays = when (scheduleType) {
             "once" -> 2
             "weekly" -> 21
+            "interval" -> maxOf(35, safeInterval * 2 + 2)
+            "cyclic" -> maxOf(45, cycleLen + 14)
             else -> 14
         }
 
@@ -50,6 +102,9 @@ object NativeRecurrenceEngine {
                 timeInMillis = fromMillis
                 add(Calendar.DAY_OF_YEAR, dayOffset)
             }
+            val dayStart = startOfDayMillis(dayCal.timeInMillis)
+            if (startMillis != null && dayStart < startMillis) continue
+            if (endMillis != null && dayStart > endMillis) break
             val jsDayOfWeek = dayCal.get(Calendar.DAY_OF_WEEK) - 1
 
             when (scheduleType) {
@@ -73,6 +128,18 @@ object NativeRecurrenceEngine {
                     if (!reminder.repeatDays.isNullOrEmpty() && !reminder.repeatDays.contains(jsDayOfWeek)) {
                         continue
                     }
+                }
+                "interval" -> {
+                    if (reminder.intervalDays == null || reminder.intervalDays < 1) continue
+                    val deltaDays = daysBetweenLocalDays(intervalAnchorMillis, dayStart)
+                    if (deltaDays < 0 || deltaDays % safeInterval != 0) continue
+                }
+                "cyclic" -> {
+                    if (safeOn <= 0 || cycleLen <= 0) continue
+                    val deltaDays = daysBetweenLocalDays(cycleAnchorMillis, dayStart)
+                    if (deltaDays < 0) continue
+                    val pos = deltaDays % cycleLen
+                    if (pos >= safeOn) continue
                 }
             }
 

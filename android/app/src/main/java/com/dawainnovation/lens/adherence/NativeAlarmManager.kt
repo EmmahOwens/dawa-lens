@@ -308,7 +308,9 @@ class NativeAlarmManager @Inject constructor(
 
         // Exclude disabled reminders and reminders whose linked medicine is completely out of stock
         val eligibleReminders = reminders.filter { rem ->
-            rem.enabled && !isOutOfStockForReminder(rem, medicines)
+            rem.enabled &&
+                !rem.repeatSchedule.equals("as_needed", ignoreCase = true) &&
+                !isOutOfStockForReminder(rem, medicines)
         }
 
         val storedList = eligibleReminders.map { rem ->
@@ -336,6 +338,14 @@ class NativeAlarmManager @Inject constructor(
                 patientName = rem.patientName,
                 medicineName = rem.medicineName,
                 dose = rem.dose,
+                startDate = rem.startDate,
+                endDate = rem.endDate,
+                intervalDays = rem.intervalDays,
+                cycleOnDays = rem.cycleOnDays,
+                cycleOffDays = rem.cycleOffDays,
+                cycleStartDate = rem.cycleStartDate,
+                customChimeId = rem.customChimeId,
+                snoozeMinutes = rem.snoozeMinutes,
             )
         }
 
@@ -367,6 +377,12 @@ class NativeAlarmManager @Inject constructor(
                         repeatDays = rem.repeatDays,
                         enabled = true,
                         createdAt = createdMs,
+                        startDate = rem.startDate,
+                        endDate = rem.endDate,
+                        intervalDays = rem.intervalDays,
+                        cycleOnDays = rem.cycleOnDays,
+                        cycleOffDays = rem.cycleOffDays,
+                        cycleStartDate = rem.cycleStartDate,
                     ),
                     now,
                 )
@@ -392,6 +408,8 @@ class NativeAlarmManager @Inject constructor(
                 put("scheduledTime", nextTrigger.toString())
                 if (rem.patientId != null) put("patientId", rem.patientId)
                 if (rem.patientName != null) put("patientName", rem.patientName)
+                if (!rem.customChimeId.isNullOrBlank()) put("customChimeId", rem.customChimeId)
+                if (rem.snoozeMinutes != null) put("snoozeMinutes", rem.snoozeMinutes)
             }.toString()
 
             scheduleAlarmInternal(am, numericId, nextTrigger, title, body, extra, canExact)
@@ -792,6 +810,8 @@ class NativeAlarmManager @Inject constructor(
             put("scheduledTime", triggerAt.toString())
             if (rem.patientId != null) put("patientId", rem.patientId)
             if (!rem.patientName.isNullOrBlank()) put("patientName", rem.patientName)
+            if (!rem.customChimeId.isNullOrBlank()) put("customChimeId", rem.customChimeId)
+            put("snoozeMinutes", safeMins)
         }.toString()
         scheduleAlarmInternal(
             am = am,

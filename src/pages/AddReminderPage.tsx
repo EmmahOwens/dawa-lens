@@ -21,6 +21,7 @@ import { Bell } from "@/lib/icons";
 import PermissionRequest from "@/components/PermissionRequest";
 import { NativeService, ImpactStyle } from "@/services/nativeService";
 import { useNetworkStatus } from "@/hooks/useNetworkStatus";
+import { AVAILABLE_SOUNDS } from "@/services/soundService";
 
 interface LocationState {
   // Pre-fill from scan/results
@@ -30,8 +31,19 @@ interface LocationState {
   // Edit mode
   editId?: string;
   time?: string; // Comma-separated for frequency
-  repeat?: "daily" | "weekly" | "once" | "custom";
+  repeat?: "daily" | "weekly" | "once" | "custom" | "interval" | "cyclic" | "as_needed";
   repeatDays?: number[];
+  startDate?: string;
+  endDate?: string;
+  intervalDays?: number;
+  cycleOnDays?: number;
+  cycleOffDays?: number;
+  cycleStartDate?: string;
+  prnMaxDailyDoses?: number;
+  prnMinIntervalHours?: number;
+  mealTiming?: "before_meal" | "with_meal" | "after_meal" | "empty_stomach";
+  customChimeId?: string;
+  snoozeMinutes?: number;
   frequency?: number;
   notes?: string;
   enabled?: boolean;
@@ -135,7 +147,7 @@ export default function AddReminderPage() {
   const [times, setTimes] = useState<string[]>(
     state?.time ? state.time.split(",") : ["08:00"]
   );
-  const [repeat, setRepeat] = useState<"daily" | "weekly" | "once" | "custom">(() => {
+  const [repeat, setRepeat] = useState<"daily" | "weekly" | "once" | "custom" | "interval" | "cyclic" | "as_needed">(() => {
     if (state?.repeat) {
       if (state.repeat === "daily" && state.time && state.time.split(",").length > 1) {
         return "custom";
@@ -147,6 +159,20 @@ export default function AddReminderPage() {
     }
     return "daily";
   });
+  const [repeatDays, setRepeatDays] = useState<number[]>(state?.repeatDays ?? []);
+  const [intervalDays, setIntervalDays] = useState<string>(String(state?.intervalDays ?? 2));
+  const [cycleOnDays, setCycleOnDays] = useState<string>(String(state?.cycleOnDays ?? 21));
+  const [cycleOffDays, setCycleOffDays] = useState<string>(String(state?.cycleOffDays ?? 7));
+  const [cycleStartDate, setCycleStartDate] = useState<string>(
+    state?.cycleStartDate || new Date().toISOString().slice(0, 10)
+  );
+  const [startDate, setStartDate] = useState<string>(state?.startDate || "");
+  const [endDate, setEndDate] = useState<string>(state?.endDate || "");
+  const [prnMaxDailyDoses, setPrnMaxDailyDoses] = useState<string>(String(state?.prnMaxDailyDoses ?? 4));
+  const [prnMinIntervalHours, setPrnMinIntervalHours] = useState<string>(String(state?.prnMinIntervalHours ?? 4));
+  const [mealTiming, setMealTiming] = useState<string>(state?.mealTiming || "");
+  const [customChimeId, setCustomChimeId] = useState<string>(state?.customChimeId || "");
+  const [snoozeMinutes, setSnoozeMinutes] = useState<number | null>(state?.snoozeMinutes ?? null);
 
   const [notes, setNotes] = useState(state?.notes || "");
   const [color, setColor] = useState(state?.color || "blue");
@@ -349,14 +375,42 @@ export default function AddReminderPage() {
         }
       }
 
+      const regimenFields = {
+        repeatDays:
+          (repeat === "weekly" || repeat === "custom") && repeatDays.length > 0
+            ? [...repeatDays].sort((a, b) => a - b)
+            : undefined,
+        startDate: startDate.trim() || undefined,
+        endDate: endDate.trim() || undefined,
+        intervalDays:
+          repeat === "interval" ? Math.max(1, Math.min(365, parseInt(intervalDays, 10) || 2)) : undefined,
+        cycleOnDays:
+          repeat === "cyclic" ? Math.max(1, Math.min(90, parseInt(cycleOnDays, 10) || 21)) : undefined,
+        cycleOffDays:
+          repeat === "cyclic" ? Math.max(0, Math.min(90, parseInt(cycleOffDays, 10) || 7)) : undefined,
+        cycleStartDate: repeat === "cyclic" ? cycleStartDate.trim() || undefined : undefined,
+        prnMaxDailyDoses:
+          repeat === "as_needed" ? Math.max(1, Math.min(24, parseInt(prnMaxDailyDoses, 10) || 4)) : undefined,
+        prnMinIntervalHours:
+          repeat === "as_needed" ? Math.max(0.5, Math.min(72, parseFloat(prnMinIntervalHours) || 4)) : undefined,
+        mealTiming: (mealTiming || undefined) as
+          | "before_meal"
+          | "with_meal"
+          | "after_meal"
+          | "empty_stomach"
+          | undefined,
+        customChimeId: customChimeId || undefined,
+        snoozeMinutes: snoozeMinutes ?? undefined,
+      };
+
       if (isEditing && state?.editId) {
         await updateReminder(state.editId, {
           medicineId: finalMedId,
           medicineName: medicineName.trim(),
           dose: dose.trim(),
-          time: times.join(","),
+          time: repeat === "as_needed" ? "" : times.join(","),
           repeatSchedule: repeat,
-          repeatDays: undefined,
+          ...regimenFields,
           notes: notes.trim() || undefined,
           enabled: state?.enabled !== undefined ? state.enabled : true,
           color,
@@ -368,17 +422,17 @@ export default function AddReminderPage() {
         toast({
           title: "Reminder updated",
           description: contextPatientName
-            ? `For ${contextPatientName}: ${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`
-            : `${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`,
+            ? `For ${contextPatientName}: ${medicineName}`
+            : `${medicineName}`,
         });
       } else {
         await addReminder({
           medicineId: finalMedId,
           medicineName: medicineName.trim(),
           dose: dose.trim(),
-          time: times.join(","),
+          time: repeat === "as_needed" ? "" : times.join(","),
           repeatSchedule: repeat,
-          repeatDays: undefined,
+          ...regimenFields,
           notes: notes.trim() || undefined,
           enabled: true,
           color,
@@ -390,8 +444,8 @@ export default function AddReminderPage() {
         toast({
           title: t("reminders.created"),
           description: contextPatientName
-            ? `For ${contextPatientName}: ${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`
-            : `${medicineName} @ ${times[0]}${times.length > 1 ? ` +${times.length - 1}` : ""}`,
+            ? `For ${contextPatientName}: ${medicineName}`
+            : `${medicineName}`,
         });
       }
       navigate("/reminders");
@@ -693,6 +747,7 @@ export default function AddReminderPage() {
           />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {repeat !== "as_needed" && (
             <div className="space-y-2">
               <Label htmlFor="time" className="text-xs font-bold text-muted-foreground ml-1">
                 {repeat === "custom" ? "Scheduled Times" : t("reminders.time")}
@@ -722,30 +777,223 @@ export default function AddReminderPage() {
                 ))}
               </div>
             </div>
+            )}
 
-            <div className="space-y-2">
+            <div className={repeat === "as_needed" ? "col-span-full space-y-2" : "space-y-2"}>
               <Label className="text-xs font-bold text-muted-foreground ml-1">
                 {t("reminders.repeat")}
               </Label>
               <div className="flex flex-wrap gap-2">
-                {(["once", "daily", "custom"] as const).map((r) => (
+                {([
+                  ["daily", "Daily"],
+                  ["weekly", "Specific Days"],
+                  ["custom", "Multi / Freq"],
+                  ["interval", "Every N Days"],
+                  ["cyclic", "Cyclic 21/7"],
+                  ["as_needed", "As Needed (PRN)"],
+                  ["once", "Once"],
+                ] as const).map(([r, label]) => (
                   <button
                     key={r}
+                    type="button"
                     onClick={() => {
                       setRepeat(r);
-                      if (r !== "custom" && times.length > 1) {
+                      if (r !== "custom" && r !== "as_needed" && times.length > 1) {
                         setTimes([times[0]]);
                       }
                     }}
-                    className={`flex-1 min-w-[80px] px-3 py-3 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border ${
-                      repeat === r 
-                        ? "bg-primary/10 border-primary/30 text-primary shadow-sm" 
+                    className={`px-3 py-2.5 rounded-xl text-[10px] font-bold uppercase tracking-wider transition-all border ${
+                      repeat === r
+                        ? "bg-primary/10 border-primary/30 text-primary shadow-sm"
                         : "bg-muted/20 border-border/50 text-muted-foreground hover:bg-muted/40"
                     }`}
                   >
-                    {t(`reminders.${r}`)}
+                    {label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {(repeat === "weekly" || repeat === "custom") && (
+              <div className="col-span-full space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground ml-1">
+                  Active Days (leave unselected for every day)
+                </Label>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {["S", "M", "T", "W", "T", "F", "S"].map((lbl, dayIdx) => {
+                    const sel = repeatDays.includes(dayIdx);
+                    return (
+                      <button
+                        key={dayIdx}
+                        type="button"
+                        onClick={() =>
+                          setRepeatDays((prev) =>
+                            prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx]
+                          )
+                        }
+                        className={`h-10 rounded-full text-xs font-bold border transition-all ${
+                          sel
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-muted/20 text-muted-foreground border-border/50 hover:bg-muted/40"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {repeat === "interval" && (
+              <div className="col-span-full space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground ml-1">Repeat Every N Days</Label>
+                <div className="flex flex-wrap gap-2">
+                  {[2, 3, 4, 7, 14].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setIntervalDays(String(d))}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${
+                        Number(intervalDays) === d ? "bg-primary text-primary-foreground border-primary" : "bg-muted/30 text-muted-foreground border-border/60"
+                      }`}
+                    >
+                      Every {d}d
+                    </button>
+                  ))}
+                  <Input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={intervalDays}
+                    onChange={(e) => setIntervalDays(e.target.value)}
+                    className="w-24 h-8 rounded-full text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {repeat === "cyclic" && (
+              <div className="col-span-full grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold text-muted-foreground">Active Days</Label>
+                  <Input type="number" min={1} max={90} value={cycleOnDays} onChange={(e) => setCycleOnDays(e.target.value)} className="rounded-xl" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold text-muted-foreground">Rest Days</Label>
+                  <Input type="number" min={0} max={90} value={cycleOffDays} onChange={(e) => setCycleOffDays(e.target.value)} className="rounded-xl" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold text-muted-foreground">Cycle Start Date</Label>
+                  <Input type="date" value={cycleStartDate} onChange={(e) => setCycleStartDate(e.target.value)} className="rounded-xl" />
+                </div>
+              </div>
+            )}
+
+            {repeat === "as_needed" && (
+              <div className="col-span-full grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold text-muted-foreground">Max Doses / Day</Label>
+                  <Input type="number" min={1} max={24} value={prnMaxDailyDoses} onChange={(e) => setPrnMaxDailyDoses(e.target.value)} className="rounded-xl" />
+                </div>
+                <div className="space-y-1">
+                  <Label className="text-xs font-bold text-muted-foreground">Min Hours Between Doses</Label>
+                  <Input type="number" min={0.5} max={72} step={0.5} value={prnMinIntervalHours} onChange={(e) => setPrnMinIntervalHours(e.target.value)} className="rounded-xl" />
+                </div>
+              </div>
+            )}
+
+            {/* Course Duration, Meal Timing, Snooze & Custom Chime */}
+            <div className="col-span-full pt-4 border-t border-border/50 space-y-4">
+              <div className="space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground">Course Duration</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[0, 5, 7, 10, 14, 30].map((days) => (
+                    <button
+                      key={days}
+                      type="button"
+                      onClick={() => {
+                        if (days === 0) {
+                          setStartDate("");
+                          setEndDate("");
+                        } else {
+                          const start = new Date();
+                          const end = new Date(start);
+                          end.setDate(start.getDate() + days - 1);
+                          setStartDate(start.toISOString().slice(0, 10));
+                          setEndDate(end.toISOString().slice(0, 10));
+                        }
+                      }}
+                      className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                        days === 0 && !endDate ? "bg-primary/15 text-primary border-primary/40" : "bg-muted/20 text-muted-foreground border-border/60"
+                      }`}
+                    >
+                      {days === 0 ? "Ongoing" : `${days}d course`}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="rounded-xl text-xs" />
+                  <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="rounded-xl text-xs" />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label className="text-xs font-bold text-muted-foreground">Meal Timing</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    ["", "Any time"],
+                    ["before_meal", "Before meal"],
+                    ["with_meal", "With meal"],
+                    ["after_meal", "After meal"],
+                    ["empty_stomach", "Empty stomach"],
+                  ] as const).map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setMealTiming(k)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-medium border ${
+                        mealTiming === k ? "bg-primary text-primary-foreground border-primary" : "bg-muted/20 text-muted-foreground border-border/60"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-muted-foreground">Snooze Override</Label>
+                  <div className="grid grid-cols-6 gap-1">
+                    {([null, 5, 10, 15, 30, 60] as const).map((m) => (
+                      <button
+                        key={String(m)}
+                        type="button"
+                        onClick={() => setSnoozeMinutes(m)}
+                        className={`h-8 rounded-full text-[10px] font-semibold border ${
+                          snoozeMinutes === m ? "bg-primary text-primary-foreground border-primary" : "bg-muted/20 text-muted-foreground border-border/60"
+                        }`}
+                      >
+                        {m === null ? "Def" : `${m}m`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-bold text-muted-foreground">Custom Chime</Label>
+                  <Select value={customChimeId || "default_global"} onValueChange={(v) => setCustomChimeId(v === "default_global" ? "" : v)}>
+                    <SelectTrigger className="h-9 rounded-xl text-xs bg-muted/20 border-border/50">
+                      <SelectValue placeholder="Global default chime" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default_global">Global default chime</SelectItem>
+                      {AVAILABLE_SOUNDS.map((s) => (
+                        <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
               </div>
             </div>
 

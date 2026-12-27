@@ -31,6 +31,14 @@ object NativeRecurrenceStore {
         val patientName: String? = null,
         val medicineName: String = "",
         val dose: String = "",
+        val startDate: String? = null,
+        val endDate: String? = null,
+        val intervalDays: Int? = null,
+        val cycleOnDays: Int? = null,
+        val cycleOffDays: Int? = null,
+        val cycleStartDate: String? = null,
+        val customChimeId: String? = null,
+        val snoozeMinutes: Int? = null,
     ) {
         fun toEngineSchedule() = NativeRecurrenceEngine.ReminderSchedule(
             id = id,
@@ -39,6 +47,12 @@ object NativeRecurrenceStore {
             repeatDays = repeatDays,
             enabled = enabled,
             createdAt = createdAt,
+            startDate = startDate,
+            endDate = endDate,
+            intervalDays = intervalDays,
+            cycleOnDays = cycleOnDays,
+            cycleOffDays = cycleOffDays,
+            cycleStartDate = cycleStartDate,
         )
     }
 
@@ -71,6 +85,14 @@ object NativeRecurrenceStore {
                 if (r.patientName != null) put("patientName", r.patientName)
                 if (r.medicineName.isNotEmpty()) put("medicineName", r.medicineName)
                 if (r.dose.isNotEmpty()) put("dose", r.dose)
+                if (r.startDate != null) put("startDate", r.startDate)
+                if (r.endDate != null) put("endDate", r.endDate)
+                if (r.intervalDays != null) put("intervalDays", r.intervalDays)
+                if (r.cycleOnDays != null) put("cycleOnDays", r.cycleOnDays)
+                if (r.cycleOffDays != null) put("cycleOffDays", r.cycleOffDays)
+                if (r.cycleStartDate != null) put("cycleStartDate", r.cycleStartDate)
+                if (r.customChimeId != null) put("customChimeId", r.customChimeId)
+                if (r.snoozeMinutes != null) put("snoozeMinutes", r.snoozeMinutes)
             }
             array.put(obj)
         }
@@ -109,6 +131,14 @@ object NativeRecurrenceStore {
                         patientName = obj.optString("patientName").takeIf { it.isNotEmpty() && !obj.isNull("patientName") },
                         medicineName = obj.optString("medicineName", ""),
                         dose = obj.optString("dose", ""),
+                        startDate = obj.optString("startDate").takeIf { it.isNotEmpty() && !obj.isNull("startDate") },
+                        endDate = obj.optString("endDate").takeIf { it.isNotEmpty() && !obj.isNull("endDate") },
+                        intervalDays = if (obj.has("intervalDays") && !obj.isNull("intervalDays")) obj.optInt("intervalDays") else null,
+                        cycleOnDays = if (obj.has("cycleOnDays") && !obj.isNull("cycleOnDays")) obj.optInt("cycleOnDays") else null,
+                        cycleOffDays = if (obj.has("cycleOffDays") && !obj.isNull("cycleOffDays")) obj.optInt("cycleOffDays") else null,
+                        cycleStartDate = obj.optString("cycleStartDate").takeIf { it.isNotEmpty() && !obj.isNull("cycleStartDate") },
+                        customChimeId = obj.optString("customChimeId").takeIf { it.isNotEmpty() && !obj.isNull("customChimeId") },
+                        snoozeMinutes = if (obj.has("snoozeMinutes") && !obj.isNull("snoozeMinutes")) obj.optInt("snoozeMinutes") else null,
                     )
                 )
             }

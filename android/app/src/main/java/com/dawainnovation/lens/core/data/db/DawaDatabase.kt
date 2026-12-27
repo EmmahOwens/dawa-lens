@@ -26,7 +26,7 @@ import javax.crypto.spec.GCMParameterSpec
         OfflineOpEntity::class,
         UserProfileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class DawaDatabase : RoomDatabase() {
@@ -64,6 +64,22 @@ abstract class DawaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE reminders ADD COLUMN startDate TEXT")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN endDate TEXT")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN intervalDays INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN cycleOnDays INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN cycleOffDays INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN cycleStartDate TEXT")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN prnMaxDailyDoses INTEGER")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN prnMinIntervalHours REAL")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN mealTiming TEXT")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN customChimeId TEXT")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN snoozeMinutes INTEGER")
+            }
+        }
+
         private fun buildEncryptedDatabase(context: Context): DawaDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = getOrCreatePassphrase(context)
@@ -72,7 +88,7 @@ abstract class DawaDatabase : RoomDatabase() {
             return Room.databaseBuilder(context, DawaDatabase::class.java, DB_NAME)
                 .openHelperFactory(factory)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
         }
 

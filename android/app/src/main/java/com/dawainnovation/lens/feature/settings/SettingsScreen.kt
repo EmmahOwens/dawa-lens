@@ -1747,6 +1747,150 @@ fun SettingsScreen(
                                 }
                             },
                         )
+
+                        HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+                        // Default Snooze Duration
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Default Snooze Duration",
+                                style = typo.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = palette.foreground,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(5, 10, 15, 30, 60).forEach { mins ->
+                                    val sel = prefs.defaultSnoozeMinutes == mins
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(36.dp)
+                                            .clip(DawaShapes.pill)
+                                            .clickable {
+                                                scope.launch { viewModel.prefs.setDefaultSnoozeMinutes(mins) }
+                                            },
+                                        shape = DawaShapes.pill,
+                                        color = if (sel) palette.primary else palette.secondary.copy(alpha = 0.6f),
+                                        border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.6f)),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "${mins}m",
+                                                style = typo.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = if (sel) Color.White else palette.mutedForeground,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quiet Hours
+                        SettingsInsetWell(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = "Quiet Hours",
+                                            style = typo.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = palette.foreground,
+                                        )
+                                        Text(
+                                            text = "${prefs.quietHoursStart} – ${prefs.quietHoursEnd} · Silences wellness & quotes",
+                                            style = typo.caption.copy(color = palette.mutedForeground, fontSize = 11.sp),
+                                        )
+                                    }
+                                    Switch(
+                                        checked = prefs.quietHoursEnabled,
+                                        onCheckedChange = { enabled ->
+                                            scope.launch {
+                                                viewModel.prefs.setQuietHours(
+                                                    enabled = enabled,
+                                                    start = prefs.quietHoursStart,
+                                                    end = prefs.quietHoursEnd,
+                                                    allowCriticalMeds = prefs.quietHoursAllowCriticalMeds,
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                                if (prefs.quietHoursEnabled) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf("21:00" to "06:00", "22:00" to "07:00", "23:00" to "07:00").forEach { (st, en) ->
+                                            val sel = prefs.quietHoursStart == st && prefs.quietHoursEnd == en
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(34.dp)
+                                                    .clip(DawaShapes.pill)
+                                                    .clickable {
+                                                        scope.launch {
+                                                            viewModel.prefs.setQuietHours(
+                                                                enabled = true,
+                                                                start = st,
+                                                                end = en,
+                                                                allowCriticalMeds = prefs.quietHoursAllowCriticalMeds,
+                                                            )
+                                                        }
+                                                    },
+                                                shape = DawaShapes.pill,
+                                                color = if (sel) palette.primary.copy(alpha = 0.14f) else palette.card,
+                                                border = BorderStroke(1.dp, if (sel) palette.primary else palette.border.copy(alpha = 0.6f)),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Text(
+                                                        text = "$st–$en",
+                                                        style = typo.caption.copy(
+                                                            fontSize = 10.5.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = if (sel) palette.primary else palette.mutedForeground,
+                                                        ),
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Allow critical medication alarms",
+                                            style = typo.caption.copy(color = palette.foreground, fontSize = 12.sp),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Switch(
+                                            checked = prefs.quietHoursAllowCriticalMeds,
+                                            onCheckedChange = { allow ->
+                                                scope.launch {
+                                                    viewModel.prefs.setQuietHours(
+                                                        enabled = true,
+                                                        start = prefs.quietHoursStart,
+                                                        end = prefs.quietHoursEnd,
+                                                        allowCriticalMeds = allow,
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

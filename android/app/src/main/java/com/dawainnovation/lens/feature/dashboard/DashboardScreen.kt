@@ -621,8 +621,7 @@ fun DashboardScreen(
 
     val nextDoseLabel = remember(nextDosePair) {
         nextDosePair?.second?.let { millis ->
-            val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-            "Next at ${fmt.format(Date(millis))}"
+            "Next: ${formatDateAwareTime(millis)}"
         } ?: if (expectedDosesToday > 0 && takenToday >= expectedDosesToday) {
             "All doses logged"
         } else {
@@ -1125,6 +1124,25 @@ fun DashboardScreen(
                         action = action,
                         patientId = rem.patientId,
                     )
+                }
+            },
+            onSnooze = { rem ->
+                haptics.impact(HapticImpactStyle.LIGHT, view)
+                scope.launch {
+                    repository.snoozeReminder(rem, rem.snoozeMinutes ?: prefs.defaultSnoozeMinutes)
+                }
+            },
+            onUndoLog = { logId ->
+                haptics.impact(HapticImpactStyle.LIGHT, view)
+                scope.launch {
+                    repository.deleteDoseLog(logId)
+                }
+            },
+            onTakeLate = { rem, missedLogId, scheduledIso ->
+                haptics.impact(HapticImpactStyle.MEDIUM, view)
+                soundManager.play(SoundPrefsReader.DEFAULTS["taken"] ?: "mixkit_positive_notification_951")
+                scope.launch {
+                    repository.recoverMissedDose(rem, missedLogId, scheduledIso)
                 }
             },
             onAddReminder = { onNavigate("add_reminder") },
@@ -1662,7 +1680,7 @@ private fun StatusHeroCard(
                         val diffMins = ((triggerMs - System.currentTimeMillis()) / 60_000L).coerceAtLeast(1L)
                         val timeUntil = if (diffMins >= 60) "${diffMins / 60}h ${diffMins % 60}m" else "in ${diffMins}m"
                         val nextTimeLabel = remember(triggerMs) {
-                            SimpleDateFormat("HH:mm", Locale.US).format(Date(triggerMs))
+                            formatDateAwareTime(triggerMs)
                         }
                         Text(
                             text = timeUntil,
@@ -1902,11 +1920,28 @@ private fun FamilyStatusDotsRow(
     )
 }
 
+private fun formatDateAwareTime(millis: Long): String {
+    val target = Date(millis)
+    val now = Date()
+    val timeStr = SimpleDateFormat("HH:mm", Locale.US).format(target)
+    if (ScheduleLogic.isSameLocalDay(target, now)) return "Today · $timeStr"
+    val tmr = java.util.Calendar.getInstance().apply {
+        time = now
+        add(java.util.Calendar.DAY_OF_YEAR, 1)
+    }.time
+    if (ScheduleLogic.isSameLocalDay(target, tmr)) return "Tomorrow · $timeStr"
+    val dayStr = SimpleDateFormat("EEE, MMM d", Locale.US).format(target)
+    return "$dayStr · $timeStr"
+}
+
 @Composable
 private fun DailyTimelineSection(
     timeline: DailyTimelineResult,
     tones: CalmDashboardTones,
     onAction: (Reminder, String, String) -> Unit,
+    onSnooze: (Reminder) -> Unit = {},
+    onUndoLog: (String) -> Unit = {},
+    onTakeLate: (Reminder, String, String) -> Unit = { _, _, _ -> },
     onAddReminder: () -> Unit,
 ) {
     val palette = DawaTheme.palette
@@ -1964,12 +1999,22 @@ private fun DailyTimelineSection(
                 }
             }
         } else {
+            val todayRef = remember { Date() }
             timeline.slots.forEach { entry ->
                 val rem = entry.reminder
                 val slotTime = entry.displayTime
                 val loggedAction = if (entry.isActioned) entry.log?.action else null
-                val isActionable = !entry.isActioned && timeline.activeSlotPerReminder[rem.id] == entry
+                val isNextDose = !entry.isActioned && entry == timeline.overallNextSlot
+                val isActionable = !entry.isActioned && (timeline.activeSlotPerReminder[rem.id] == entry || isNextDose)
                 val accent = DawaJewelBrushes.accentForKey(rem.color)
+                val dayBadgeLabel = if (!ScheduleLogic.isSameLocalDay(entry.scheduledDate, todayRef)) {
+                    val tmr = java.util.Calendar.getInstance().apply {
+                        time = todayRef
+                        add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    }.time
+                    if (ScheduleLogic.isSameLocalDay(entry.scheduledDate, tmr)) "TOMORROW"
+                    else SimpleDateFormat("EEE d", Locale.US).format(entry.scheduledDate).uppercase(Locale.US)
+                } else null
 
                 NeuSurfaceCard(
                     cornerRadius = 22.dp,
@@ -2007,6 +2052,17 @@ private fun DailyTimelineSection(
                                         softWrap = false,
                                     )
                                 }
+                                if (dayBadgeLabel != null) {
+                                    Text(
+                                        text = dayBadgeLabel,
+                                        style = typo.monoEyebrow.copy(
+                                            color = tones.sapphire,
+                                            fontSize = 8.sp,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                                 if (entry.offsetMinutes != 0) {
                                     val shiftLabel = "${if (entry.offsetMinutes > 0) "+" else ""}${entry.offsetMinutes}m"
                                     Text(
@@ -2022,12 +2078,32 @@ private fun DailyTimelineSection(
                                 }
                             }
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = rem.medicineName,
-                                    style = typo.body.copy(fontWeight = FontWeight.Medium, fontSize = 15.5.sp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = rem.medicineName,
+                                        style = typo.body.copy(fontWeight = FontWeight.Medium, fontSize = 15.5.sp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isNextDose) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = tones.sapphire,
+                                        ) {
+                                            Text(
+                                                text = "NEXT",
+                                                style = typo.monoEyebrow.copy(color = Color.White, fontSize = 7.5.sp),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                }
                                 if (rem.dose.isNotBlank()) {
                                     Text(
                                         text = rem.dose,
@@ -2045,36 +2121,84 @@ private fun DailyTimelineSection(
                                 "missed" -> tones.crimson
                                 else -> tones.slate
                             }
-                            NeuInsetWell(
-                                cornerRadius = 999.dp,
-                                containerColor = badgeTone.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
-                                borderColor = badgeTone.copy(alpha = 0.28f),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    if (loggedAction == "taken") {
-                                        SpringDoseCheckbox(
-                                            checked = true,
-                                            onCheckedChange = null,
-                                            size = 16.dp,
-                                            accentColor = badgeTone,
+                                if (loggedAction == "missed" && entry.log != null) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .height(32.dp)
+                                            .clip(CircleShape)
+                                            .clickable { onTakeLate(rem, entry.log.id, entry.scheduledISO) },
+                                        shape = CircleShape,
+                                        color = tones.sapphire,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "Take Late",
+                                                color = Color.White,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
+                                    }
+                                } else if (loggedAction in listOf("taken", "skipped") && entry.log != null) {
+                                    NeuInsetWell(
+                                        modifier = Modifier
+                                            .height(32.dp)
+                                            .clickable { onUndoLog(entry.log.id) },
+                                        cornerRadius = 16.dp,
+                                    ) {
+                                        Text(
+                                            text = "Undo",
+                                            style = typo.caption.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = tones.slate,
+                                            ),
+                                            modifier = Modifier.padding(horizontal = 10.dp),
+                                            maxLines = 1,
+                                            softWrap = false,
                                         )
                                     }
-                                    Text(
-                                        text = loggedAction.uppercase(),
-                                        style = typo.monoEyebrow.copy(color = badgeTone, fontSize = 9.sp),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
+                                }
+                                NeuInsetWell(
+                                    cornerRadius = 999.dp,
+                                    containerColor = badgeTone.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
+                                    borderColor = badgeTone.copy(alpha = 0.28f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    ) {
+                                        if (loggedAction == "taken") {
+                                            SpringDoseCheckbox(
+                                                checked = true,
+                                                onCheckedChange = null,
+                                                size = 16.dp,
+                                                accentColor = badgeTone,
+                                            )
+                                        }
+                                        Text(
+                                            text = loggedAction.uppercase(),
+                                            style = typo.monoEyebrow.copy(color = badgeTone, fontSize = 9.sp),
+                                            maxLines = 1,
+                                            softWrap = false,
+                                        )
+                                    }
                                 }
                             }
                         } else if (isActionable) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 SpringDoseCheckbox(
                                     checked = false,
@@ -2084,15 +2208,28 @@ private fun DailyTimelineSection(
                                 )
                                 NeuInsetWell(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(36.dp)
+                                        .clickable { onSnooze(rem) },
+                                    cornerRadius = 18.dp,
+                                ) {
+                                    Icon(
+                                        imageVector = DawaIcons.Clock,
+                                        contentDescription = "Snooze dose",
+                                        tint = tones.sapphire,
+                                        modifier = Modifier.size(15.dp),
+                                    )
+                                }
+                                NeuInsetWell(
+                                    modifier = Modifier
+                                        .size(36.dp)
                                         .clickable { onAction(rem, entry.scheduledISO, "skipped") },
-                                    cornerRadius = 19.dp,
+                                    cornerRadius = 18.dp,
                                 ) {
                                     Icon(
                                         imageVector = DawaIcons.CloseSquare,
                                         contentDescription = "Skip dose",
                                         tint = tones.slate,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(15.dp),
                                     )
                                 }
                                 Surface(

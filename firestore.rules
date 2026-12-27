@@ -246,6 +246,9 @@ service cloud.firestore {
       return request.resource.data.keys().hasOnly([
         'id', '_id', 'medicineName', 'medicineId', 'dose', 'time',
         'repeatSchedule', 'repeatDays', 'notes', 'enabled',
+        'startDate', 'endDate', 'intervalDays', 'cycleOnDays', 'cycleOffDays',
+        'cycleStartDate', 'prnMaxDailyDoses', 'prnMinIntervalHours',
+        'mealTiming', 'customChimeId', 'snoozeMinutes',
         'patientId', 'patientName', 'userId', 'createdAt', 'updatedAt', 'color', 'icon'
       ]) &&
       request.resource.data.medicineName is string &&
@@ -255,6 +258,17 @@ service cloud.firestore {
       isOptString('dose', 100) &&
       isOptString('time', 256) &&
       isOptString('repeatSchedule', 32) &&
+      isOptString('startDate', 32) &&
+      isOptString('endDate', 32) &&
+      isOptString('cycleStartDate', 32) &&
+      isOptString('mealTiming', 32) &&
+      isOptString('customChimeId', 128) &&
+      isOptNumber('intervalDays') &&
+      isOptNumber('cycleOnDays') &&
+      isOptNumber('cycleOffDays') &&
+      isOptNumber('prnMaxDailyDoses') &&
+      isOptNumber('prnMinIntervalHours') &&
+      isOptNumber('snoozeMinutes') &&
       isOptString('notes', 2000) &&
       isOptString('patientName', 150) &&
       isOptString('color', 32) &&

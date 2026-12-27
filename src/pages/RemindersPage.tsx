@@ -30,7 +30,8 @@ import {
 } from "@/lib/icons";
 import { useApp, Reminder } from "@/contexts/AppContext";
 import { usePatientScope } from "@/hooks/usePatientScope";
-import { computeShiftOffset } from "@/services/reminderService";
+import { computeShiftOffset, evaluatePrnStatus } from "@/services/reminderService";
+import { getAdherencePrefs } from "@/lib/adherencePrefs";
 import { toDate } from "@/lib/utils";
 import {
   parseReminderTimes,
@@ -86,6 +87,15 @@ function repeatLabel(reminder: Reminder): string {
       return "Every day";
     case "once":
       return "One time";
+    case "interval":
+      return `Every ${reminder.intervalDays || 2} days`;
+    case "cyclic":
+      return `${reminder.cycleOnDays || 21}d on / ${reminder.cycleOffDays || 7}d off`;
+    case "as_needed":
+      return reminder.prnMaxDailyDoses
+        ? `As needed (max ${reminder.prnMaxDailyDoses}/day)`
+        : "As needed (PRN)";
+    case "weekly":
     case "custom": {
       const timesCount = reminder.time
         .split(",")
@@ -96,9 +106,9 @@ function repeatLabel(reminder: Reminder): string {
           const [h, m] = parts.map(Number);
           return !isNaN(h) && !isNaN(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59;
         }).length;
-      let label = timesCount > 1 ? `${timesCount} times a day` : "Custom";
+      let label = timesCount > 1 ? `${timesCount} times a day` : repeatSchedule === "weekly" ? "Weekly" : "Custom";
       if (repeatDays && repeatDays.length > 0) {
-        label += ` (${repeatDays.map((d) => days[d]).join(", ")})`;
+        label += ` (${[...repeatDays].sort((a, b) => a - b).map((d) => days[d]).join(", ")})`;
       }
       return label;
     }
@@ -117,6 +127,7 @@ export default function RemindersPage() {
     isInitializing,
     pendingOfflineOps,
     logDose,
+    deleteDoseLog,
     patients,
     selectedPatientId,
     setSelectedPatientId,
@@ -931,8 +942,55 @@ export default function RemindersPage() {
                       );
                     })()}
 
-                    {/* Today's Dose Status Badges */}
+                    {/* Regimen metadata chips */}
+                    {(reminder.mealTiming || reminder.endDate || reminder.snoozeMinutes) && (
+                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                        {reminder.mealTiming && (
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/25">
+                            {reminder.mealTiming.replace("_", " ")}
+                          </span>
+                        )}
+                        {reminder.endDate && (
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                            Ends {reminder.endDate}
+                          </span>
+                        )}
+                        {reminder.snoozeMinutes && (
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-secondary text-muted-foreground border border-border/60">
+                            Snooze {reminder.snoozeMinutes}m
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Today's Dose Status Badges / PRN Action / Snooze / Take Late / Undo */}
                     {(() => {
+                      if (reminder.repeatSchedule === "as_needed") {
+                        const prn = evaluatePrnStatus(reminder, scopedDoseLogs);
+                        const cooldownMins = prn.nextAllowedAt
+                          ? Math.max(1, Math.ceil((prn.nextAllowedAt.getTime() - Date.now()) / 60_000))
+                          : null;
+                        return (
+                          <div className="mt-2 flex items-center gap-2 flex-wrap">
+                            <span className="text-[10.5px] font-medium text-muted-foreground">
+                              {prn.dosesTakenToday}
+                              {prn.maxDailyDoses ? `/${prn.maxDailyDoses}` : ""} today
+                              {cooldownMins ? ` · next in ${cooldownMins}m` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={!reminder.enabled || !prn.canTakeNow}
+                              onClick={() =>
+                                void handleAction(reminder, "taken", new Date().toISOString())
+                              }
+                              className="text-[10.5px] font-semibold px-2.5 py-1 rounded-full bg-emerald-600 text-white disabled:bg-muted disabled:text-muted-foreground"
+                            >
+                              {prn.canTakeNow ? "Log PRN Dose" : "Limit / Cooldown"}
+                            </button>
+                          </div>
+                        );
+                      }
+
                       const baseTimes = parseReminderTimes(reminder.time);
                       const todayLogs = scopedDoseLogs.filter((l) => {
                         if (l.reminderId !== reminder.id) return false;
@@ -944,11 +1002,45 @@ export default function RemindersPage() {
                         const singleLog = todayLogs.sort(
                           (a, b) => toDate(b.actionTime).getTime() - toDate(a.actionTime).getTime()
                         )[0];
+                        const singleIso = baseTimes[0] ? todayAt(baseTimes[0]).toISOString() : new Date().toISOString();
 
-                        if (!singleLog) return null;
+                        if (!singleLog) {
+                          if (!reminder.enabled) return null;
+                          const snoozeMins = reminder.snoozeMinutes ?? getAdherencePrefs().defaultSnoozeMinutes;
+                          return (
+                            <div className="mt-2 flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => void handleAction(reminder, "taken", singleIso)}
+                                className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-primary text-primary-foreground"
+                              >
+                                Mark Taken
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await logDose({
+                                    reminderId: reminder.id,
+                                    medicineName: reminder.medicineName,
+                                    dose: reminder.dose,
+                                    scheduledTime: singleIso,
+                                    action: "snoozed",
+                                    isSnoozed: true,
+                                    snoozeUntil: new Date(Date.now() + snoozeMins * 60_000).toISOString(),
+                                    patientId: reminder.patientId ?? null,
+                                  });
+                                  toast({ title: `Snoozed ${snoozeMins}m`, description: reminder.medicineName });
+                                }}
+                                className="text-[10px] font-medium px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/25"
+                              >
+                                Snooze {snoozeMins}m
+                              </button>
+                            </div>
+                          );
+                        }
 
                         return (
-                          <div className="mt-2 inline-flex items-center gap-1">
+                          <div className="mt-2 inline-flex items-center gap-1.5 flex-wrap">
                             {singleLog.action === "taken" ? (
                               <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-full">
                                 <AlarmCheck size={11} /> Taken today
@@ -965,6 +1057,27 @@ export default function RemindersPage() {
                               <span className="flex items-center gap-1 text-[10px] font-bold text-sky-600 dark:text-sky-400 bg-sky-500/15 border border-sky-500/30 px-2 py-0.5 rounded-full">
                                 <Clock size={11} /> Snoozed today
                               </span>
+                            )}
+                            {singleLog.action === "missed" && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await deleteDoseLog(singleLog.id);
+                                  await handleAction(reminder, "taken", singleIso);
+                                }}
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary text-primary-foreground"
+                              >
+                                Take Late
+                              </button>
+                            )}
+                            {(singleLog.action === "taken" || singleLog.action === "skipped") && (
+                              <button
+                                type="button"
+                                onClick={() => void deleteDoseLog(singleLog.id)}
+                                className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-border text-muted-foreground hover:bg-muted"
+                              >
+                                Undo
+                              </button>
                             )}
                           </div>
                         );
@@ -1066,6 +1179,17 @@ export default function RemindersPage() {
                                 time: reminder.time,
                                 repeat: reminder.repeatSchedule,
                                 repeatDays: reminder.repeatDays,
+                                startDate: reminder.startDate,
+                                endDate: reminder.endDate,
+                                intervalDays: reminder.intervalDays,
+                                cycleOnDays: reminder.cycleOnDays,
+                                cycleOffDays: reminder.cycleOffDays,
+                                cycleStartDate: reminder.cycleStartDate,
+                                prnMaxDailyDoses: reminder.prnMaxDailyDoses,
+                                prnMinIntervalHours: reminder.prnMinIntervalHours,
+                                mealTiming: reminder.mealTiming,
+                                customChimeId: reminder.customChimeId,
+                                snoozeMinutes: reminder.snoozeMinutes,
                                 notes: reminder.notes,
                                 enabled: reminder.enabled,
                                 color: reminder.color,

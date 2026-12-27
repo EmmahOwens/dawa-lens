@@ -102,6 +102,65 @@ function getTodayTakenLog(
     )[0];
 }
 
+function parseYyyyMmDd(dateStr?: string | null): Date | null {
+  if (!dateStr) return null;
+  const clean = dateStr.trim().slice(0, 10);
+  const parts = clean.split("-");
+  if (parts.length !== 3) return null;
+  const [y, m, d] = parts.map(Number);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d) || m < 1 || m > 12 || d < 1 || d > 31) {
+    return null;
+  }
+  return new Date(y, m - 1, d, 0, 0, 0, 0);
+}
+
+function daysBetweenLocalDays(start: Date, target: Date): number {
+  const s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime();
+  const t = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+  return Math.round((t - s) / 86_400_000);
+}
+
+export interface PrnStatus {
+  dosesTakenToday: number;
+  maxDailyDoses: number | null;
+  nextAllowedAt: Date | null;
+  canTakeNow: boolean;
+}
+
+export function evaluatePrnStatus(
+  reminder: Reminder,
+  doseLogs: DoseLog[],
+  now: Date = new Date()
+): PrnStatus {
+  const takenToday = doseLogs.filter(
+    (l) => l.reminderId === reminder.id && l.action === "taken" && isSameDay(toDate(l.actionTime || l.scheduledTime), now)
+  ).length;
+  const maxDaily = reminder.prnMaxDailyDoses && reminder.prnMaxDailyDoses > 0 ? reminder.prnMaxDailyDoses : null;
+  const minHours = reminder.prnMinIntervalHours && reminder.prnMinIntervalHours > 0 ? reminder.prnMinIntervalHours : null;
+
+  let nextAllowedAt: Date | null = null;
+  if (minHours !== null) {
+    const latestMs = doseLogs
+      .filter((l) => l.reminderId === reminder.id && l.action === "taken")
+      .map((l) => toDate(l.actionTime || l.scheduledTime).getTime())
+      .filter((ms) => Number.isFinite(ms))
+      .sort((a, b) => b - a)[0];
+    if (latestMs !== undefined) {
+      const allowedMs = latestMs + minHours * 3_600_000;
+      if (allowedMs > now.getTime()) {
+        nextAllowedAt = new Date(allowedMs);
+      }
+    }
+  }
+
+  return {
+    dosesTakenToday: takenToday,
+    maxDailyDoses: maxDaily,
+    nextAllowedAt,
+    canTakeNow: (maxDaily === null || takenToday < maxDaily) && nextAllowedAt === null,
+  };
+}
+
 /**
  * Helper to determine if a reminder is scheduled to occur on a given calendar date.
  */
@@ -111,6 +170,13 @@ export function isReminderScheduledOnDate(
   doseLogs: DoseLog[] = []
 ): boolean {
   if (!reminder.enabled) return false;
+  if (reminder.repeatSchedule === "as_needed") return false;
+
+  const targetStart = startOfDay(targetDate);
+  const startDate = parseYyyyMmDd(reminder.startDate);
+  const endDate = parseYyyyMmDd(reminder.endDate);
+  if (startDate && targetStart.getTime() < startDate.getTime()) return false;
+  if (endDate && targetStart.getTime() > endDate.getTime()) return false;
 
   const reminderCreatedAt = reminder.createdAt ? parseISO(reminder.createdAt) : targetDate;
   const targetDayNum = getDay(targetDate);
@@ -126,6 +192,25 @@ export function isReminderScheduledOnDate(
       return false;
     }
     return true;
+  }
+
+  if (reminder.repeatSchedule === "interval") {
+    const interval = reminder.intervalDays;
+    if (!interval || interval < 1) return false;
+    const anchor = startDate || startOfDay(reminderCreatedAt);
+    const delta = daysBetweenLocalDays(anchor, targetStart);
+    return delta >= 0 && delta % interval === 0;
+  }
+
+  if (reminder.repeatSchedule === "cyclic") {
+    const onDays = reminder.cycleOnDays;
+    const offDays = Math.max(0, reminder.cycleOffDays ?? 0);
+    if (!onDays || onDays < 1) return false;
+    const cycleLen = onDays + offDays;
+    if (cycleLen <= 0) return false;
+    const anchor = parseYyyyMmDd(reminder.cycleStartDate) || startDate || startOfDay(reminderCreatedAt);
+    const delta = daysBetweenLocalDays(anchor, targetStart);
+    return delta >= 0 && delta % cycleLen < onDays;
   }
 
   if (reminder.repeatSchedule === "custom" && reminder.repeatDays && reminder.repeatDays.length > 0) {
@@ -159,7 +244,7 @@ export const checkMissedDoses = async (
   const twentyFourHoursAgo = subHours(now, 24);
 
   const activeReminders = reminders.filter((r) => {
-    if (!r.enabled) return false;
+    if (!r.enabled || r.repeatSchedule === "as_needed") return false;
     if (patientId !== undefined) {
       const rPatientId = r.patientId ?? null;
       return rPatientId === (patientId ?? null);
@@ -330,12 +415,18 @@ const getNextOccurrence = (
   fromDate: Date,
   doseLogs: DoseLog[]
 ): Date | null => {
+  if (reminder.repeatSchedule === "as_needed") return null;
   const times = parseReminderTimes(reminder.time);
   if (times.length === 0) return null;
 
   const occurrences: Date[] = [];
   const now = new Date();
   const todayStart = startOfDay(now);
+  const horizonDays = Math.max(
+    30,
+    (reminder.intervalDays ?? 0) * 2 + 2,
+    (reminder.cycleOnDays ?? 0) + (reminder.cycleOffDays ?? 0) + 7
+  );
 
   const takenLog = getTodayTakenLog(reminder.id, doseLogs);
   const offsetMinutes = computeShiftOffset(reminder, doseLogs);
@@ -356,9 +447,14 @@ const getNextOccurrence = (
     checkDate = setSeconds(checkDate, 0);
     checkDate = setMilliseconds(checkDate, 0);
 
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < horizonDays; i++) {
       let candidate = addDays(checkDate, i);
       const isToday = startOfDay(candidate).getTime() === todayStart.getTime();
+      const candStart = startOfDay(candidate);
+      const startD = parseYyyyMmDd(reminder.startDate);
+      const endD = parseYyyyMmDd(reminder.endDate);
+      if (startD && candStart.getTime() < startD.getTime()) continue;
+      if (endD && candStart.getTime() > endD.getTime()) break;
 
       if (isToday && takenLog && takenSlotIndex !== -1) {
         if (index <= takenSlotIndex) {
@@ -429,6 +525,14 @@ const getNextOccurrence = (
         isToday && offsetMinutes !== 0
           ? addMinutes(candidate, -offsetMinutes)
           : candidate;
+
+      if (reminder.repeatSchedule === "interval" || reminder.repeatSchedule === "cyclic") {
+        if (isReminderScheduledOnDate(reminder, refDate, doseLogs)) {
+          occurrences.push(candidate);
+          break;
+        }
+        continue;
+      }
 
       if (
         reminder.repeatSchedule === "daily" ||

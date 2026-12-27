@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useApp } from "@/contexts/AppContext";
 import { isReminderScheduledOnDate } from "@/services/reminderService";
 import { soundService } from "@/services/soundService";
+import { getAdherencePrefs, isWithinQuietHours } from "@/lib/adherencePrefs";
 import { toast } from "sonner";
 import {
   addMinutes,
@@ -136,7 +137,18 @@ export const NotificationHandler = () => {
             ? `Time to take your ${r.dose} dose (${timeStr})`
             : `Time for ${resolvedPatientName || "patient"}'s ${r.dose} dose (${timeStr})`;
 
-          soundService.tryPlayForCategory("medication");
+          const adherencePrefs = getAdherencePrefs();
+          const snoozeMins = r.snoozeMinutes ?? adherencePrefs.defaultSnoozeMinutes;
+          const silencedByQuietHours =
+            isWithinQuietHours(now, adherencePrefs) && !adherencePrefs.quietHoursAllowCriticalMeds;
+
+          if (!silencedByQuietHours) {
+            if (r.customChimeId && r.customChimeId !== "silent") {
+              soundService.play(r.customChimeId);
+            } else if (!r.customChimeId) {
+              soundService.tryPlayForCategory("medication");
+            }
+          }
 
           if (
             typeof window !== "undefined" &&
@@ -148,6 +160,7 @@ export const NotificationHandler = () => {
                 body: description,
                 icon: "/assets/icons/icon-192.webp",
                 tag: sessionKey,
+                silent: silencedByQuietHours,
               });
             } catch {
               // ignore browser notification errors
@@ -176,10 +189,10 @@ export const NotificationHandler = () => {
               },
             },
             cancel: {
-              label: "Snooze (15m)",
+              label: `Snooze (${snoozeMins}m)`,
               onClick: async () => {
                 try {
-                  const snoozeTime = addMinutes(new Date(), 15);
+                  const snoozeTime = addMinutes(new Date(), snoozeMins);
                   await logDoseRef.current({
                     reminderId: r.id,
                     medicineName: r.medicineName,
@@ -190,7 +203,7 @@ export const NotificationHandler = () => {
                     isSnoozed: true,
                     snoozeUntil: snoozeTime.toISOString(),
                   });
-                  toast.info(`Snoozed ${r.medicineName} for 15 minutes.`);
+                  toast.info(`Snoozed ${r.medicineName} for ${snoozeMins} minutes.`);
                 } catch (err) {
                   console.error("Failed to snooze dose from in-app alert:", err);
                 }

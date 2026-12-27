@@ -35,6 +35,11 @@ data class UserPrefsSnapshot(
     val specialDayGreetingsEnabled: Boolean = true,
     val specialDayCalendarSyncEnabled: Boolean = false,
     val specialDayRegion: String = "AUTO",
+    val defaultSnoozeMinutes: Int = 15,
+    val quietHoursEnabled: Boolean = false,
+    val quietHoursStart: String = "22:00",
+    val quietHoursEnd: String = "07:00",
+    val quietHoursAllowCriticalMeds: Boolean = true,
 )
 
 @Singleton
@@ -57,6 +62,11 @@ class AppPreferences @Inject constructor(
         val SPECIAL_DAY_GREETINGS = booleanPreferencesKey("med_special_day_greetings")
         val SPECIAL_DAY_CALENDAR_SYNC = booleanPreferencesKey("med_special_day_calendar_sync")
         val SPECIAL_DAY_REGION = stringPreferencesKey("med_special_day_region")
+        val DEFAULT_SNOOZE_MINUTES = intPreferencesKey("med_default_snooze_minutes")
+        val QUIET_HOURS_ENABLED = booleanPreferencesKey("med_quiet_hours_enabled")
+        val QUIET_HOURS_START = stringPreferencesKey("med_quiet_hours_start")
+        val QUIET_HOURS_END = stringPreferencesKey("med_quiet_hours_end")
+        val QUIET_HOURS_ALLOW_CRITICAL = booleanPreferencesKey("med_quiet_hours_allow_critical")
     }
 
     val prefsFlow: Flow<UserPrefsSnapshot> = context.dataStore.data.map { p ->
@@ -80,6 +90,11 @@ class AppPreferences @Inject constructor(
             specialDayGreetingsEnabled = p[Keys.SPECIAL_DAY_GREETINGS] ?: true,
             specialDayCalendarSyncEnabled = p[Keys.SPECIAL_DAY_CALENDAR_SYNC] ?: false,
             specialDayRegion = p[Keys.SPECIAL_DAY_REGION] ?: "AUTO",
+            defaultSnoozeMinutes = (p[Keys.DEFAULT_SNOOZE_MINUTES] ?: 15).coerceIn(1, 120),
+            quietHoursEnabled = p[Keys.QUIET_HOURS_ENABLED] ?: false,
+            quietHoursStart = p[Keys.QUIET_HOURS_START] ?: "22:00",
+            quietHoursEnd = p[Keys.QUIET_HOURS_END] ?: "07:00",
+            quietHoursAllowCriticalMeds = p[Keys.QUIET_HOURS_ALLOW_CRITICAL] ?: true,
         )
     }
 
@@ -160,6 +175,33 @@ class AppPreferences @Inject constructor(
     suspend fun setSpecialDayRegion(regionCode: String) {
         context.dataStore.edit { it[Keys.SPECIAL_DAY_REGION] = regionCode }
         SpecialDayPrefsMirror.saveSettings(context, regionCode = regionCode)
+    }
+
+    suspend fun setDefaultSnoozeMinutes(minutes: Int) {
+        val safe = minutes.coerceIn(1, 120)
+        context.dataStore.edit { it[Keys.DEFAULT_SNOOZE_MINUTES] = safe }
+        AdherencePrefsMirror.save(context, defaultSnoozeMinutes = safe)
+    }
+
+    suspend fun setQuietHours(
+        enabled: Boolean,
+        start: String = "22:00",
+        end: String = "07:00",
+        allowCriticalMeds: Boolean = true,
+    ) {
+        context.dataStore.edit {
+            it[Keys.QUIET_HOURS_ENABLED] = enabled
+            it[Keys.QUIET_HOURS_START] = start
+            it[Keys.QUIET_HOURS_END] = end
+            it[Keys.QUIET_HOURS_ALLOW_CRITICAL] = allowCriticalMeds
+        }
+        AdherencePrefsMirror.save(
+            context,
+            quietHoursEnabled = enabled,
+            quietHoursStart = start,
+            quietHoursEnd = end,
+            quietHoursAllowCriticalMeds = allowCriticalMeds,
+        )
     }
 
     suspend fun clearAll() {
@@ -277,5 +319,77 @@ object SpecialDayPrefsMirror {
                 .remove("family_dobs_json")
                 .apply()
         }
+    }
+}
+
+/**
+ * Direct-Boot-safe mirror for snooze duration and quiet hours so `AlarmReceiver` and
+ * `NativeActionReceiver` can enforce user preferences without unlocking DataStore.
+ */
+object AdherencePrefsMirror {
+    private const val PREFS_NAME = "dawa_adherence_prefs"
+
+    private fun prefs(context: Context) =
+        (if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            context.createDeviceProtectedStorageContext()
+        } else {
+            context
+        }).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun save(
+        context: Context,
+        defaultSnoozeMinutes: Int? = null,
+        quietHoursEnabled: Boolean? = null,
+        quietHoursStart: String? = null,
+        quietHoursEnd: String? = null,
+        quietHoursAllowCriticalMeds: Boolean? = null,
+    ) {
+        val editor = prefs(context).edit()
+        defaultSnoozeMinutes?.let { editor.putInt("default_snooze_minutes", it.coerceIn(1, 120)) }
+        quietHoursEnabled?.let { editor.putBoolean("quiet_hours_enabled", it) }
+        quietHoursStart?.let { editor.putString("quiet_hours_start", it) }
+        quietHoursEnd?.let { editor.putString("quiet_hours_end", it) }
+        quietHoursAllowCriticalMeds?.let { editor.putBoolean("quiet_hours_allow_critical", it) }
+        editor.apply()
+    }
+
+    fun getDefaultSnoozeMinutes(context: Context): Int =
+        runCatching { prefs(context).getInt("default_snooze_minutes", 15).coerceIn(1, 120) }.getOrDefault(15)
+
+    fun isQuietHoursEnabled(context: Context): Boolean =
+        runCatching { prefs(context).getBoolean("quiet_hours_enabled", false) }.getOrDefault(false)
+
+    fun getQuietHoursStart(context: Context): String =
+        runCatching { prefs(context).getString("quiet_hours_start", "22:00") ?: "22:00" }.getOrDefault("22:00")
+
+    fun getQuietHoursEnd(context: Context): String =
+        runCatching { prefs(context).getString("quiet_hours_end", "07:00") ?: "07:00" }.getOrDefault("07:00")
+
+    fun allowCriticalMedsInQuietHours(context: Context): Boolean =
+        runCatching { prefs(context).getBoolean("quiet_hours_allow_critical", true) }.getOrDefault(true)
+
+    fun isTimeInQuietWindow(currentMinutes: Int, startHhMm: String, endHhMm: String): Boolean {
+        fun parse(s: String): Int? {
+            val parts = s.trim().split(":")
+            if (parts.size != 2) return null
+            val h = parts[0].toIntOrNull() ?: return null
+            val m = parts[1].toIntOrNull() ?: return null
+            return if (h in 0..23 && m in 0..59) h * 60 + m else null
+        }
+        val start = parse(startHhMm) ?: return false
+        val end = parse(endHhMm) ?: return false
+        if (start == end) return false
+        return if (start < end) {
+            currentMinutes in start until end
+        } else {
+            currentMinutes >= start || currentMinutes < end
+        }
+    }
+
+    fun isWithinQuietHours(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (!isQuietHoursEnabled(context)) return false
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val mins = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        return isTimeInQuietWindow(mins, getQuietHoursStart(context), getQuietHoursEnd(context))
     }
 }

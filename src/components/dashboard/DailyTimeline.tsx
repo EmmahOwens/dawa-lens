@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Pill, Check, Clock, AlertCircle, RefreshCw } from "@/lib/icons";
 import { Reminder, DoseLog } from "@/contexts/AppContext";
 import confetti from "canvas-confetti";
+import { isSameDay, isTomorrow } from "date-fns";
 import { toDate } from "@/lib/utils";
 import { getMedicineTheme, iconMap } from "@/lib/medicineTheme";
 import {
@@ -22,9 +23,19 @@ interface DailyTimelineProps {
   doseLogs: DoseLog[];
   /** scheduledTime is the full ISO datetime for the specific slot being actioned */
   onAction: (reminder: Reminder, action: "taken" | "skipped", scheduledTime: string) => void;
+  onSnooze?: (reminder: Reminder, scheduledTime: string) => void;
+  onUndo?: (logId: string) => void;
+  onTakeLate?: (reminder: Reminder, missedLogId: string, scheduledTime: string) => void;
 }
 
-export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelineProps) {
+export function DailyTimeline({
+  reminders,
+  doseLogs,
+  onAction,
+  onSnooze,
+  onUndo,
+  onTakeLate,
+}: DailyTimelineProps) {
   const handleActionWithConfetti = (
     e: React.MouseEvent,
     r: Reminder,
@@ -85,9 +96,15 @@ export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelinePr
             const isMissed = log?.action === "missed";
             const hasShift = offsetMinutes !== 0 && entry.slotIndex > -1;
 
-            const isActionable = !isActioned && activeSlotPerReminder.get(r.id) === entry;
+            const isActionable = !isActioned && (activeSlotPerReminder.get(r.id) === entry || entry === overallNextSlot);
             const isUpcoming = !isActioned && !isActionable;
             const isNextDose = !isActioned && entry === overallNextSlot;
+            const isOtherDay = !isSameDay(entry.scheduledDate, new Date());
+            const dateBadgeLabel = isOtherDay
+              ? isTomorrow(entry.scheduledDate)
+                ? "Tomorrow"
+                : entry.scheduledDate.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
+              : null;
 
             return (
               <motion.div
@@ -155,13 +172,18 @@ export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelinePr
                       )}
                     </div>
 
-                    {/* Time display with shift badge */}
+                    {/* Time display with date & shift badge */}
                     <div className="flex items-center gap-1 flex-wrap mb-1">
                       <p className={`text-[13px] font-semibold tracking-tight ${
                         isActionable ? "text-primary" : "text-muted-foreground"
                       }`}>
                         {displayTime}
                       </p>
+                      {dateBadgeLabel && (
+                        <span className="inline-flex items-center text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 border border-indigo-500/25">
+                          {dateBadgeLabel}
+                        </span>
+                      )}
                       {hasShift && (
                         <span className="inline-flex items-center gap-0.5 text-[9px] font-normal px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
                           <RefreshCw size={8} />
@@ -185,7 +207,7 @@ export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelinePr
                   </div>
 
                   {isActionable ? (
-                    <div className="flex gap-2 pt-2">
+                    <div className="flex gap-1.5 pt-2">
                       <button
                         onClick={(e) => handleActionWithConfetti(e, r, "taken", scheduledISO)}
                         className="flex-1 h-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:brightness-105 active:scale-[0.96] transition-[transform,filter] duration-150 ease-out"
@@ -194,6 +216,17 @@ export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelinePr
                       >
                         <Check size={14} />
                       </button>
+                      {onSnooze && (
+                        <button
+                          onPointerDown={() => void NativeService.haptics.tap()}
+                          onClick={() => onSnooze(r, scheduledISO)}
+                          className="h-8 w-8 rounded-full border border-sky-500/30 bg-sky-500/10 flex items-center justify-center text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 active:scale-[0.95] transition-[transform,background-color] duration-150 ease-out"
+                          title="Snooze dose"
+                          aria-label="Snooze dose"
+                        >
+                          <Clock size={13} />
+                        </button>
+                      )}
                       <button
                         onPointerDown={() => void NativeService.haptics.tap()}
                         onClick={() => onAction(r, "skipped", scheduledISO)}
@@ -212,14 +245,34 @@ export function DailyTimeline({ reminders, doseLogs, onAction }: DailyTimelinePr
                       </div>
                     </div>
                   ) : (
-                    <div className="pt-2 text-center">
-                      <span className={`text-[11px] font-medium ${
-                        isTaken ? "text-success" : isSkipped ? "text-muted-foreground" : "text-destructive"
-                      }`}>
-                        {isTaken ? "Taken" : isSkipped ? "Skipped" : "Missed"}
-                      </span>
+                    <div className="pt-2 text-center space-y-1">
+                      <div className="flex items-center justify-center gap-2">
+                        <span className={`text-[11px] font-medium ${
+                          isTaken ? "text-success" : isSkipped ? "text-muted-foreground" : "text-destructive"
+                        }`}>
+                          {isTaken ? "Taken" : isSkipped ? "Skipped" : "Missed"}
+                        </span>
+                        {isMissed && log && onTakeLate && (
+                          <button
+                            type="button"
+                            onClick={() => onTakeLate(r, log.id, scheduledISO)}
+                            className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary text-primary-foreground hover:brightness-105 active:scale-95 transition-all"
+                          >
+                            Take Late
+                          </button>
+                        )}
+                        {(isTaken || isSkipped) && log && onUndo && (
+                          <button
+                            type="button"
+                            onClick={() => onUndo(log.id)}
+                            className="text-[10px] font-medium px-2 py-0.5 rounded-full border border-border text-muted-foreground hover:bg-muted active:scale-95 transition-all"
+                          >
+                            Undo
+                          </button>
+                        )}
+                      </div>
                       {log && (
-                        <p className="text-[10px] text-muted-foreground mt-0.5">
+                        <p className="text-[10px] text-muted-foreground">
                           {toDate(log.actionTime).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                         </p>
                       )}

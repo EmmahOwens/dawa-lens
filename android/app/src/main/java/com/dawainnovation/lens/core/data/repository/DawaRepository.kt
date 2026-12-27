@@ -210,8 +210,9 @@ class DawaRepository @Inject constructor(
         _smartScheduleSuggestion.value = null
     }
 
-    suspend fun snoozeReminder(reminder: Reminder, minutes: Int = 15) {
-        val safeMins = minutes.coerceIn(1, 240)
+    suspend fun snoozeReminder(reminder: Reminder, minutes: Int? = null) {
+        val resolved = minutes ?: reminder.snoozeMinutes ?: prefsFlow.value.defaultSnoozeMinutes
+        val safeMins = resolved.coerceIn(1, 240)
         alarmManager.scheduleSnoozeReminder(reminder, safeMins)
         val nowIso = ScheduleLogic.nowIso()
         val snoozeUntilIso = utcIsoFormat().format(Date(System.currentTimeMillis() + safeMins * 60_000L))
@@ -234,6 +235,7 @@ class DawaRepository @Inject constructor(
                 idempotencyKey = logId,
             )
         )
+        com.dawainnovation.lens.widget.NextDoseGlanceWidget.requestRefresh(context)
     }
 
     fun dismissStreakCelebration() {
@@ -1049,6 +1051,17 @@ class DawaRepository @Inject constructor(
         "time" to item.time,
         "repeatSchedule" to item.repeatSchedule,
         "repeatDays" to item.repeatDays,
+        "startDate" to item.startDate,
+        "endDate" to item.endDate,
+        "intervalDays" to item.intervalDays,
+        "cycleOnDays" to item.cycleOnDays,
+        "cycleOffDays" to item.cycleOffDays,
+        "cycleStartDate" to item.cycleStartDate,
+        "prnMaxDailyDoses" to item.prnMaxDailyDoses,
+        "prnMinIntervalHours" to item.prnMinIntervalHours,
+        "mealTiming" to item.mealTiming,
+        "customChimeId" to item.customChimeId,
+        "snoozeMinutes" to item.snoozeMinutes,
         "notes" to item.notes,
         "enabled" to item.enabled,
         "color" to item.color,
@@ -1064,6 +1077,7 @@ class DawaRepository @Inject constructor(
         val allMeds = medicineDao.getAll().map { it.toModel() }
         val allLogs = doseLogDao.getAll().map { it.toModel() }
         alarmManager.scheduleAllReminders(allRems, allMeds, allLogs)
+        com.dawainnovation.lens.widget.NextDoseGlanceWidget.requestRefresh(context)
         return allRems
     }
 
@@ -1355,9 +1369,47 @@ class DawaRepository @Inject constructor(
     }
 
     suspend fun deleteDoseLog(id: String) {
+        val existing = doseLogDao.getAll().find { it.id == id }
         doseLogDao.deleteById(id)
+        // Restore deducted cabinet stock when undoing a "taken" dose
+        if (existing != null && existing.action == "taken") {
+            val med = existing.medicineId?.takeIf { it.isNotBlank() }?.let { medicineDao.getById(it) }
+                ?: medicineDao.getAll().find {
+                    normalizePatientId(it.patientId) == normalizePatientId(existing.patientId) &&
+                        it.name.equals(existing.medicineName, ignoreCase = true)
+                }
+            if (med?.currentQuantity != null) {
+                val delta = (med.dosagePerDose ?: 1.0).coerceAtLeast(0.0)
+                val restoredRaw = med.currentQuantity + delta
+                val restored = if (med.totalQuantity != null && med.totalQuantity > 0.0) {
+                    restoredRaw.coerceAtMost(med.totalQuantity)
+                } else {
+                    restoredRaw
+                }
+                if (restored != med.currentQuantity) {
+                    updateMedicine(med.toModel().copy(currentQuantity = restored))
+                }
+            }
+        }
+        rescheduleAlarmsFromDb()
         val cloudUid = activeCloudUid() ?: return
         syncDeleteOrQueue("delete-dose-log", "doseLogs", id, cloudUid)
+    }
+
+    suspend fun recoverMissedDose(
+        reminder: Reminder,
+        missedLogId: String,
+        scheduledTime: String,
+    ): DoseLog {
+        deleteDoseLog(missedLogId)
+        return logDose(
+            reminderId = reminder.id,
+            medicineName = reminder.medicineName,
+            dose = reminder.dose,
+            scheduledTime = scheduledTime,
+            action = "taken",
+            patientId = reminder.patientId,
+        )
     }
 
     // --- Wellness Logs ---
@@ -2290,6 +2342,17 @@ class DawaRepository @Inject constructor(
             time = readString("time") ?: "08:00",
             repeatSchedule = readString("repeatSchedule") ?: "daily",
             repeatDays = (get("repeatDays") as? List<*>)?.mapNotNull { (it as? Number)?.toInt() ?: it?.toString()?.toIntOrNull() },
+            startDate = readString("startDate"),
+            endDate = readString("endDate"),
+            intervalDays = readInt("intervalDays"),
+            cycleOnDays = readInt("cycleOnDays"),
+            cycleOffDays = readInt("cycleOffDays"),
+            cycleStartDate = readString("cycleStartDate"),
+            prnMaxDailyDoses = readInt("prnMaxDailyDoses"),
+            prnMinIntervalHours = readDouble("prnMinIntervalHours"),
+            mealTiming = readString("mealTiming"),
+            customChimeId = readString("customChimeId"),
+            snoozeMinutes = readInt("snoozeMinutes"),
             notes = readString("notes"),
             enabled = readBool("enabled") ?: true,
             createdAt = readIsoString("createdAt") ?: "",
@@ -2457,6 +2520,17 @@ class DawaRepository @Inject constructor(
             time = jStr("time") ?: "08:00",
             repeatSchedule = jStr("repeatSchedule") ?: "daily",
             repeatDays = jIntList("repeatDays"),
+            startDate = jStr("startDate"),
+            endDate = jStr("endDate"),
+            intervalDays = jInt("intervalDays"),
+            cycleOnDays = jInt("cycleOnDays"),
+            cycleOffDays = jInt("cycleOffDays"),
+            cycleStartDate = jStr("cycleStartDate"),
+            prnMaxDailyDoses = jInt("prnMaxDailyDoses"),
+            prnMinIntervalHours = jDouble("prnMinIntervalHours"),
+            mealTiming = jStr("mealTiming"),
+            customChimeId = jStr("customChimeId"),
+            snoozeMinutes = jInt("snoozeMinutes"),
             notes = jStr("notes"),
             enabled = jBool("enabled") ?: true,
             createdAt = jStr("createdAt") ?: "",

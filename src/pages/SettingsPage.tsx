@@ -57,6 +57,12 @@ import { useMoodTheme, MOOD_THEME_META, type MoodLevel } from "@/hooks/useMoodTh
 import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { NativeService } from "@/services/nativeService";
 import { NotificationSoundSettings } from "@/components/settings/NotificationSoundSettings";
+import { getAdherencePrefs, saveAdherencePrefs, type AdherencePrefs } from "@/lib/adherencePrefs";
+import {
+  enableWebPushNotifications,
+  getWebPushStatus,
+  type WebPushStatus,
+} from "@/services/pushNotificationService";
 import {
   SPECIAL_DAY_REGION_OPTIONS,
   getSpecialDayPrefs,
@@ -303,6 +309,25 @@ export default function SettingsPage() {
   const [exactAlarmsAllowed, setExactAlarmsAllowed] = useState(true);
   const [testCountdown, setTestCountdown] = useState<number | null>(null);
   const testTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [adherencePrefs, setAdherencePrefsState] = useState<AdherencePrefs>(() => getAdherencePrefs());
+  const [pushStatus, setPushStatus] = useState<WebPushStatus | null>(null);
+  const [installPromptEvent, setInstallPromptEvent] = useState<any>(null);
+  const [isEnablingPush, setIsEnablingPush] = useState(false);
+
+  const updateAdherencePrefs = (partial: Partial<AdherencePrefs>) => {
+    const next = saveAdherencePrefs(partial);
+    setAdherencePrefsState(next);
+  };
+
+  useEffect(() => {
+    void getWebPushStatus().then(setPushStatus);
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+  }, []);
 
   const checkBatteryStatus = useCallback(async () => {
     const isIgnored = await NativeService.isBatteryOptimizationIgnored();
@@ -814,12 +839,169 @@ export default function SettingsPage() {
 
               <div className="p-3.5 sm:p-4">
                 <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  Local Cache
+                  <span className={`w-1.5 h-1.5 rounded-full ${pushStatus?.swActive ? "bg-emerald-500" : "bg-indigo-500"}`} />
+                  PWA / Cache
                 </span>
                 <span className="text-[13.5px] font-medium text-foreground mt-1 block">
-                  IndexedDB Active
+                  {pushStatus?.swActive ? "Service Worker Active" : "IndexedDB Ready"}
                 </span>
+              </div>
+            </div>
+
+            {/* Web Push & PWA Install Controls */}
+            <div className="p-4 rounded-2xl bg-secondary/40 border border-border/60 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[13.5px] font-medium text-foreground">
+                    Background Push &amp; Installable App
+                  </p>
+                  <p className="text-[11.5px] text-muted-foreground mt-0.5">
+                    {pushStatus?.needsHomeScreenInstall
+                      ? "On iPhone/iPad, tap Share → Add to Home Screen first to enable background medication alerts."
+                      : "Register this device for background push reminders and offline caching."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {installPromptEvent && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full h-9 px-4 text-[12px] font-medium"
+                      onClick={async () => {
+                        try {
+                          await installPromptEvent.prompt();
+                          setInstallPromptEvent(null);
+                        } catch {
+                          // ignore cancel
+                        }
+                      }}
+                    >
+                      Install App
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={isEnablingPush}
+                    className="rounded-full h-9 px-4 text-[12px] font-medium"
+                    onClick={async () => {
+                      setIsEnablingPush(true);
+                      try {
+                        const res = await enableWebPushNotifications(userProfile?.id ?? null);
+                        setPushStatus(await getWebPushStatus());
+                        if (res.reason === "ios_install_required") {
+                          toast({
+                            title: "Add to Home Screen First",
+                            description: "iOS 16.4+ requires installing Dawa Lens to your Home Screen before enabling Web Push.",
+                          });
+                        } else if (res.ok && res.token) {
+                          toast({
+                            title: "Background Push Enabled",
+                            description: "This device is now registered for FCM medication alerts.",
+                          });
+                        } else if (res.ok) {
+                          toast({
+                            title: "Browser Alerts Enabled",
+                            description:
+                              res.reason === "vapid_not_configured"
+                                ? "Local alerts active. Configure VITE_FIREBASE_VAPID_KEY to enable server push."
+                                : "Notification permission granted.",
+                          });
+                        } else {
+                          toast({
+                            title: "Notifications Blocked",
+                            description: "Allow notifications in your browser site settings.",
+                            variant: "destructive",
+                          });
+                        }
+                      } finally {
+                        setIsEnablingPush(false);
+                      }
+                    }}
+                  >
+                    {pushStatus?.tokenStored ? "Push Active" : isEnablingPush ? "Enabling..." : "Enable Push"}
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* Default Snooze Duration & Quiet Hours */}
+            <div className="p-4 rounded-2xl bg-secondary/30 border border-border/60 space-y-4">
+              <div className="space-y-2">
+                <p className="text-[13px] font-medium text-foreground">Default Snooze Duration</p>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[5, 10, 15, 30, 60].map((mins) => {
+                    const sel = adherencePrefs.defaultSnoozeMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => updateAdherencePrefs({ defaultSnoozeMinutes: mins })}
+                        className={`h-9 rounded-full text-[12px] font-semibold transition-all border ${
+                          sel
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-card text-muted-foreground border-border/70 hover:bg-secondary"
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-border/50 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-foreground">Quiet Hours</p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {adherencePrefs.quietHoursStart} – {adherencePrefs.quietHoursEnd} · Silences non-critical chimes
+                    </p>
+                  </div>
+                  <Switch
+                    checked={adherencePrefs.quietHoursEnabled}
+                    onCheckedChange={(checked) => updateAdherencePrefs({ quietHoursEnabled: checked })}
+                  />
+                </div>
+                {adherencePrefs.quietHoursEnabled && (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        ["21:00", "06:00"],
+                        ["22:00", "07:00"],
+                        ["23:00", "07:00"],
+                      ].map(([st, en]) => {
+                        const sel =
+                          adherencePrefs.quietHoursStart === st &&
+                          adherencePrefs.quietHoursEnd === en;
+                        return (
+                          <button
+                            key={`${st}-${en}`}
+                            type="button"
+                            onClick={() => updateAdherencePrefs({ quietHoursStart: st, quietHoursEnd: en })}
+                            className={`h-8 rounded-full text-[11px] font-medium border transition-all ${
+                              sel
+                                ? "bg-primary/15 text-primary border-primary/40"
+                                : "bg-card text-muted-foreground border-border/70"
+                            }`}
+                          >
+                            {st}–{en}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-[12px] text-foreground">Allow critical medication alarms</span>
+                      <Switch
+                        checked={adherencePrefs.quietHoursAllowCriticalMeds}
+                        onCheckedChange={(checked) =>
+                          updateAdherencePrefs({ quietHoursAllowCriticalMeds: checked })
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

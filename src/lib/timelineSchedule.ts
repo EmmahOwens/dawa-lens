@@ -1,5 +1,5 @@
 import { Reminder, DoseLog } from "@/contexts/AppContext";
-import { computeShiftOffset } from "@/services/reminderService";
+import { computeShiftOffset, isReminderScheduledOnDate } from "@/services/reminderService";
 import { toDate } from "@/lib/utils";
 import {
   parseReminderTimes,
@@ -98,6 +98,15 @@ export function computeDailyTimelineSlots(
 
   const activeReminders = [...reminders].filter((r) => {
     if (!r.enabled) return false;
+    if (r.repeatSchedule === "as_needed") return false;
+    if (
+      r.startDate ||
+      r.endDate ||
+      r.repeatSchedule === "interval" ||
+      r.repeatSchedule === "cyclic"
+    ) {
+      return isReminderScheduledOnDate(r, now, doseLogs);
+    }
 
     // 1. Filter out 'once' reminders if already completed on a previous day
     if (r.repeatSchedule === "once") {
@@ -280,17 +289,26 @@ export function computeDailyTimelineSlots(
     }
   }
 
-  // Determine the overall "Next Dose" slot with date-awareness (for the featured badge and primary ring):
-  //   1. Prefer the earliest slot whose scheduled time is still in the future (truly upcoming).
-  //   2. Fall back to the earliest overdue un-actioned slot.
+  // Determine the overall "Next Dose" slot with full date+time awareness:
+  //   1. Prefer an untaken dose currently inside its 2-hour active due window (e.g. 23:05 for a 23:00 dose
+  //      must stay on today's 23:00 instead of prematurely jumping to tomorrow's 07:00).
+  //   2. Next, prefer the earliest upcoming slot strictly in the future.
+  //   3. Fall back to the earliest overdue un-actioned slot.
   const nowMs = now.getTime();
+  const dueGraceMs = 2 * 60 * 60 * 1000;
+  const currentlyDue = slots.find(
+    (s) =>
+      !s.isActioned &&
+      s.scheduledDate.getTime() <= nowMs &&
+      s.scheduledDate.getTime() >= nowMs - dueGraceMs
+  );
   const firstUpcoming = slots.find(
     (s) => !s.isActioned && s.scheduledDate.getTime() > nowMs
   );
   const earliestOverdue = slots.find(
     (s) => !s.isActioned && s.scheduledDate.getTime() <= nowMs
   );
-  const overallNextSlot = firstUpcoming ?? earliestOverdue ?? null;
+  const overallNextSlot = currentlyDue ?? firstUpcoming ?? earliestOverdue ?? null;
 
   return {
     slots,

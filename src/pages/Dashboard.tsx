@@ -40,6 +40,7 @@ import {
 import { FeatureSlideshow } from "@/components/FeatureSlideshow";
 import { calculateRefillStatus, RefillStatus } from "@/services/refillService";
 import { calculateNextDose } from "@/services/reminderService";
+import { getAdherencePrefs } from "@/lib/adherencePrefs";
 import { StatusHero } from "@/components/StatusHero";
 import { calculateVitalitySummary } from "@/lib/vitalityUtils";
 import { DailyTimeline } from "@/components/dashboard/DailyTimeline";
@@ -79,6 +80,7 @@ export default function Dashboard() {
     patients,
     selectedPatientId,
     logDose,
+    deleteDoseLog,
     setSelectedPatientId,
     addWellnessLog,
   } = useApp();
@@ -423,6 +425,37 @@ export default function Dashboard() {
         reminders={todayReminders}
         doseLogs={scopedDoseLogs}
         onAction={handleAction}
+        onSnooze={async (rem, scheduledTime) => {
+          const mins = rem.snoozeMinutes ?? getAdherencePrefs().defaultSnoozeMinutes;
+          const snoozeUntil = new Date(Date.now() + mins * 60_000).toISOString();
+          await logDose({
+            reminderId: rem.id,
+            medicineName: rem.medicineName,
+            dose: rem.dose,
+            scheduledTime,
+            action: "snoozed",
+            isSnoozed: true,
+            snoozeUntil,
+            patientId: rem.patientId ?? null,
+          });
+          toast.info(`Snoozed ${rem.medicineName} for ${mins}m`);
+        }}
+        onUndo={async (logId) => {
+          await deleteDoseLog(logId);
+          toast.info("Dose entry undone");
+        }}
+        onTakeLate={async (rem, missedLogId, scheduledTime) => {
+          await deleteDoseLog(missedLogId);
+          await logDose({
+            reminderId: rem.id,
+            medicineName: rem.medicineName,
+            dose: rem.dose,
+            scheduledTime,
+            action: "taken",
+            patientId: rem.patientId ?? null,
+          });
+          toast.success(`Logged ${rem.medicineName} as taken late`);
+        }}
       />
 
       {/* 6. Health Widgets (Mood / Energy) */}

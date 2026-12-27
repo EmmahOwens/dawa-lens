@@ -172,7 +172,9 @@ class NativeActionReceiver : BroadcastReceiver() {
             ?: scheduledTimeRaw.ifBlank { nowIso }
 
         if (action == ACTION_SNOOZE) {
-            scheduleSnoozeAlarm(context, reminderId, medicineName, dose, now + 15 * 60_000L, scheduledIso, patientId, extraStr)
+            val defaultSnooze = com.dawainnovation.lens.core.data.prefs.AdherencePrefsMirror.getDefaultSnoozeMinutes(context)
+            val snoozeMins = intent.getIntExtra("snoozeMinutes", defaultSnooze).coerceIn(1, 120)
+            scheduleSnoozeAlarm(context, reminderId, medicineName, dose, now + snoozeMins * 60_000L, scheduledIso, patientId, extraStr)
         }
 
         if (!unlocked) {
@@ -457,6 +459,7 @@ class NativeActionReceiver : BroadcastReceiver() {
         } else if (action == ACTION_SKIP) {
             nativeAlarmManager.fireSkipDoseMotivation(medicineName)
         }
+        com.dawainnovation.lens.widget.NextDoseGlanceWidget.requestRefresh(context)
     }
 
     private fun scheduleSnoozeAlarm(

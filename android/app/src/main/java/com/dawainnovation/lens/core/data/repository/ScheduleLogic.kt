@@ -93,7 +93,7 @@ object ScheduleLogic {
         return iso.toLongOrNull()?.let { Date(it) }
     }
 
-    private fun isSameLocalDay(a: Date, b: Date): Boolean {
+    fun isSameLocalDay(a: Date, b: Date): Boolean {
         val ca = Calendar.getInstance().apply { time = a }
         val cb = Calendar.getInstance().apply { time = b }
         return ca.get(Calendar.ERA) == cb.get(Calendar.ERA) &&
@@ -371,6 +371,48 @@ object ScheduleLogic {
         return offsetMinutes
     }
 
+    data class PrnStatus(
+        val dosesTakenToday: Int,
+        val maxDailyDoses: Int?,
+        val nextAllowedAtMillis: Long?,
+        val canTakeNow: Boolean,
+    )
+
+    fun evaluatePrnStatus(
+        reminder: Reminder,
+        doseLogs: List<DoseLog>,
+        now: Date = Date(),
+    ): PrnStatus {
+        val todayLogs = doseLogs.filter { l ->
+            l.reminderId == reminder.id &&
+                l.action == "taken" &&
+                (parseIsoToDate(l.actionTime.ifBlank { l.scheduledTime })?.let { isSameLocalDay(it, now) } == true)
+        }
+        val takenToday = todayLogs.size
+        val maxDaily = reminder.prnMaxDailyDoses?.takeIf { it > 0 }
+        val minIntervalHrs = reminder.prnMinIntervalHours?.takeIf { it > 0.0 }
+
+        var nextAllowedMs: Long? = null
+        if (minIntervalHrs != null) {
+            val lastTakenMs = doseLogs
+                .filter { it.reminderId == reminder.id && it.action == "taken" }
+                .mapNotNull { parseIsoToDate(it.actionTime.ifBlank { it.scheduledTime })?.time }
+                .maxOrNull()
+            if (lastTakenMs != null) {
+                val allowed = lastTakenMs + (minIntervalHrs * 3_600_000.0).toLong()
+                if (allowed > now.time) nextAllowedMs = allowed
+            }
+        }
+        val underCap = maxDaily == null || takenToday < maxDaily
+        val pastCooldown = nextAllowedMs == null
+        return PrnStatus(
+            dosesTakenToday = takenToday,
+            maxDailyDoses = maxDaily,
+            nextAllowedAtMillis = nextAllowedMs,
+            canTakeNow = underCap && pastCooldown,
+        )
+    }
+
     /**
      * Determines if a reminder is scheduled to occur on [targetDate].
      * Mirrors `src/services/reminderService.ts#isReminderScheduledOnDate`.
@@ -382,11 +424,20 @@ object ScheduleLogic {
     ): Boolean {
         if (!reminder.enabled) return false
 
+        val scheduleType = reminder.repeatSchedule.lowercase(Locale.ROOT).trim().ifEmpty { "daily" }
+        if (scheduleType == "as_needed") return false
+
+        val targetDayStart = startOfLocalDay(targetDate).time
+        val startMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(reminder.startDate)
+        val endMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(reminder.endDate)
+        if (startMs != null && targetDayStart < startMs) return false
+        if (endMs != null && targetDayStart > endMs) return false
+
         val reminderCreatedAt = parseIsoToDate(reminder.createdAt) ?: targetDate
         val targetCal = Calendar.getInstance().apply { time = targetDate }
         val targetDayNum = targetCal.get(Calendar.DAY_OF_WEEK) - 1 // 0=Sun..6=Sat
 
-        if (reminder.repeatSchedule == "once") {
+        if (scheduleType == "once") {
             if (!isSameLocalDay(targetDate, reminderCreatedAt)) {
                 return false
             }
@@ -396,11 +447,30 @@ object ScheduleLogic {
             return !alreadyActioned
         }
 
-        if (reminder.repeatSchedule == "custom" && !reminder.repeatDays.isNullOrEmpty()) {
+        if (scheduleType == "interval") {
+            val interval = reminder.intervalDays?.takeIf { it >= 1 } ?: return false
+            val anchorMs = startMs ?: startOfLocalDay(reminderCreatedAt).time
+            val delta = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.daysBetweenLocalDays(anchorMs, targetDayStart)
+            return delta >= 0 && delta % interval == 0
+        }
+
+        if (scheduleType == "cyclic") {
+            val onDays = reminder.cycleOnDays?.takeIf { it >= 1 } ?: return false
+            val offDays = (reminder.cycleOffDays ?: 0).coerceAtLeast(0)
+            val cycleLen = onDays + offDays
+            if (cycleLen <= 0) return false
+            val anchorMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(reminder.cycleStartDate)
+                ?: startMs
+                ?: startOfLocalDay(reminderCreatedAt).time
+            val delta = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.daysBetweenLocalDays(anchorMs, targetDayStart)
+            return delta >= 0 && (delta % cycleLen) < onDays
+        }
+
+        if (scheduleType == "custom" && !reminder.repeatDays.isNullOrEmpty()) {
             return reminder.repeatDays.contains(targetDayNum)
         }
 
-        if (reminder.repeatSchedule == "weekly") {
+        if (scheduleType == "weekly") {
             if (!reminder.repeatDays.isNullOrEmpty()) {
                 return reminder.repeatDays.contains(targetDayNum)
             }
@@ -423,6 +493,7 @@ object ScheduleLogic {
         doseLogs: List<DoseLog>,
         now: Date = fromDate,
     ): Date? {
+        if (reminder.repeatSchedule.equals("as_needed", ignoreCase = true)) return null
         val times = parseReminderTimes(reminder.time)
         if (times.isEmpty()) return null
 
@@ -430,6 +501,11 @@ object ScheduleLogic {
         val todayStart = startOfLocalDay(now)
         val takenLog = getTodayTakenLog(reminder.id, doseLogs, now)
         val offsetMinutes = computeShiftOffset(reminder, doseLogs, now)
+        val horizonDays = maxOf(
+            30,
+            (reminder.intervalDays ?: 0) * 2 + 2,
+            (reminder.cycleOnDays ?: 0) + (reminder.cycleOffDays ?: 0) + 7,
+        )
 
         val takenSlotIndex = if (takenLog != null) {
             val refDate = parseIsoToDate(takenLog.scheduledTime.ifBlank { takenLog.actionTime })
@@ -452,12 +528,17 @@ object ScheduleLogic {
                 set(Calendar.MILLISECOND, 0)
             }
 
-            for (i in 0 until 30) {
+            for (i in 0 until horizonDays) {
                 val candCal = (baseCheckCal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, i)
                 }
                 var candidate = candCal.time
                 val isToday = startOfLocalDay(candidate).time == todayStart.time
+                val candDayStart = startOfLocalDay(candidate).time
+                val startMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(reminder.startDate)
+                val endMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(reminder.endDate)
+                if (startMs != null && candDayStart < startMs) continue
+                if (endMs != null && candDayStart > endMs) break
 
                 // Interval-preservation model for today
                 if (isToday && takenLog != null && takenSlotIndex != -1) {
@@ -527,6 +608,14 @@ object ScheduleLogic {
                     candidate
                 }
                 val refDay = Calendar.getInstance().apply { time = refDate }.get(Calendar.DAY_OF_WEEK) - 1
+
+                if (reminder.repeatSchedule == "interval" || reminder.repeatSchedule == "cyclic") {
+                    if (isReminderScheduledOnDate(reminder, refDate, doseLogs)) {
+                        occurrences.add(candidate)
+                        break
+                    }
+                    continue
+                }
 
                 if (reminder.repeatSchedule == "daily" || reminder.repeatSchedule == "custom" || reminder.repeatSchedule.isBlank()) {
                     if (reminder.repeatSchedule == "custom" && !reminder.repeatDays.isNullOrEmpty()) {
@@ -609,6 +698,15 @@ object ScheduleLogic {
 
         val activeReminders = reminders.filter { r ->
             if (!r.enabled) return@filter false
+            if (r.repeatSchedule == "as_needed") return@filter false
+            val startMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(r.startDate)
+            val endMs = com.dawainnovation.lens.adherence.NativeRecurrenceEngine.parseLocalDateMillis(r.endDate)
+            if (startMs != null && todayStart.time < startMs) return@filter false
+            if (endMs != null && todayStart.time > endMs) return@filter false
+
+            if (r.repeatSchedule == "interval" || r.repeatSchedule == "cyclic") {
+                return@filter isReminderScheduledOnDate(r, now, doseLogs)
+            }
 
             if (r.repeatSchedule == "once") {
                 val createdDate = parseIsoToDate(r.createdAt) ?: now
@@ -763,10 +861,16 @@ object ScheduleLogic {
             }
         }
 
+        // Full date+time awareness: keep an untaken dose inside its 2-hour active due window
+        // (e.g. 23:05 today for a 23:00 dose) instead of prematurely jumping to tomorrow's 07:00.
         val nowMs = now.time
+        val dueGraceMs = 2L * 60L * 60L * 1000L
+        val currentlyDue = slots.firstOrNull {
+            !it.isActioned && it.scheduledDate.time <= nowMs && it.scheduledDate.time >= nowMs - dueGraceMs
+        }
         val firstUpcoming = slots.firstOrNull { !it.isActioned && it.scheduledDate.time > nowMs }
         val earliestOverdue = slots.firstOrNull { !it.isActioned && it.scheduledDate.time <= nowMs }
-        val overallNextSlot = firstUpcoming ?: earliestOverdue
+        val overallNextSlot = currentlyDue ?: firstUpcoming ?: earliestOverdue
 
         return DailyTimelineResult(
             slots = slots,
@@ -812,7 +916,19 @@ object ScheduleLogic {
                 .coerceAtLeast(1)
 
             dailyDoseSum += when (rem.repeatSchedule) {
+                "as_needed" -> 0.0
                 "daily" -> slotDose * timesCount
+                "interval" -> {
+                    val interval = (rem.intervalDays ?: 1).coerceAtLeast(1)
+                    (slotDose * timesCount) / interval.toDouble()
+                }
+                "cyclic" -> {
+                    val onDays = (rem.cycleOnDays ?: 0).coerceAtLeast(0)
+                    val offDays = (rem.cycleOffDays ?: 0).coerceAtLeast(0)
+                    val total = onDays + offDays
+                    if (total > 0 && onDays > 0) (slotDose * timesCount * onDays) / total.toDouble()
+                    else 0.0
+                }
                 "custom" -> {
                     val daysCount = if (!rem.repeatDays.isNullOrEmpty()) rem.repeatDays.size else 7
                     (slotDose * timesCount * daysCount) / 7.0

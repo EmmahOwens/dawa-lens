@@ -266,8 +266,19 @@ export type Reminder = {
   medicineName: string;
   dose: string;
   time: string;
-  repeatSchedule: "daily" | "weekly" | "custom" | "once";
+  repeatSchedule: "daily" | "weekly" | "custom" | "once" | "interval" | "cyclic" | "as_needed";
   repeatDays?: number[];
+  startDate?: string;
+  endDate?: string;
+  intervalDays?: number;
+  cycleOnDays?: number;
+  cycleOffDays?: number;
+  cycleStartDate?: string;
+  prnMaxDailyDoses?: number;
+  prnMinIntervalHours?: number;
+  mealTiming?: "before_meal" | "with_meal" | "after_meal" | "empty_stomach";
+  customChimeId?: string;
+  snoozeMinutes?: number;
   notes?: string;
   enabled: boolean;
   createdAt: string;
@@ -2386,6 +2397,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
 
   const deleteDoseLog = async (id: string) => {
+    const existingLog = doseLogs.find((l) => l.id === id);
+
     // 1. Instant local removal for responsive UI & cache synchronization
     try {
       await localPersistence.doseLogs.remove(id);
@@ -2397,6 +2410,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
       storage.setItem(CLOUD_CACHE_LOGS_KEY, next);
       return next;
     });
+
+    // Restore deducted cabinet stock when undoing a "taken" dose
+    if (existingLog && existingLog.action === "taken") {
+      const matchedMed =
+        medicines.find((m) =>
+          (existingLog as any).medicineId && m.id === (existingLog as any).medicineId
+        ) ||
+        medicines.find(
+          (m) =>
+            (m.patientId ?? null) === (existingLog.patientId ?? null) &&
+            m.name.toLowerCase().trim() === (existingLog.medicineName || "").toLowerCase().trim()
+        );
+      if (matchedMed && matchedMed.currentQuantity !== undefined) {
+        const delta = Math.max(0, matchedMed.dosagePerDose ?? 1);
+        const restoredRaw = matchedMed.currentQuantity + delta;
+        const restored =
+          matchedMed.totalQuantity && matchedMed.totalQuantity > 0
+            ? Math.min(restoredRaw, matchedMed.totalQuantity)
+            : restoredRaw;
+        if (restored !== matchedMed.currentQuantity) {
+          void updateMedicine(matchedMed.id, { currentQuantity: restored }).catch((e) =>
+            console.warn("[AppContext] Failed restoring stock on undo:", e)
+          );
+        }
+      }
+    }
 
     if (storageMode === "cloud") {
       if (isOnline) {

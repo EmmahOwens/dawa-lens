@@ -36,8 +36,19 @@ data class Reminder(
     val medicineName: String,
     val dose: String = "",
     val time: String, // Comma-separated HH:mm slots e.g. "08:00, 20:00"
-    val repeatSchedule: String = "daily", // "daily" | "weekly" | "custom" | "once"
+    val repeatSchedule: String = "daily", // "daily" | "weekly" | "custom" | "once" | "interval" | "cyclic" | "as_needed"
     val repeatDays: List<Int>? = null, // 0=Sun..6=Sat
+    val startDate: String? = null, // YYYY-MM-DD
+    val endDate: String? = null, // YYYY-MM-DD
+    val intervalDays: Int? = null,
+    val cycleOnDays: Int? = null,
+    val cycleOffDays: Int? = null,
+    val cycleStartDate: String? = null, // YYYY-MM-DD
+    val prnMaxDailyDoses: Int? = null,
+    val prnMinIntervalHours: Double? = null,
+    val mealTiming: String? = null, // "before_meal" | "with_meal" | "after_meal" | "empty_stomach"
+    val customChimeId: String? = null,
+    val snoozeMinutes: Int? = null,
     val notes: String? = null,
     val enabled: Boolean = true,
     val createdAt: String = "",

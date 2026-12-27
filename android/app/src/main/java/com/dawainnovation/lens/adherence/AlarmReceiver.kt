@@ -37,6 +37,39 @@ class AlarmReceiver : BroadcastReceiver() {
             return recentlyFiredSlots.putIfAbsent(key, now) == null
         }
 
+        fun ensureCustomMedicationChannel(context: Context, customChimeId: String): String {
+            val clean = customChimeId.trim()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || clean.isEmpty()) {
+                return SoundPrefsReader.getChannelIdForCategory(context, "medication")
+            }
+            val channelId = SoundPrefsReader.getChannelIdForCustomChime(clean)
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return channelId
+            if (nm.getNotificationChannel(channelId) != null) return channelId
+            val isSilent = clean == "silent"
+            val soundUri = when {
+                isSilent -> null
+                clean == "default" -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                else -> SoundPrefsReader.buildSoundUri(context, clean)
+            }
+            val attrs = if (!isSilent && soundUri != null) {
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .build()
+            } else null
+            val label = SoundPrefsReader.AVAILABLE_SOUNDS.firstOrNull { it.first == clean }?.second ?: clean
+            val channel = NotificationChannel(channelId, "Medicine Alarm ($label)", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Per-reminder custom medication chime"
+                enableVibration(!isSilent)
+                if (!isSilent) vibrationPattern = longArrayOf(0, 500, 200, 500)
+                setSound(soundUri, attrs)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
+            return channelId
+        }
+
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -126,6 +159,8 @@ class AlarmReceiver : BroadcastReceiver() {
         var scheduledTime = ""
         var patientId: String? = null
         var patientName: String? = null
+        var customChimeId: String? = null
+        var snoozeMinutes: Int = com.dawainnovation.lens.core.data.prefs.AdherencePrefsMirror.getDefaultSnoozeMinutes(context)
         var dayKey = -1
         var slotIdx = -1
 
@@ -139,6 +174,10 @@ class AlarmReceiver : BroadcastReceiver() {
                 scheduledTime = obj.optString("scheduledTime", "")
                 if (!obj.isNull("patientId")) patientId = obj.optString("patientId").takeIf { it.isNotEmpty() }
                 if (!obj.isNull("patientName")) patientName = obj.optString("patientName").takeIf { it.isNotEmpty() }
+                if (!obj.isNull("customChimeId")) customChimeId = obj.optString("customChimeId").takeIf { it.isNotEmpty() }
+                if (obj.has("snoozeMinutes") && !obj.isNull("snoozeMinutes")) {
+                    snoozeMinutes = obj.optInt("snoozeMinutes", snoozeMinutes).coerceIn(1, 120)
+                }
                 dayKey = obj.optInt("dayKey", -1)
                 slotIdx = obj.optInt("slotIdx", -1)
             }
@@ -157,6 +196,11 @@ class AlarmReceiver : BroadcastReceiver() {
         if (isGentleEngagement && dayKey > 0 && slotIdx >= 0 &&
             NativeAlarmManager.isEngagementSlotFired(context, dayKey, slotIdx)
         ) {
+            return
+        }
+
+        val inQuietHours = com.dawainnovation.lens.core.data.prefs.AdherencePrefsMirror.isWithinQuietHours(context)
+        if (isGentleEngagement && inQuietHours) {
             return
         }
 
@@ -203,7 +247,13 @@ class AlarmReceiver : BroadcastReceiver() {
         ensureChannels(context)
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val category = SoundPrefsReader.TYPE_TO_CATEGORY[notifType] ?: "medication"
-        val channelId = SoundPrefsReader.getChannelIdForCategory(context, category)
+        val silenceForQuietHours = inQuietHours &&
+            !com.dawainnovation.lens.core.data.prefs.AdherencePrefsMirror.allowCriticalMedsInQuietHours(context)
+        val channelId = when {
+            silenceForQuietHours && category == "medication" -> ensureCustomMedicationChannel(context, "silent")
+            category == "medication" && !customChimeId.isNullOrBlank() -> ensureCustomMedicationChannel(context, customChimeId!!)
+            else -> SoundPrefsReader.getChannelIdForCategory(context, category)
+        }
         val title = intent.getStringExtra("title") ?: "Dawa Lens"
         val body = intent.getStringExtra("body") ?: "Medication reminder"
 
@@ -264,6 +314,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     putExtra("medicineName", effMed)
                     putExtra("dose", dose)
                     putExtra("scheduledTime", scheduledTime)
+                    putExtra("snoozeMinutes", snoozeMinutes)
                     if (patientId != null) putExtra("patientId", patientId)
                     putExtra("extra", extraStr)
                 }
@@ -277,7 +328,7 @@ class AlarmReceiver : BroadcastReceiver() {
             }
             builder.addAction(android.R.drawable.ic_menu_agenda, "Mark as Taken", actionPi(NativeActionReceiver.ACTION_TAKE, 1))
             builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Skip Dose", actionPi(NativeActionReceiver.ACTION_SKIP, 2))
-            builder.addAction(android.R.drawable.ic_popup_sync, "Snooze (15m)", actionPi(NativeActionReceiver.ACTION_SNOOZE, 3))
+            builder.addAction(android.R.drawable.ic_popup_sync, "Snooze (${snoozeMinutes}m)", actionPi(NativeActionReceiver.ACTION_SNOOZE, 3))
         }
 
         nm.notify(notificationId, builder.build())
@@ -314,6 +365,8 @@ class AlarmReceiver : BroadcastReceiver() {
                 put("scheduledTime", nextTrigger.toString())
                 if (patientId != null) put("patientId", patientId)
                 if (patientName != null) put("patientName", patientName)
+                if (!storeMatch.customChimeId.isNullOrBlank()) put("customChimeId", storeMatch.customChimeId)
+                if (storeMatch.snoozeMinutes != null) put("snoozeMinutes", storeMatch.snoozeMinutes)
             }.toString()
 
             val nextIntent = Intent(context, AlarmReceiver::class.java).apply {

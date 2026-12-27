@@ -4,6 +4,7 @@ import App from "./App.tsx";
 import "./index.css";
 import "./lib/i18n";
 import { initTheme } from "./hooks/useTheme";
+import { registerAppServiceWorker } from "./services/pushNotificationService";
 
 // Global handler for Vite dynamic import chunk loading failures after new deployments
 if (typeof window !== "undefined") {
@@ -32,6 +33,7 @@ if (typeof window !== "undefined") {
 
 // Apply persisted theme before React renders to prevent flash
 initTheme();
+void registerAppServiceWorker();
 
 createRoot(document.getElementById("root")!).render(
   <BrowserRouter>

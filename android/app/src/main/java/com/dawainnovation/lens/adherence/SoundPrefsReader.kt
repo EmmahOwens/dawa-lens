@@ -104,6 +104,15 @@ object SoundPrefsReader {
         }
     }
 
+    fun getChannelIdForCustomChime(customChimeId: String): String {
+        val clean = customChimeId.trim()
+        return when {
+            clean.isEmpty() || clean == "silent" -> "dawa_medication_silent_v1"
+            clean == "default" -> "dawa_medication_default_v1"
+            else -> "dawa_medication_${clean}_v1"
+        }
+    }
+
     fun getChannelIdForNotificationType(context: Context, notifType: String): String {
         val category = TYPE_TO_CATEGORY[notifType] ?: "medication"
         return getChannelIdForCategory(context, category)
