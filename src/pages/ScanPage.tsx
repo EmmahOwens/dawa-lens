@@ -35,7 +35,7 @@ export default function ScanPage() {
     deferToIdle(preloadOCRModel);
   }, []);
 
-  const scanMode = "text" as const;
+  const [scanMode, setScanMode] = useState<"text" | "barcode">("text");
 
   /** Downscales an image data-URL to max 800px on longest side at 75% quality. */
   const downscaleImage = (dataUrl: string, maxPx = 800, quality = 0.75): Promise<string> =>
@@ -172,13 +172,21 @@ export default function ScanPage() {
             <X size={19} />
           </button>
 
-          <div className="editorial-glass-dark flex items-center justify-center gap-2.5 px-5 h-11 rounded-full">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => setScanMode((m) => (m === "text" ? "barcode" : "text"))}
+            aria-label="Toggle scan mode between Label OCR and GS1 Barcode"
+            className="editorial-glass-dark flex items-center justify-center gap-2.5 px-4 h-11 rounded-full active:scale-95 transition-transform"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${scanMode === "barcode" ? "bg-sky-400" : "bg-emerald-400"}`}
+              aria-hidden="true"
+            />
             <FileText size={14} strokeWidth={2} className="text-white/85" />
             <span className="editorial-mono text-[10px] text-white">
-              {t("scan.text")} · Optical OCR
+              {scanMode === "barcode" ? "GS1 Barcode · DataMatrix" : `${t("scan.text")} · Optical OCR`}
             </span>
-          </div>
+          </button>
 
           <button
             type="button"
@@ -252,7 +260,9 @@ export default function ScanPage() {
 
               <div className="absolute -bottom-11 left-0 right-0 flex justify-center">
                 <span className="editorial-glass-dark rounded-full px-3.5 py-1 editorial-mono text-[9.5px] text-white/80">
-                  Align Label or Blister Strip
+                  {scanMode === "barcode"
+                    ? "Center GS1 DataMatrix or Barcode"
+                    : "Align Label or Blister Strip"}
                 </span>
               </div>
             </motion.div>

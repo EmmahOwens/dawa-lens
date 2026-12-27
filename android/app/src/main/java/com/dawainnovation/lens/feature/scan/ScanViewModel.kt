@@ -14,7 +14,12 @@ import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.ml.EastAfricanDosageParser
 import com.dawainnovation.lens.core.ml.EdgeHtrEngine
 import com.dawainnovation.lens.core.ml.EdgeHtrResult
+import com.dawainnovation.lens.core.ml.Gs1BarcodeParser
+import com.dawainnovation.lens.core.ml.Gs1PackData
 import com.dawainnovation.lens.core.ml.ParsedScheduleHint
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.network.PillIdRequest
 import com.dawainnovation.lens.core.ota.RemoteConfigStore
@@ -64,6 +69,9 @@ data class ScanMatchItem(
     val storageWarning: String? = null,
     val warnings: List<String> = emptyList(),
     val rxcui: String? = null,
+    val expiryDate: String? = null,
+    val batchNumber: String? = null,
+    val gtin: String? = null,
     val source: String = "ML Kit + Rust Engine",
     val scheduleHint: ParsedScheduleHint? = null,
 )
@@ -80,6 +88,7 @@ data class ScanUiState(
     val savedMedicineNames: Set<String> = emptySet(),
     val showSavedToast: Boolean = false,
     val edgeHtrResult: EdgeHtrResult? = null,
+    val gs1PackInfo: Gs1PackData? = null,
 )
 
 @HiltViewModel
@@ -98,6 +107,20 @@ class ScanViewModel @Inject constructor(
 
     private val recognizer by lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+
+    private val barcodeScanner by lazy {
+        val opts = BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_DATA_MATRIX,
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_CODE_128,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_QR_CODE,
+            )
+            .build()
+        BarcodeScanning.getClient(opts)
     }
 
     fun preloadEdgeHtr() {
@@ -215,23 +238,76 @@ class ScanViewModel @Inject constructor(
 
     private suspend fun processBitmapInternal(bitmap: Bitmap) {
         val features = remoteConfigStore.current.features
+        val emluSnapThreshold = remoteConfigStore.current.tunables.emluSnapThreshold
+        val mlImage = InputImage.fromBitmap(bitmap, 0)
 
-        // 1. Custom on-device INT8 Edge HTR (ONNX Runtime Android + Rust EMLU matcher)
-        val edgeResult = if (features.edgeHtrEnabled) {
-            runCatching { edgeHtrEngine.recognize(bitmap) }.getOrNull()
+        // 1. On-device ML Kit Barcode/GS1 DataMatrix scan (non-fatal)
+        val gs1PackInfo: Gs1PackData? = runCatching {
+            val barcodes = barcodeScanner.process(mlImage).await()
+            barcodes.firstNotNullOfOrNull { bc ->
+                Gs1BarcodeParser.parse(bc.rawValue)
+            }
+        }.getOrNull()
+
+        // 2. On-device ML Kit OCR FIRST so we can crop individual text lines for Edge HTR
+        val visionText = runCatching {
+            recognizer.process(mlImage).await()
+        }.getOrNull()
+        val mlKitText = visionText?.text.orEmpty().trim()
+
+        // 3. Custom on-device INT8 Edge HTR on ML Kit Text.Line crops (max 6 lines), falling back
+        // to full-frame only when no usable line bounding boxes are returned.
+        val edgeResult: EdgeHtrResult? = if (features.edgeHtrEnabled) {
+            val lineBoxes = visionText?.textBlocks
+                ?.flatMap { it.lines }
+                ?.mapNotNull { it.boundingBox }
+                ?.filter { it.width() >= 24 && it.height() >= 12 }
+                ?.sortedBy { it.top }
+                ?.take(6)
+                .orEmpty()
+
+            if (lineBoxes.isNotEmpty()) {
+                var best: EdgeHtrResult? = null
+                for (box in lineBoxes) {
+                    val padX = (box.width() * 0.08f).toInt().coerceAtLeast(4)
+                    val padY = (box.height() * 0.08f).toInt().coerceAtLeast(4)
+                    val left = (box.left - padX).coerceAtLeast(0)
+                    val top = (box.top - padY).coerceAtLeast(0)
+                    val right = (box.right + padX).coerceAtMost(bitmap.width)
+                    val bottom = (box.bottom + padY).coerceAtMost(bitmap.height)
+                    val cropW = right - left
+                    val cropH = bottom - top
+                    if (cropW < 16 || cropH < 10) continue
+
+                    val crop = runCatching { Bitmap.createBitmap(bitmap, left, top, cropW, cropH) }.getOrNull() ?: continue
+                    try {
+                        val candidate = runCatching { edgeHtrEngine.recognize(crop) }.getOrNull()
+                        if (candidate != null) {
+                            val candRank = (if (candidate.matchedDrug != null) 10.0 else 0.0) +
+                                (if (!candidate.parsedSchedule.confirmationPrompt.isNullOrBlank()) 2.0 else 0.0) +
+                                candidate.matchScore + candidate.confidence * 0.2
+                            val bestRank = if (best == null) -1.0 else (
+                                (if (best!!.matchedDrug != null) 10.0 else 0.0) +
+                                    (if (!best!!.parsedSchedule.confirmationPrompt.isNullOrBlank()) 2.0 else 0.0) +
+                                    best!!.matchScore + best!!.confidence * 0.2
+                                )
+                            if (candRank > bestRank) best = candidate
+                        }
+                    } finally {
+                        if (crop !== bitmap) crop.recycle()
+                    }
+                }
+                best
+            } else {
+                runCatching { edgeHtrEngine.recognize(bitmap) }.getOrNull()
+            }
         } else {
             null
         }
 
-        // 2. On-device ML Kit OCR directly on Bitmap (non-fatal)
-        val mlKitText = runCatching {
-            val image = InputImage.fromBitmap(bitmap, 0)
-            recognizer.process(image).await().text.orEmpty().trim()
-        }.getOrDefault("")
-
         // Lead with Edge HTR output if it snapped an EMLU drug or parsed East African shorthand
         val hasStrongEdgeSignal = edgeResult != null && (
-            (edgeResult.matchedDrug != null && edgeResult.matchScore >= 0.78) ||
+            (edgeResult.matchedDrug != null && edgeResult.matchScore >= emluSnapThreshold) ||
                 !edgeResult.parsedSchedule.confirmationPrompt.isNullOrBlank()
             )
         val ocrText = when {
@@ -295,11 +371,20 @@ class ScanViewModel @Inject constructor(
         val finalMatches = (cloudMatches + localMatches)
             .distinctBy { it.name.lowercase() }
             .sortedByDescending { it.confidence }
+            .map { m ->
+                if (gs1PackInfo != null) {
+                    m.copy(
+                        expiryDate = m.expiryDate ?: gs1PackInfo.expiryDate,
+                        batchNumber = m.batchNumber ?: gs1PackInfo.batchNumber,
+                        gtin = m.gtin ?: gs1PackInfo.gtin,
+                    )
+                } else m
+            }
 
         val resolvedError: Pair<String, String?>? = when {
-            finalMatches.isNotEmpty() -> null
+            finalMatches.isNotEmpty() || gs1PackInfo != null -> null
             apiFailure != null -> apiFailure
-            else -> "No medication label or imprint detected. Position the blister strip or bottle label under bright light and rescan." to "NO_INPUT_DETECTED"
+            else -> "No medication label, barcode, or imprint detected. Position the blister strip or DataMatrix code under bright light and rescan." to "NO_INPUT_DETECTED"
         }
 
         val parsedHintNote = localMatches.firstOrNull { !it.scheduleHint?.confirmationPrompt.isNullOrBlank() }
@@ -309,9 +394,10 @@ class ScanViewModel @Inject constructor(
                 loading = false,
                 ocrRawText = ocrText,
                 edgeHtrResult = edgeResult,
+                gs1PackInfo = gs1PackInfo,
                 summary = cloudSummary.ifBlank {
                     if (finalMatches.isNotEmpty() && cloudMatches.isEmpty()) {
-                        val engineDesc = if (edgeResult?.matchedDrug != null && edgeResult.matchScore >= 0.78) {
+                        val engineDesc = if (edgeResult?.matchedDrug != null && edgeResult.matchScore >= emluSnapThreshold) {
                             "Identified offline via **on-device INT8 Edge HTR (ONNX)** and the **Dawa Lens Rust EMLU Formulary**."
                         } else {
                             "Identified offline via **on-device ML Kit OCR** and the **Dawa Lens Rust Clinical Formulary**."
@@ -464,6 +550,7 @@ class ScanViewModel @Inject constructor(
     }
 
     fun addScannedMedicineToCabinet(match: ScanMatchItem) {
+        val pack = _uiState.value.gs1PackInfo
         viewModelScope.launch {
             repository.addMedicine(
                 Medicine(
@@ -472,6 +559,8 @@ class ScanViewModel @Inject constructor(
                     genericName = match.genericName.ifBlank { null },
                     dosage = match.dosage,
                     rxcui = match.rxcui,
+                    expiryDate = match.expiryDate ?: pack?.expiryDate,
+                    batchNumber = match.batchNumber ?: pack?.batchNumber,
                     notes = match.indications.ifBlank { match.description }.ifBlank { null },
                 )
             )

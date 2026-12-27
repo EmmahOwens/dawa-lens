@@ -28,6 +28,7 @@ credentials = "1.5.0"
 googleid = "1.1.1"
 playServicesLocation = "21.3.0"
 mlkitTextRecognition = "19.0.1"
+mlkitBarcodeScanning = "18.3.1"
 onnxruntime = "1.20.0"
 camerax = "1.4.2"
 maplibre = "11.8.8"
@@ -108,6 +109,7 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 # Location, CameraX & ML Kit
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 mlkit-text-recognition = { group = "com.google.android.gms", name = "play-services-mlkit-text-recognition", version.ref = "mlkitTextRecognition" }
+mlkit-barcode-scanning = { group = "com.google.android.gms", name = "play-services-mlkit-barcode-scanning", version.ref = "mlkitBarcodeScanning" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
 camerax-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
 camerax-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }

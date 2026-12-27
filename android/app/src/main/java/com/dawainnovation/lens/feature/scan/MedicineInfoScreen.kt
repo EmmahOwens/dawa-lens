@@ -233,13 +233,14 @@ fun MedicineInfoScreen(
                 } else {
                     "Follow standard administration spacing and consult a licensed pharmacist before combining with other medicines."
                 }
+                val storageHint = resolveOfflineStorageGuidance(localHit.name)
                 loadedProfile = ParsedDrugMonograph(
                     displayName = clean.replaceFirstChar { it.uppercase() },
                     genericName = localHit.name,
                     rxcui = localHit.rxcui,
                     source = "Dawa Lens Offline NDA & RxNorm Formulary",
                     trustScore = 82,
-                    storageGuidelines = "Store in a cool, dry place below 25°C (77°F). Keep away from direct sunlight, high humidity, and out of reach of children.",
+                    storageGuidelines = storageHint,
                     sections = listOf(
                         "Uses & Indications" to "Recognized medication in the Dawa Lens East African & RxNorm clinical formulary (**${localHit.name}**). Connect to the internet to load full FDA labeling.",
                         "Dosage & Administration" to "Take strictly as prescribed on your physical pharmacy label or by your healthcare provider.",
@@ -1584,4 +1585,22 @@ private fun parseFdaDrugProfileJson(query: String, resp: JsonObject): ParsedDrug
         sections = sections,
         hasFdaOverview = safetyAlerts != null || label != null || topReactions.isNotEmpty(),
     )
+}
+
+/**
+ * Cold-chain-aware offline storage guidance so biologics, insulin, vaccines, eye drops,
+ * and reconstituted suspensions are never wrongly labeled "store below 25°C".
+ */
+internal fun resolveOfflineStorageGuidance(drugName: String): String {
+    val lower = drugName.lowercase(java.util.Locale.US)
+    val coldChainKeywords = listOf(
+        "insulin", "vaccine", "biologic", "glargine", "nph", "oxytocin",
+        "ergometrine", "eye drop", "ophthalmic", "timolol", "pilocarpine",
+        "chloramphenicol eye", "suspension", "reconstitut",
+    )
+    return if (coldChainKeywords.any { lower.contains(it) }) {
+        "May require refrigeration (2°C–8°C / 36°F–46°F). Do NOT freeze. Verify exact storage instructions on the physical packaging or with your pharmacist."
+    } else {
+        "Follow the exact storage temperature and moisture instructions printed on the medication packaging. Keep away from heat, direct sunlight, and children."
+    }
 }

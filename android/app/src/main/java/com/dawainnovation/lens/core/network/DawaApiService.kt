@@ -200,6 +200,9 @@ interface DawaApiService {
     @POST("fda/check-safety")
     suspend fun checkFdaMultiSafety(@Body body: JsonObject): JsonObject
 
+    @POST("fda/ddi-check")
+    suspend fun checkDdi(@Body body: JsonObject): JsonObject
+
     @GET("fda/resolve-concept")
     suspend fun resolveConcept(@Query("query") query: String): JsonObject
 

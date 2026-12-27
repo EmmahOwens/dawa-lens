@@ -118,6 +118,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -707,8 +708,8 @@ private fun parseFdaMultiSafetyJson(
 }
 
 /**
- * Queries both the local Rust Clinical Engine AND NLM RxNav (`rxnav.nlm.nih.gov`) when online,
- * matching `src/services/interactionChecker.ts` 1:1.
+ * Queries both the local Rust Clinical Engine (plus offline DDInter 2.0 fallback rules)
+ * and the backend DDInter 2.0 / openFDA endpoint (`/api/v1/fda/ddi-check`) when online.
  */
 private suspend fun checkCombinedDrugInteractions(
     meds: List<Medicine>,
@@ -722,45 +723,58 @@ private suspend fun checkCombinedDrugInteractions(
     val onlineDeferred = async {
         if (!isOnline) return@async emptyList()
         runCatching {
-            val rxcuis = meds.mapNotNull { med ->
-                med.rxcui?.takeIf { it.isNotBlank() } ?: runCatching {
-                    val url = "https://rxnav.nlm.nih.gov/REST/rxcui.json?name=${Uri.encode(med.name)}&search=1"
-                    val res = apiService.fetchExternalJson(url)
-                    (res["idGroup"]?.jsonObject?.get("rxnormId") as? JsonArray)
-                        ?.firstOrNull()?.jsonPrimitive?.content
-                }.getOrNull()
-            }.distinct()
-            if (rxcuis.size < 2) return@runCatching emptyList()
-
-            val listUrl = "https://rxnav.nlm.nih.gov/REST/interaction/list.json?rxcuis=${rxcuis.joinToString("+")}"
-            val ixJson = apiService.fetchExternalJson(listUrl)
-            val groups = ixJson["fullInteractionTypeGroup"] as? JsonArray ?: return@runCatching emptyList()
-            val parsed = mutableListOf<ParsedInteraction>()
-            for (g in groups) {
-                val types = g.jsonObject["fullInteractionType"] as? JsonArray ?: continue
-                for (t in types) {
-                    val pairs = t.jsonObject["interactionPair"] as? JsonArray ?: continue
-                    for (p in pairs) {
-                        val po = p.jsonObject
-                        val desc = po["description"]?.jsonPrimitive?.content.orEmpty()
-                        val sevRaw = po["severity"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                        val concepts = po["interactionConcept"] as? JsonArray ?: continue
-                        if (concepts.size >= 2) {
-                            val d1 = concepts[0].jsonObject["minConceptItem"]?.jsonObject?.get("name")?.jsonPrimitive?.content.orEmpty()
-                            val d2 = concepts[1].jsonObject["minConceptItem"]?.jsonObject?.get("name")?.jsonPrimitive?.content.orEmpty()
-                            if (d1.isNotBlank() && d2.isNotBlank() && desc.isNotBlank()) {
-                                parsed += ParsedInteraction(
-                                    drug1 = d1,
-                                    drug2 = d2,
-                                    severity = if (sevRaw == "high") "high" else "warning",
-                                    description = desc,
-                                )
-                            }
+            val payload = kotlinx.serialization.json.buildJsonObject {
+                put(
+                    "medications",
+                    kotlinx.serialization.json.buildJsonArray {
+                        meds.take(15).forEach { med ->
+                            add(
+                                kotlinx.serialization.json.buildJsonObject {
+                                    put("name", kotlinx.serialization.json.JsonPrimitive(med.name))
+                                    med.genericName?.takeIf { it.isNotBlank() }?.let {
+                                        put("genericName", kotlinx.serialization.json.JsonPrimitive(it))
+                                    }
+                                }
+                            )
                         }
-                    }
-                }
+                    },
+                )
             }
-            parsed
+            val resp = apiService.checkDdi(payload)
+            val arr = resp["interactions"] as? JsonArray ?: return@runCatching emptyList()
+            arr.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val d1 = obj["drug1"]?.jsonPrimitive?.content.orEmpty()
+                val d2 = obj["drug2"]?.jsonPrimitive?.content.orEmpty()
+                val desc = obj["description"]?.jsonPrimitive?.content.orEmpty()
+                val sevRaw = obj["severity"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+                if (d1.isBlank() || d2.isBlank() || desc.isBlank()) return@mapNotNull null
+                val detailsObj = obj["clinicalDetails"] as? JsonObject
+                val details = if (detailsObj != null) {
+                    ClinicalDetails(
+                        title = detailsObj["title"]?.jsonPrimitive?.content.orEmpty(),
+                        mechanism = detailsObj["mechanism"]?.jsonPrimitive?.content.orEmpty(),
+                        actionAdvice = detailsObj["actionAdvice"]?.jsonPrimitive?.content.orEmpty(),
+                        spacingHours = detailsObj["spacingHours"]?.jsonPrimitive?.intOrNull,
+                        organRisk = detailsObj["organRisk"]?.jsonPrimitive?.content.orEmpty(),
+                    )
+                } else {
+                    ClinicalDetails()
+                }
+                val mappedSeverity = when (sevRaw) {
+                    "high" -> "high"
+                    "moderate" -> "moderate"
+                    "minor" -> "minor"
+                    else -> "warning"
+                }
+                ParsedInteraction(
+                    drug1 = d1,
+                    drug2 = d2,
+                    severity = mappedSeverity,
+                    description = desc,
+                    clinicalDetails = details,
+                )
+            }
         }.getOrDefault(emptyList())
     }
 

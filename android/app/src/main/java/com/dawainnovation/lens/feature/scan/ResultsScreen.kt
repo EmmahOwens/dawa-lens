@@ -82,7 +82,7 @@ import kotlin.math.roundToInt
 fun ResultsScreen(
     viewModel: ScanViewModel,
     onBack: () -> Unit,
-    onCreateReminder: (medicineName: String, dosage: String) -> Unit,
+    onCreateReminder: (medicineName: String, dosage: String, times: List<String>) -> Unit,
     onOpenMedicineInfo: (medicineName: String) -> Unit,
     onEditReminder: ((editId: String) -> Unit)? = null,
 ) {
@@ -265,6 +265,75 @@ fun ResultsScreen(
             }
 
             if (!isProcessing) {
+                // GS1 Pharmaceutical Pack / Barcode Card (when DataMatrix/EAN detected)
+                state.gs1PackInfo?.let { pack ->
+                    val expInfo = com.dawainnovation.lens.core.ml.Gs1BarcodeParser.evaluateExpiryStatus(pack.expiryDate)
+                    val accentColor = when (expInfo.status) {
+                        com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRED -> palette.destructive
+                        com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRING_SOON -> Color(0xFFD97706)
+                        com.dawainnovation.lens.core.ml.ExpiryStatus.VALID -> if (palette.isDark) Color(0xFF34D399) else Color(0xFF059669)
+                        com.dawainnovation.lens.core.ml.ExpiryStatus.UNKNOWN -> palette.primary
+                    }
+                    EditorialCard(
+                        cornerRadius = 22.dp,
+                        containerColor = accentColor.copy(alpha = 0.08f),
+                        borderColor = accentColor.copy(alpha = 0.35f),
+                        contentPadding = PaddingValues(18.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (pack.isGs1) "GS1 PHARMACEUTICAL PACK" else "PRODUCT BARCODE DETECTED",
+                                    style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = accentColor),
+                                )
+                                if (expInfo.status == com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRED) {
+                                    Text(
+                                        text = "DO NOT TAKE",
+                                        style = typo.monoEyebrow.copy(fontSize = 9.5.sp, color = palette.destructive),
+                                    )
+                                }
+                            }
+                            if (!pack.expiryDate.isNullOrBlank()) {
+                                Text(
+                                    text = "Expiry: ${pack.expiryDate} · ${expInfo.label}",
+                                    style = typo.body.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (expInfo.status == com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRED) palette.destructive else palette.foreground,
+                                    ),
+                                )
+                            }
+                            pack.gtin?.let { gtin ->
+                                val validTag = when (pack.gtinCheckDigitValid) {
+                                    true -> " ✓ valid check digit"
+                                    false -> " ⚠ invalid check digit"
+                                    null -> ""
+                                }
+                                Text(
+                                    text = "GTIN: $gtin$validTag",
+                                    style = typo.caption.copy(fontSize = 12.5.sp, color = palette.mutedForeground),
+                                )
+                            }
+                            if (!pack.batchNumber.isNullOrBlank() || !pack.serialNumber.isNullOrBlank()) {
+                                Text(
+                                    text = buildString {
+                                        if (!pack.batchNumber.isNullOrBlank()) append("Batch/Lot: ${pack.batchNumber}")
+                                        if (!pack.serialNumber.isNullOrBlank()) {
+                                            if (isNotEmpty()) append("  ·  ")
+                                            append("Serial: ${pack.serialNumber}")
+                                        }
+                                    },
+                                    style = typo.caption.copy(fontSize = 12.5.sp, color = palette.mutedForeground),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // AI Summary Glass Card (ResultsPage.tsx lines 289-309)
                 if (state.summary.isNotBlank() && state.errorMessage == null) {
                     EditorialCard(
@@ -347,7 +416,11 @@ fun ResultsScreen(
                                     if (existingReminder != null && onEditReminder != null) {
                                         onEditReminder(existingReminder.id)
                                     } else {
-                                        onCreateReminder(match.name, match.dosage)
+                                        onCreateReminder(
+                                            match.name,
+                                            match.dosage,
+                                            match.scheduleHint?.slots.orEmpty(),
+                                        )
                                     }
                                 },
                                 onOpenDrugInfo = { onOpenMedicineInfo(match.name) },

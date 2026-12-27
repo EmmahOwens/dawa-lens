@@ -249,6 +249,8 @@ export type Medicine = {
   imageUrl?: string;
   notes?: string;
   rxcui?: string;
+  expiryDate?: string | null;
+  batchNumber?: string | null;
   addedAt: string;
   updatedAt?: string;
   isConflict?: boolean;

@@ -525,6 +525,55 @@ pub static CANONICAL_DRUGS: &[ClinicalDrugDef] = &[
         generic_class: "sedative",
         synonyms: &["valium", "lorazepam", "ativan", "alprazolam", "xanax"],
     },
+    // ── DDInter 2.0 Uganda EMLU HIV / TB / Malaria / NCD additions ──
+    ClinicalDrugDef {
+        canonical_id: "dolutegravir",
+        name: "Dolutegravir",
+        generic_class: "insti_arv",
+        synonyms: &["dtg", "tivicay", "tld", "tenofovir/lamivudine/dolutegravir"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "tenofovir",
+        name: "Tenofovir Disoproxil",
+        generic_class: "nrti_nephrotoxic",
+        synonyms: &["tdf", "viread", "truvada", "tenofovir"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "rifampicin",
+        name: "Rifampicin",
+        generic_class: "rifamycin_inducer",
+        synonyms: &["rifampin", "rifadin", "rhze", "rhea"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "efavirenz",
+        name: "Efavirenz",
+        generic_class: "nnrti_inducer",
+        synonyms: &["efv", "sustiva", "stocrin", "atripla"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "isoniazid",
+        name: "Isoniazid",
+        generic_class: "inh_tb",
+        synonyms: &["inh", "nydrazid"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "oral_contraceptive",
+        name: "Combined Oral Contraceptive",
+        generic_class: "hormonal_contraceptive",
+        synonyms: &["levonorgestrel", "ethinylestradiol", "microgynon", "lofemenal", "norethisterone"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "lithium",
+        name: "Lithium",
+        generic_class: "lithium_salt",
+        synonyms: &["priadel", "camcolit", "lithobid"],
+    },
+    ClinicalDrugDef {
+        canonical_id: "carbamazepine",
+        name: "Carbamazepine",
+        generic_class: "cyp_inducer_aed",
+        synonyms: &["tegretol", "phenytoin", "epanutin", "dilantin"],
+    },
 ];
 
 pub static CLINICAL_INTERACTION_RULES: &[ClinicalInteractionRule] = &[
@@ -936,6 +985,151 @@ pub static CLINICAL_INTERACTION_RULES: &[ClinicalInteractionRule] = &[
         action_advice: "Do not combine Amitriptyline with SSRIs without specialist psychiatric monitoring.",
         organ_risk: "Central Nervous System & Heart Conduction",
     },
+    // ── DDInter 2.0 Uganda EMLU High-Priority Rules ──
+    ClinicalInteractionRule {
+        id: "ddinter_dtg_metformin",
+        primary: "insti_arv",
+        secondary: "biguanide",
+        severity: "moderate",
+        title: "Elevated Metformin Exposure (OCT2 Inhibition)",
+        description: "Dolutegravir inhibits renal OCT2 and MATE1 transporters, significantly increasing Metformin plasma levels and lactic acidosis risk.",
+        mechanism: "Decreased tubular secretion of Metformin via OCT2/MATE1 blockade.",
+        spacing_hours: None,
+        action_advice: "Limit total Metformin dose to a maximum of 1,000 mg/day when starting or co-administering Dolutegravir, and monitor renal function and blood glucose.",
+        organ_risk: "Kidneys & Metabolic (Lactic Acidosis)",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_dtg_rifampicin",
+        primary: "insti_arv",
+        secondary: "rifamycin_inducer",
+        severity: "high",
+        title: "Reduced Dolutegravir Efficacy (HIV Virologic Failure Risk)",
+        description: "Rifampicin potently induces UGT1A1 and CYP3A4, cutting Dolutegravir blood levels roughly in half and risking HIV treatment failure.",
+        mechanism: "Accelerated hepatic glucuronidation and oxidation of Dolutegravir.",
+        spacing_hours: None,
+        action_advice: "Increase Dolutegravir from 50 mg once daily to 50 mg TWICE daily during Rifampicin TB therapy and for 2 weeks after stopping Rifampicin.",
+        organ_risk: "Virologic Failure & HIV Resistance",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_tdf_nsaid",
+        primary: "nrti_nephrotoxic",
+        secondary: "nsaid",
+        severity: "high",
+        title: "Acute Kidney Injury & Tubular Toxicity Risk",
+        description: "Combining Tenofovir (TDF) with NSAIDs (Ibuprofen, Diclofenac, Meloxicam) raises the risk of acute kidney injury and Fanconi-like tubular damage.",
+        mechanism: "NSAIDs reduce renal blood flow (prostaglandin inhibition), impairing Tenofovir elimination and amplifying proximal tubule accumulation.",
+        spacing_hours: None,
+        action_advice: "Prefer Paracetamol for routine pain relief while on TDF; if an NSAID is unavoidable, use the lowest dose briefly and check serum creatinine.",
+        organ_risk: "Kidneys (Acute Nephrotoxicity)",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_rifampicin_warfarin",
+        primary: "rifamycin_inducer",
+        secondary: "anticoagulant",
+        severity: "high",
+        title: "Severe Loss of Anticoagulation (Clot Risk)",
+        description: "Rifampicin dramatically accelerates Warfarin clearance, causing INR to drop sharply and exposing patients to stroke or thromboembolism.",
+        mechanism: "Potent induction of CYP2C9, CYP3A4, and CYP1A2 hepatic enzymes.",
+        spacing_hours: None,
+        action_advice: "Monitor INR frequently when starting or stopping Rifampicin; Warfarin dose increases of 2–5x may be needed and must be tapered promptly after TB treatment.",
+        organ_risk: "Thrombosis, Stroke & Bleeding on Withdrawal",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_rifampicin_contraceptive",
+        primary: "rifamycin_inducer",
+        secondary: "hormonal_contraceptive",
+        severity: "high",
+        title: "Contraceptive Failure Risk",
+        description: "Rifampicin sharply reduces estrogen and progestin blood levels, leading to breakthrough bleeding and unintended pregnancy.",
+        mechanism: "Strong CYP3A4 enzyme induction accelerating steroid hormone metabolism.",
+        spacing_hours: None,
+        action_advice: "Use a reliable non-hormonal or backup barrier method (or DMPA injection/IUD) throughout TB treatment and for 28 days afterward.",
+        organ_risk: "Reproductive / Unintended Pregnancy",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_dtg_cation",
+        primary: "insti_arv",
+        secondary: "cation_antacid",
+        severity: "high",
+        title: "Chelation Failure — Dolutegravir Absorption Blocked",
+        description: "Antacids, calcium, magnesium, or zinc supplements bind Dolutegravir in the gut and drastically cut its absorption.",
+        mechanism: "Polyvalent cation chelation with the integrase inhibitor active site.",
+        spacing_hours: Some(6),
+        action_advice: "Take Dolutegravir at least 2 hours before or 6 hours after cation-containing antacids or supplements.",
+        organ_risk: "HIV Virologic Failure",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_dtg_iron",
+        primary: "insti_arv",
+        secondary: "iron_supplement",
+        severity: "moderate",
+        title: "Reduced Dolutegravir Absorption with Iron",
+        description: "Iron supplements chelate Dolutegravir on an empty stomach, reducing antiviral drug levels.",
+        mechanism: "Gastrointestinal iron-chelate complex formation.",
+        spacing_hours: Some(6),
+        action_advice: "Take Dolutegravir and iron supplements together WITH a meal, or separate them by 2 hours before / 6 hours after.",
+        organ_risk: "HIV Virologic Failure",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_digoxin_macrolide",
+        primary: "cardiac_glycoside",
+        secondary: "macrolide",
+        severity: "high",
+        title: "Digitalis Toxicity & Life-Threatening Arrhythmia",
+        description: "Clarithromycin or Erythromycin markedly raises Digoxin levels, risking severe bradycardia, nausea, visual halos, and heart block.",
+        mechanism: "P-glycoprotein inhibition and disruption of gut flora (Eubacterium lentum) that inactivate Digoxin.",
+        spacing_hours: None,
+        action_advice: "Avoid Clarithromycin/Erythromycin with Digoxin; consider Azithromycin with caution and monitor pulse and serum Digoxin closely.",
+        organ_risk: "Heart Rhythm (AV Block / Arrhythmia)",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_lithium_nsaid",
+        primary: "lithium_salt",
+        secondary: "nsaid",
+        severity: "high",
+        title: "Lithium Toxicity Risk",
+        description: "NSAIDs reduce renal Lithium clearance by 15%–60%, risking tremor, confusion, ataxia, seizures, and kidney failure.",
+        mechanism: "Inhibition of renal prostaglandins increases proximal tubular Lithium reabsorption.",
+        spacing_hours: None,
+        action_advice: "Avoid NSAIDs in patients taking Lithium; use Paracetamol if appropriate and monitor serum Lithium levels closely.",
+        organ_risk: "Central Nervous System & Kidneys",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_lithium_raas",
+        primary: "lithium_salt",
+        secondary: "raas_inhibitor",
+        severity: "high",
+        title: "Elevated Lithium & Toxicity Risk",
+        description: "ACE inhibitors and ARBs decrease Lithium excretion, raising serum Lithium toward toxic levels.",
+        mechanism: "Reduced glomerular filtration and sodium retention enhancing proximal Lithium reabsorption.",
+        spacing_hours: None,
+        action_advice: "Check serum Lithium within 5–7 days after starting or adjusting an ACE inhibitor or ARB.",
+        organ_risk: "Central Nervous System & Kidneys",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_aed_contraceptive",
+        primary: "cyp_inducer_aed",
+        secondary: "hormonal_contraceptive",
+        severity: "high",
+        title: "Reduced Contraceptive Protection",
+        description: "Carbamazepine and Phenytoin speed up hormone breakdown, increasing risk of breakthrough bleeding and unintended pregnancy.",
+        mechanism: "CYP3A4 induction and increased sex-hormone-binding globulin (SHBG).",
+        spacing_hours: None,
+        action_advice: "Use an enzyme-inducer-safe contraceptive method (e.g., DMPA injection, copper/hormonal IUD, or backup barrier protection).",
+        organ_risk: "Reproductive / Unintended Pregnancy",
+    },
+    ClinicalInteractionRule {
+        id: "ddinter_efv_antimalarial",
+        primary: "nnrti_inducer",
+        secondary: "antimalarial_act",
+        severity: "high",
+        title: "Sub-Therapeutic Antimalarial Levels",
+        description: "Efavirenz induces CYP3A4, sharply lowering Artemether and Lumefantrine exposure and raising the risk of malaria treatment failure.",
+        mechanism: "CYP3A4/CYP2B6 auto-induction reducing ACT systemic AUC by >50%.",
+        spacing_hours: None,
+        action_advice: "Ensure the patient takes Coartem with a fat-containing meal, watch closely for persistent fever/parasitemia, and discuss alternative regimens with a clinician.",
+        organ_risk: "Malaria Treatment Failure",
+    },
 ];
 
 const DOSAGE_UNITS: &[&str] = &[
@@ -1141,10 +1335,12 @@ pub fn evaluate_clinical_interaction(med_a: &str, med_b: &str) -> Option<ParsedI
                 enhanced_description.push_str(rule.action_advice);
             }
 
-            let mapped_severity = if rule.severity == "high" {
-                "high"
-            } else {
-                "warning"
+            // Preserve distinct clinical severity tiers ("high" | "moderate" | "minor" | "warning")
+            let mapped_severity = match rule.severity {
+                "high" => "high",
+                "moderate" => "moderate",
+                "minor" => "minor",
+                _ => "warning",
             };
 
             return Some(ParsedInteraction {
@@ -1232,5 +1428,27 @@ mod tests {
         let qt = evaluate_clinical_interaction("Coartem", "Ciprofloxacin").expect("Should match");
         assert_eq!(qt.severity, "high");
         assert!(qt.clinical_details.title.contains("QT"));
+    }
+
+    #[test]
+    fn test_ddinter_uganda_emlu_rules() {
+        let dtg_met = evaluate_clinical_interaction("Dolutegravir", "Metformin").expect("DTG+Metformin");
+        assert_eq!(dtg_met.severity, "moderate");
+        assert!(dtg_met.clinical_details.title.contains("Metformin"));
+
+        let dtg_rif = evaluate_clinical_interaction("Dolutegravir", "Rifampicin").expect("DTG+Rifampicin");
+        assert_eq!(dtg_rif.severity, "high");
+
+        let tdf_ibu = evaluate_clinical_interaction("Tenofovir", "Ibuprofen").expect("TDF+Ibuprofen");
+        assert_eq!(tdf_ibu.severity, "high");
+
+        let rif_war = evaluate_clinical_interaction("Rifampicin", "Warfarin").expect("Rif+Warfarin");
+        assert_eq!(rif_war.severity, "high");
+
+        let dig_cla = evaluate_clinical_interaction("Digoxin", "Clarithromycin").expect("Dig+Clarithromycin");
+        assert_eq!(dig_cla.severity, "high");
+
+        let rif_oc = evaluate_clinical_interaction("Rifampicin", "Microgynon").expect("Rif+OC");
+        assert_eq!(rif_oc.severity, "high");
     }
 }

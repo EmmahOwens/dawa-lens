@@ -25,6 +25,7 @@ import {
   ArrowRight,
 } from "@/lib/icons";
 import { useApp, Medicine } from "@/contexts/AppContext";
+import { evaluateExpiryStatus } from "@/lib/gs1Parser";
 import { usePatientScope } from "@/hooks/usePatientScope";
 import { calculateRefillStatus } from "@/services/refillService";
 import { useToast } from "@/hooks/use-toast";
@@ -99,6 +100,8 @@ function MedicineSheet({ medicine, onClose, onSave }: MedicineSheetProps) {
   const [color, setColor] = useState(initialColor);
   const [icon, setIcon] = useState(medicine?.icon ?? "pill");
   const [notes, setNotes] = useState(medicine?.notes ?? "");
+  const [expiryDate, setExpiryDate] = useState(medicine?.expiryDate ?? "");
+  const [batchNumber, setBatchNumber] = useState(medicine?.batchNumber ?? "");
 
   // Stock tracking states
   const [trackStock, setTrackStock] = useState(medicine?.currentQuantity !== undefined);
@@ -158,6 +161,8 @@ function MedicineSheet({ medicine, onClose, onSave }: MedicineSheetProps) {
         color,
         icon,
         notes: notes.trim() || undefined,
+        expiryDate: expiryDate.trim() || null,
+        batchNumber: batchNumber.trim() || null,
         frequencyPerDay: parsedFreq,
         ...stockFields,
         // If trackStock is false, we explicitly set these to undefined so they get filtered out
@@ -594,6 +599,34 @@ function MedicineSheet({ medicine, onClose, onSave }: MedicineSheetProps) {
                 </motion.div>
               )}
             </AnimatePresence>
+          </div>
+
+          {/* Section: Expiry & Batch */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-border">
+            <div className="space-y-1.5">
+              <Label htmlFor="expiryDate" className="text-[12px] font-medium text-muted-foreground ml-1">
+                Expiry Date (Optional)
+              </Label>
+              <Input
+                id="expiryDate"
+                type="date"
+                value={expiryDate}
+                onChange={(e) => setExpiryDate(e.target.value)}
+                className="h-11 rounded-xl border-border bg-card text-sm focus:border-primary transition-colors"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="batchNumber" className="text-[12px] font-medium text-muted-foreground ml-1">
+                Batch / Lot Number (Optional)
+              </Label>
+              <Input
+                id="batchNumber"
+                value={batchNumber}
+                onChange={(e) => setBatchNumber(e.target.value)}
+                placeholder="e.g. LOT-42A"
+                className="h-11 rounded-xl border-border bg-card text-sm focus:border-primary transition-colors"
+              />
+            </div>
           </div>
 
           {/* Section: Notes */}
@@ -1116,6 +1149,31 @@ export default function MedicationsPage() {
                       </span>
                     </div>
                   </div>
+
+                  {/* Row 2: Expiry / Batch Badge */}
+                  {(med.expiryDate || med.batchNumber) && (() => {
+                    const exp = evaluateExpiryStatus(med.expiryDate);
+                    const cls =
+                      exp.status === "EXPIRED"
+                        ? "bg-rose-500/12 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                        : exp.status === "EXPIRING_SOON"
+                          ? "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                          : "bg-secondary/60 text-muted-foreground border-border/60";
+                    return (
+                      <div className="mt-3 flex items-center gap-2 flex-wrap">
+                        {med.expiryDate && (
+                          <span className={`editorial-mono text-[9px] px-2.5 py-0.5 rounded-full border ${cls}`}>
+                            {exp.label}
+                          </span>
+                        )}
+                        {med.batchNumber && (
+                          <span className="editorial-mono text-[9px] text-muted-foreground">
+                            LOT {med.batchNumber}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Row 2: Clinical Note */}
                   {med.notes && (

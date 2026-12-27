@@ -887,6 +887,44 @@ fun MedicationsScreen(
                         }
                     }
 
+                    // Row 2: Expiry / Batch Badge Strip (when recorded)
+                    if (!med.expiryDate.isNullOrBlank() || !med.batchNumber.isNullOrBlank()) {
+                        val expInfo = com.dawainnovation.lens.core.ml.Gs1BarcodeParser.evaluateExpiryStatus(med.expiryDate)
+                        val expColor = when (expInfo.status) {
+                            com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRED -> palette.destructive
+                            com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRING_SOON -> Color(0xFFD97706)
+                            else -> palette.mutedForeground
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (!med.expiryDate.isNullOrBlank()) {
+                                Surface(
+                                    shape = DawaShapes.pill,
+                                    color = expColor.copy(alpha = 0.12f),
+                                    border = BorderStroke(1.dp, expColor.copy(alpha = 0.3f)),
+                                ) {
+                                    Text(
+                                        text = expInfo.label.uppercase(Locale.US),
+                                        style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = expColor),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
+                            if (!med.batchNumber.isNullOrBlank()) {
+                                Text(
+                                    text = "LOT ${med.batchNumber}",
+                                    style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = palette.mutedForeground),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
                     // Row 2: Left-accent Clinical Note Strip
                     if (!med.notes.isNullOrBlank()) {
                         Row(
@@ -1768,6 +1806,27 @@ fun MedVaultScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (!med.expiryDate.isNullOrBlank()) {
+                                        val expInfo = com.dawainnovation.lens.core.ml.Gs1BarcodeParser.evaluateExpiryStatus(med.expiryDate)
+                                        val expColor = when (expInfo.status) {
+                                            com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRED -> palette.destructive
+                                            com.dawainnovation.lens.core.ml.ExpiryStatus.EXPIRING_SOON -> Color(0xFFD97706)
+                                            else -> palette.mutedForeground
+                                        }
+                                        Text(
+                                            text = buildString {
+                                                append(expInfo.label)
+                                                if (!med.batchNumber.isNullOrBlank()) append(" · Lot ${med.batchNumber}")
+                                            },
+                                            style = typo.caption.copy(
+                                                fontSize = 11.sp,
+                                                fontWeight = if (expInfo.status != com.dawainnovation.lens.core.ml.ExpiryStatus.VALID) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = expColor,
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     if (!med.genericName.isNullOrBlank()) {
                                         Text(
                                             text = med.genericName,
@@ -2484,6 +2543,8 @@ private fun MedicineFormSheet(
     var colorKey by remember { mutableStateOf(existing?.color ?: "blue") }
     var iconKey by remember { mutableStateOf(existing?.icon ?: "pill") }
     var notes by remember { mutableStateOf(existing?.notes.orEmpty()) }
+    var expiryDate by remember { mutableStateOf(existing?.expiryDate.orEmpty()) }
+    var batchNumber by remember { mutableStateOf(existing?.batchNumber.orEmpty()) }
 
     val parsedQty = qty.toDoubleOrNull()
     val parsedTotal = total.toDoubleOrNull()
@@ -2934,6 +2995,30 @@ private fun MedicineFormSheet(
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = expiryDate,
+                onValueChange = { expiryDate = it.take(10) },
+                label = { Text("Expiry (YYYY-MM-DD)") },
+                placeholder = { Text("2028-12-31") },
+                singleLine = true,
+                shape = DawaShapes.inputField,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = batchNumber,
+                onValueChange = { batchNumber = it.take(64) },
+                label = { Text("Batch / Lot") },
+                placeholder = { Text("Optional") },
+                singleLine = true,
+                shape = DawaShapes.inputField,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
@@ -2985,6 +3070,8 @@ private fun MedicineFormSheet(
                                 color = colorKey,
                                 icon = iconKey,
                                 notes = notes.trim().ifBlank { null },
+                                expiryDate = expiryDate.trim().ifBlank { null },
+                                batchNumber = batchNumber.trim().ifBlank { null },
                                 rxcui = existing?.rxcui,
                                 addedAt = existing?.addedAt.orEmpty(),
                                 patientId = existing?.patientId,

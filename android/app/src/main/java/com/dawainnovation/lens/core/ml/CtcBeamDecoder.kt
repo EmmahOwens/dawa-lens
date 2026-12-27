@@ -223,17 +223,33 @@ object CtcBeamDecoder {
         val normPad = (((rawPad - lo) * 255f) / span).coerceIn(0f, 255f)
         out.fill(normPad / 127.5f - 1.0f)
 
-        // 3. Aspect-preserving resize into [0..newW) x [0..targetH)
+        // 3. Aspect-preserving resize with bilinear interpolation into [0..newW) x [0..targetH)
+        // (preserves thin handwritten strokes far better than nearest-neighbor subsampling).
         val scale = targetH.toFloat() / srcH.toFloat()
         val newW = (srcW * scale).roundToInt().coerceIn(1, targetW)
+        val xRatio = if (newW > 1) (srcW - 1).toFloat() / (newW - 1).toFloat() else 0f
+        val yRatio = if (targetH > 1) (srcH - 1).toFloat() / (targetH - 1).toFloat() else 0f
 
         for (y in 0 until targetH) {
-            val sy = min(srcH - 1, (y.toFloat() / targetH.toFloat() * srcH).toInt())
+            val fy = y * yRatio
+            val y0 = fy.toInt().coerceIn(0, srcH - 1)
+            val y1 = min(srcH - 1, y0 + 1)
+            val dy = fy - y0
             val dstRow = y * targetW
-            val srcRow = sy * srcW
+            val row0 = y0 * srcW
+            val row1 = y1 * srcW
             for (x in 0 until newW) {
-                val sx = min(srcW - 1, (x.toFloat() / newW.toFloat() * srcW).toInt())
-                val raw = gray[srcRow + sx].toInt() and 0xFF
+                val fx = x * xRatio
+                val x0 = fx.toInt().coerceIn(0, srcW - 1)
+                val x1 = min(srcW - 1, x0 + 1)
+                val dx = fx - x0
+                val p00 = gray[row0 + x0].toInt() and 0xFF
+                val p10 = gray[row0 + x1].toInt() and 0xFF
+                val p01 = gray[row1 + x0].toInt() and 0xFF
+                val p11 = gray[row1 + x1].toInt() and 0xFF
+                val top = p00 + (p10 - p00) * dx
+                val bottom = p01 + (p11 - p01) * dx
+                val raw = top + (bottom - top) * dy
                 val stretched = (((raw - lo) * 255f) / span).coerceIn(0f, 255f)
                 out[dstRow + x] = stretched / 127.5f - 1.0f
             }

@@ -147,6 +147,7 @@ fun ScanScreen(
     var cameraError by remember { mutableStateOf<String?>(null) }
     var retryToken by remember { mutableIntStateOf(0) }
     var useCompatibleFallback by remember { mutableStateOf(false) }
+    var scanBarcodeMode by remember { mutableStateOf(false) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var imageCaptureRef by remember { mutableStateOf<ImageCapture?>(null) }
@@ -538,7 +539,7 @@ fun ScanScreen(
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                     ) {
                         Text(
-                            text = "ALIGN LABEL OR BLISTER STRIP",
+                            text = if (scanBarcodeMode) "CENTER GS1 DATAMATRIX OR BARCODE" else "ALIGN LABEL OR BLISTER STRIP",
                             style = typo.monoEyebrow.copy(
                                 fontSize = 9.5.sp,
                                 color = Color.White.copy(alpha = 0.82f),
@@ -730,7 +731,8 @@ fun ScanScreen(
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = "SCAN LABEL · OPTICAL OCR",
+                            text = if (scanBarcodeMode) "GS1 BARCODE · DATAMATRIX" else "SCAN LABEL · OPTICAL OCR",
+                            modifier = Modifier.clickable { scanBarcodeMode = !scanBarcodeMode },
                             style = typo.monoEyebrow.copy(fontSize = 10.sp, color = Color.White),
                         )
                     }

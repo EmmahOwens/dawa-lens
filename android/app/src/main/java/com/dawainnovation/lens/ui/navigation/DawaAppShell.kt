@@ -855,10 +855,15 @@ fun DawaAppShell(
                                         popUpTo("results") { inclusive = true }
                                     }
                                 },
-                                onCreateReminder = { medName, dosage ->
+                                onCreateReminder = { medName, dosage, times ->
                                     val encName = Uri.encode(medName)
                                     val encDose = Uri.encode(dosage)
-                                    navController.navigate("add_reminder?medName=$encName&dose=$encDose")
+                                    val route = if (times.isNotEmpty()) {
+                                        "add_reminder?medName=$encName&dose=$encDose&times=${Uri.encode(times.joinToString(","))}"
+                                    } else {
+                                        "add_reminder?medName=$encName&dose=$encDose"
+                                    }
+                                    navController.navigate(route)
                                 },
                                 onOpenMedicineInfo = { medName ->
                                     navController.navigate("medicine_info/${Uri.encode(medName)}")
@@ -913,11 +918,12 @@ fun DawaAppShell(
                     }
 
                     composable(
-                        route = "add_reminder?editId={editId}&medName={medName}&dose={dose}",
+                        route = "add_reminder?editId={editId}&medName={medName}&dose={dose}&times={times}",
                         arguments = listOf(
                             navArgument("editId") { type = NavType.StringType; nullable = true; defaultValue = null },
                             navArgument("medName") { type = NavType.StringType; nullable = true; defaultValue = null },
                             navArgument("dose") { type = NavType.StringType; nullable = true; defaultValue = null },
+                            navArgument("times") { type = NavType.StringType; nullable = true; defaultValue = null },
                         ),
                     ) { backStack ->
                         Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
@@ -927,6 +933,7 @@ fun DawaAppShell(
                                 editId = backStack.arguments?.getString("editId"),
                                 prefillMedicineName = backStack.arguments?.getString("medName"),
                                 prefillDose = backStack.arguments?.getString("dose"),
+                                prefillTimes = backStack.arguments?.getString("times"),
                                 onBack = { navController.popBackStack() },
                             )
                         }

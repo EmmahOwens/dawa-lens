@@ -26,7 +26,7 @@ import javax.crypto.spec.GCMParameterSpec
         OfflineOpEntity::class,
         UserProfileEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class DawaDatabase : RoomDatabase() {
@@ -57,6 +57,13 @@ abstract class DawaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE medicines ADD COLUMN expiryDate TEXT")
+                db.execSQL("ALTER TABLE medicines ADD COLUMN batchNumber TEXT")
+            }
+        }
+
         private fun buildEncryptedDatabase(context: Context): DawaDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = getOrCreatePassphrase(context)
@@ -65,7 +72,7 @@ abstract class DawaDatabase : RoomDatabase() {
             return Room.databaseBuilder(context, DawaDatabase::class.java, DB_NAME)
                 .openHelperFactory(factory)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .fallbackToDestructiveMigration(dropAllTables = false)
+                .addMigrations(MIGRATION_1_2)
                 .build()
         }
 

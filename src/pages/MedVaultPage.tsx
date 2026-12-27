@@ -28,6 +28,7 @@ import { useApp, Medicine } from "@/contexts/AppContext";
 import { usePatientScope } from "@/hooks/usePatientScope";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { calculateRefillStatus } from "@/services/refillService";
+import { evaluateExpiryStatus } from "@/lib/gs1Parser";
 import { PharmacyFinderModal } from "@/components/pharmacy/PharmacyFinderModal";
 import { NdaPharmacy } from "@/services/pharmacyService";
 import PermissionRequest from "@/components/PermissionRequest";
@@ -495,12 +496,27 @@ function StockCard({
             )}
           </div>
 
-          <span
-            className={`editorial-mono text-[9px] px-2.5 py-1 rounded-full border ${statusLabel.cls} inline-flex items-center gap-1.5 shrink-0`}
-          >
-            <span className={`size-1.5 rounded-full ${statusLabel.dot}`} />
-            {statusLabel.text}
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {medicine.expiryDate && (() => {
+              const exp = evaluateExpiryStatus(medicine.expiryDate);
+              if (exp.status !== "EXPIRED" && exp.status !== "EXPIRING_SOON") return null;
+              const cls =
+                exp.status === "EXPIRED"
+                  ? "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                  : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30";
+              return (
+                <span className={`editorial-mono text-[9px] px-2 py-0.5 rounded-full border ${cls} shrink-0`}>
+                  {exp.label}
+                </span>
+              );
+            })()}
+            <span
+              className={`editorial-mono text-[9px] px-2.5 py-1 rounded-full border ${statusLabel.cls} inline-flex items-center gap-1.5 shrink-0`}
+            >
+              <span className={`size-1.5 rounded-full ${statusLabel.dot}`} />
+              {statusLabel.text}
+            </span>
+          </div>
         </div>
 
         {/* Row 1: Orbital Ring + Identity */}

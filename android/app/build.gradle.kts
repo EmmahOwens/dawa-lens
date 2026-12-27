@@ -247,6 +247,7 @@ dependencies {
     // Location, CameraX & ML Kit
     implementation(libs.play.services.location)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.barcode.scanning)
     implementation(libs.onnxruntime.android)
     implementation(libs.camerax.core)
     implementation(libs.camerax.camera2)

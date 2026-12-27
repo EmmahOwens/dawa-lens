@@ -413,3 +413,31 @@ export const usersApi = {
     request<UserProfile>("/users", { method: "POST", body: JSON.stringify(data) }),
 };
 
+export interface DdiCheckResponse {
+  interactions: Array<{
+    drug1: string;
+    drug2: string;
+    severity: "high" | "moderate" | "minor" | "warning";
+    description: string;
+    source?: string;
+    clinicalDetails?: {
+      title?: string;
+      actionAdvice?: string;
+      spacingHours?: number | null;
+    };
+  }>;
+  duplicateTherapies: unknown[];
+  totalHigh: number;
+  totalModerate: number;
+  source: string;
+}
+
+export const fdaApi = {
+  checkDdi: (medications: Array<{ name: string; genericName?: string }>) =>
+    request<DdiCheckResponse>("/fda/ddi-check", {
+      method: "POST",
+      body: JSON.stringify({ medications }),
+      timeoutMs: 12000,
+    }),
+};
+

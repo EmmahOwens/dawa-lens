@@ -216,7 +216,7 @@ service cloud.firestore {
         'currentQuantity', 'totalQuantity', 'dosagePerDose', 'frequencyPerDay',
         'totalDoses', 'dosesTaken',
         'color', 'icon', 'notes', 'patientId', 'userId', 'addedAt', 'createdAt', 'updatedAt',
-        'isConflict', 'imageUrl', 'unit', 'rxcui', 'rxNormConcept'
+        'isConflict', 'imageUrl', 'unit', 'rxcui', 'rxNormConcept', 'expiryDate', 'batchNumber'
       ]) &&
       request.resource.data.name is string &&
       request.resource.data.name.size() >= 1 &&
@@ -229,6 +229,8 @@ service cloud.firestore {
       isOptString('color', 32) &&
       isOptString('icon', 64) &&
       isOptString('rxcui', 64) &&
+      isOptString('expiryDate', 32) &&
+      isOptString('batchNumber', 64) &&
       isOptString('imageUrl', 2048) &&
       isOptString('createdAt', 64) &&
       isOptNumber('currentQuantity') &&

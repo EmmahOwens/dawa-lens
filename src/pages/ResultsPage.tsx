@@ -18,6 +18,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { useApp } from "@/contexts/AppContext";
 import { identifyPill, PillMatch } from "@/services/pillIdService";
+import { decodeBarcodeFromDataUrl } from "@/services/barcodeService";
+import { evaluateExpiryStatus, type Gs1PackData } from "@/lib/gs1Parser";
 import PremiumLoader from "@/components/PremiumLoader";
 import FdaBoxedWarningBadge from "@/components/fda/FdaBoxedWarningBadge";
 import {
@@ -44,6 +46,7 @@ export default function ResultsPage() {
   const [loading, setLoading] = useState(true);
   const [aiMatches, setAiMatches] = useState<MatchResult[]>([]);
   const [aiSummary, setAiSummary] = useState<string>("");
+  const [gs1Pack, setGs1Pack] = useState<Gs1PackData | null>(null);
   const [animationComplete, setAnimationComplete] = useState(false);
   const [scanError, setScanError] = useState<{
     message: string;
@@ -67,11 +70,25 @@ export default function ResultsPage() {
           ageString = Math.abs(ageDate.getUTCFullYear() - 1970).toString();
         }
 
-        if (mode === "text" && imageUrl) {
-          const res = await identifyPill(imageUrl, ageString);
-          if (res.success) {
-            setAiMatches(res.matches);
-            setAiSummary((res as { summary?: string }).summary || "");
+        if (imageUrl) {
+          const [barcodeRes, pillRes] = await Promise.all([
+            decodeBarcodeFromDataUrl(imageUrl),
+            identifyPill(imageUrl, ageString).catch((err) => {
+              if (mode === "barcode") return null;
+              throw err;
+            }),
+          ]);
+          if (barcodeRes) {
+            setGs1Pack(barcodeRes);
+          }
+          if (pillRes && pillRes.success) {
+            setAiMatches(pillRes.matches);
+            setAiSummary((pillRes as { summary?: string }).summary || "");
+          } else if (mode === "barcode" && !barcodeRes) {
+            setScanError({
+              message: "No GS1 DataMatrix or barcode detected. Center the code under bright light and rescan.",
+              code: "NO_INPUT_DETECTED",
+            });
           }
         }
       } catch (e: unknown) {
@@ -119,6 +136,8 @@ export default function ResultsPage() {
       name: finalName,
       genericName: result.genericName || "",
       dosage: "",
+      expiryDate: gs1Pack?.expiryDate || undefined,
+      batchNumber: gs1Pack?.batchNumber || undefined,
       imageUrl: imageUrl || undefined,
     });
     setSaved(true);
@@ -276,6 +295,56 @@ export default function ResultsPage() {
       {/* ML Matches */}
       {mode === "text" && !loading && animationComplete && (
         <>
+          {/* GS1 Pharmaceutical Pack / Barcode Card */}
+          {gs1Pack && (() => {
+            const exp = evaluateExpiryStatus(gs1Pack.expiryDate);
+            const tone =
+              exp.status === "EXPIRED"
+                ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                : exp.status === "EXPIRING_SOON"
+                  ? "border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  : exp.status === "VALID"
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    : "border-primary/35 bg-primary/10 text-primary";
+            return (
+              <motion.div
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                className={`rounded-2xl border p-4 sm:p-5 space-y-2 ${tone}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="editorial-mono text-[10px]">
+                    {gs1Pack.isGs1 ? "GS1 Pharmaceutical Pack" : "Product Barcode Detected"}
+                  </span>
+                  {exp.status === "EXPIRED" && (
+                    <span className="editorial-mono text-[9.5px] font-semibold">
+                      DO NOT TAKE
+                    </span>
+                  )}
+                </div>
+                {gs1Pack.expiryDate && (
+                  <p className="text-[14px] font-semibold text-foreground">
+                    Expiry: {gs1Pack.expiryDate} · {exp.label}
+                  </p>
+                )}
+                {gs1Pack.gtin && (
+                  <p className="text-[12.5px] text-muted-foreground">
+                    GTIN: {gs1Pack.gtin}
+                    {gs1Pack.gtinCheckDigitValid === true ? " ✓ valid check digit" : ""}
+                    {gs1Pack.gtinCheckDigitValid === false ? " ⚠ invalid check digit" : ""}
+                  </p>
+                )}
+                {(gs1Pack.batchNumber || gs1Pack.serialNumber) && (
+                  <p className="text-[12.5px] text-muted-foreground">
+                    {gs1Pack.batchNumber ? `Batch/Lot: ${gs1Pack.batchNumber}` : ""}
+                    {gs1Pack.batchNumber && gs1Pack.serialNumber ? " · " : ""}
+                    {gs1Pack.serialNumber ? `Serial: ${gs1Pack.serialNumber}` : ""}
+                  </p>
+                )}
+              </motion.div>
+            );
+          })()}
+
           {aiSummary && !scanError && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}

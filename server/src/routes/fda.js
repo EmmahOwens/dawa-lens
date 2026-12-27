@@ -1,6 +1,7 @@
 import express from 'express';
 import * as openFdaService from '../services/openFdaService.js';
 import { checkDuplicateTherapy } from '../services/therapeuticDuplicationService.js';
+import { checkDdiWithDdinter } from '../services/ddinterService.js';
 import { resolveRxNormConcept, getSpellingSuggestions } from '../services/rxNormService.js';
 import { fdaLimiter } from '../middleware/rateLimiter.js';
 import { protect } from '../middleware/authMiddleware.js';
@@ -328,6 +329,29 @@ router.get('/autocomplete', protect, fdaLimiter, async (req, res, next) => {
 
     const result = { suggestions: Array.from(suggestions).slice(0, 10) };
     setCached(cacheKey, result);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * DDInter 2.0 + openFDA Drug-Drug Interaction Check
+ * Replaces the retired NLM RxNav /REST/interaction/list.json endpoint.
+ */
+router.post('/ddi-check', protect, fdaLimiter, async (req, res, next) => {
+  try {
+    const { medications = [], includeFdaLabels = true } = req.body || {};
+    if (!Array.isArray(medications)) {
+      return res.status(400).json({ status: 'fail', message: 'medications must be an array.' });
+    }
+    if (medications.length > 15) {
+      return res.status(400).json({
+        status: 'fail',
+        message: 'A maximum of 15 medications can be evaluated in a single DDI check.',
+      });
+    }
+    const result = await checkDdiWithDdinter(medications, { includeFdaLabels: Boolean(includeFdaLabels) });
     res.json(result);
   } catch (error) {
     next(error);

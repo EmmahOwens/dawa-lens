@@ -171,16 +171,38 @@ class NativeSearchEngine @Inject constructor(
 
     suspend fun checkInteractions(drugs: List<String>): List<ParsedInteraction> =
         withContext(Dispatchers.Default) {
-            if (drugs.size < 2 || !isAvailable()) return@withContext emptyList()
+            if (drugs.size < 2) return@withContext emptyList()
             DawaTelemetry.traceSync("rust_jni_interactions") { trace ->
-                runCatching {
-                    trace?.putMetric("drug_count", drugs.size.toLong())
-                    val payload = json.encodeToString(drugs)
-                    val raw = NativeSearchPlugin.nativeCheckInteractions(payload)
-                    val list = json.decodeFromString<List<ParsedInteraction>>(raw)
-                    trace?.putMetric("alerts", list.size.toLong())
-                    list
-                }.getOrDefault(emptyList())
+                trace?.putMetric("drug_count", drugs.size.toLong())
+                val rustHits = if (isAvailable()) {
+                    runCatching {
+                        val payload = json.encodeToString(drugs)
+                        val raw = NativeSearchPlugin.nativeCheckInteractions(payload)
+                        json.decodeFromString<List<ParsedInteraction>>(raw)
+                    }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+                val offlineHits = OfflineDdinterRules.evaluate(drugs)
+                val merged = mutableListOf<ParsedInteraction>()
+                merged.addAll(rustHits)
+                for (hit in offlineHits) {
+                    val duplicate = merged.any { existing ->
+                        val sameOrder = existing.drug1.equals(hit.drug1, ignoreCase = true) &&
+                            existing.drug2.equals(hit.drug2, ignoreCase = true)
+                        val reversedOrder = existing.drug1.equals(hit.drug2, ignoreCase = true) &&
+                            existing.drug2.equals(hit.drug1, ignoreCase = true)
+                        val sameTitle = existing.clinicalDetails.title.isNotBlank() &&
+                            existing.clinicalDetails.title.equals(hit.clinicalDetails.title, ignoreCase = true)
+                        sameOrder || reversedOrder || (sameTitle && (
+                            isSameDrugSubstance(existing.drug1, hit.drug1) ||
+                                isSameDrugSubstance(existing.drug1, hit.drug2)
+                            ))
+                    }
+                    if (!duplicate) merged += hit
+                }
+                trace?.putMetric("alerts", merged.size.toLong())
+                merged
             }
         }
 

@@ -253,8 +253,38 @@ interface NormalizedMed {
     // Non-fatal
   }
 
-  // Note: NLM permanently discontinued the RxNav Drug Interaction API (/REST/interaction/list.json)
-  // on January 2, 2024. Offline Rust/TS clinical rules + openFDA safety checks serve as authoritative sources.
+  // 4. Online DDInter 2.0 + openFDA label DDI check (replaces retired NLM RxNav Interaction API)
+  const isOnline = typeof navigator === "undefined" || navigator.onLine;
+  if (isOnline && distinctMedications.length >= 2) {
+    try {
+      const { fdaApi } = await import("./api");
+      const remote = await fdaApi.checkDdi(
+        distinctMedications.map((m) => ({ name: m.name, genericName: m.genericName }))
+      );
+      for (const hit of remote?.interactions || []) {
+        if (isSameDrugSubstance(hit.drug1, hit.drug2)) continue;
+        const pairKey = [hit.drug1.toLowerCase(), hit.drug2.toLowerCase()].sort().join("::");
+        if (!seenPairs.has(pairKey)) {
+          seenPairs.add(pairKey);
+          interactions.push({
+            drug1: hit.drug1,
+            drug2: hit.drug2,
+            severity: hit.severity === "high" ? "high" : "warning",
+            description: hit.description,
+            clinicalDetails: hit.clinicalDetails
+              ? {
+                  title: hit.clinicalDetails.title || `${hit.drug1} + ${hit.drug2}`,
+                  actionAdvice: hit.clinicalDetails.actionAdvice || "",
+                  spacingHours: hit.clinicalDetails.spacingHours ?? undefined,
+                }
+              : undefined,
+          });
+        }
+      }
+    } catch {
+      // Offline or backend unavailable — offline Rust WASM / TS DDInter rules already ran above
+    }
+  }
 
   return interactions;
 }

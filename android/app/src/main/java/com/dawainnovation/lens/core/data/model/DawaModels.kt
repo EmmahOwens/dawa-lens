@@ -18,6 +18,8 @@ data class Medicine(
     val imageUrl: String? = null,
     val notes: String? = null,
     val rxcui: String? = null,
+    val expiryDate: String? = null,
+    val batchNumber: String? = null,
     val addedAt: String = "",
     val updatedAt: String? = null,
     val isConflict: Boolean? = null,

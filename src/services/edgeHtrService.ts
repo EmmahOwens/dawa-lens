@@ -345,11 +345,52 @@ async function getOrCreateSession(): Promise<import("onnxruntime-web/wasm").Infe
   return _sessionPromise;
 }
 
+let _htrWorker: Worker | null = null;
+let _htrReqId = 1;
+const _htrPending = new Map<number, { resolve: (v: { text: string; confidence: number }) => void; reject: (e: Error) => void }>();
+
+function getOrCreateHtrWorker(): Worker | null {
+  if (typeof window === "undefined" || typeof Worker === "undefined") return null;
+  if (_htrWorker) return _htrWorker;
+  try {
+    _htrWorker = new Worker(new URL("../workers/htrWorker.ts", import.meta.url), {
+      type: "module",
+    });
+    _htrWorker.onmessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || typeof data.id !== "number") return;
+      const pending = _htrPending.get(data.id);
+      if (!pending) return;
+      _htrPending.delete(data.id);
+      if (data.type === "error") {
+        pending.reject(new Error(data.error || "HTR worker error"));
+      } else {
+        pending.resolve({ text: data.text || "", confidence: data.confidence ?? 0 });
+      }
+    };
+    _htrWorker.onerror = () => {
+      for (const [, pending] of _htrPending) {
+        pending.reject(new Error("HTR worker crashed"));
+      }
+      _htrPending.clear();
+      _htrWorker = null;
+    };
+    return _htrWorker;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Eagerly warm up the INT8 ONNX HTR session in the background.
+ * Eagerly warm up the INT8 ONNX HTR session in the background (off-main-thread when Workers exist).
  */
 export function preloadEdgeHtrModel(): void {
   if (typeof window === "undefined" || typeof fetch === "undefined") return;
+  const worker = getOrCreateHtrWorker();
+  if (worker) {
+    worker.postMessage({ type: "preload", id: _htrReqId++ });
+    return;
+  }
   void getOrCreateSession().catch((err) => {
     console.warn("[edgeHtrService] Background preload skipped:", err);
   });
@@ -426,13 +467,31 @@ export async function resolveEdgeHtrText(
 
 /**
  * Run end-to-end offline handwritten prescription recognition on an image data URI or URL.
+ * Executes ONNX Runtime WASM inference inside a dedicated Web Worker (zero-copy ArrayBuffer transfer)
+ * with graceful inline fallback when Web Workers are unavailable (e.g., jsdom tests).
  */
 export async function recognizeWithEdgeHtr(imageUrl: string): Promise<EdgeHtrResult> {
   const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const { gray, width, height } = await imageUrlToGrayscale(imageUrl);
+
+  const worker = getOrCreateHtrWorker();
+  if (worker) {
+    try {
+      const id = _htrReqId++;
+      const buffer = gray.buffer.slice(gray.byteOffset, gray.byteOffset + gray.byteLength);
+      const decoded = await new Promise<{ text: string; confidence: number }>((resolve, reject) => {
+        _htrPending.set(id, { resolve, reject });
+        worker.postMessage({ type: "recognize", id, buffer, width, height }, [buffer]);
+      });
+      const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
+      return resolveEdgeHtrText(decoded.text, decoded.confidence, elapsed);
+    } catch {
+      // Fall through to inline execution if worker fails
+    }
+  }
+
   const session = await getOrCreateSession();
   const ort = _ortModule!;
-
-  const { gray, width, height } = await imageUrlToGrayscale(imageUrl);
   const inputData = normalizeGrayscaleToHtrTensor(
     gray,
     width,

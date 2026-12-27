@@ -1448,6 +1448,7 @@ fun AddReminderScreen(
     editId: String? = null,
     prefillMedicineName: String? = null,
     prefillDose: String? = null,
+    prefillTimes: String? = null,
     onBack: () -> Unit,
 ) {
     val palette = DawaTheme.palette
@@ -1478,16 +1479,20 @@ fun AddReminderScreen(
     var dose by remember(existing, prefillDose) {
         mutableStateOf(existing?.dose ?: prefillDose.orEmpty())
     }
-    var timeSlots by remember(existing) {
+    var timeSlots by remember(existing, prefillTimes) {
+        val parsedPrefill = prefillTimes?.let {
+            ScheduleLogic.parseReminderTimes(it).takeIf { list -> list.isNotEmpty() }
+        }
         mutableStateOf(
             existing?.time?.let { ScheduleLogic.parseReminderTimes(it).ifEmpty { listOf("08:00") } }
+                ?: parsedPrefill
                 ?: listOf("08:00")
         )
     }
-    var repeatSchedule by remember(existing) {
+    var repeatSchedule by remember(existing, prefillTimes) {
         mutableStateOf(
             when {
-                existing == null -> "daily"
+                existing == null -> if (timeSlots.size > 1) "custom" else "daily"
                 existing.repeatSchedule == "daily" && timeSlots.size > 1 -> "custom"
                 existing.repeatSchedule in listOf("once", "daily", "custom") -> existing.repeatSchedule
                 else -> if (timeSlots.size > 1) "custom" else "daily"
@@ -1528,7 +1533,7 @@ fun AddReminderScreen(
                 matched.color?.let { colorKey = it }
                 matched.icon?.let { iconKey = it }
                 val freqRaw = matched.frequencyPerDay
-                if (freqRaw != null && freqRaw > 0.0) {
+                if (prefillTimes.isNullOrBlank() && freqRaw != null && freqRaw > 0.0) {
                     val freq = freqRaw.roundToInt().coerceIn(1, 6)
                     if (freq > 1) {
                         repeatSchedule = "custom"
