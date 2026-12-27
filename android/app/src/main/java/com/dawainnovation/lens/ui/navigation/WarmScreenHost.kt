@@ -365,6 +365,7 @@ fun WarmScreensLayer(
                                     pharmacyService = shellViewModel.pharmacyService,
                                     locationManager = shellViewModel.locationManager,
                                     mapsNavigation = shellViewModel.mapsNavigation,
+                                    repository = shellViewModel.repository,
                                     onBack = onBack,
                                     screenCache = shellViewModel.screenCache,
                                 )

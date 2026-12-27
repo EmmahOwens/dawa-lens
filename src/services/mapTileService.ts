@@ -70,19 +70,13 @@ export const COMPOSITE_PHARMACY_MAP_STYLE: maplibregl.StyleSpecification = {
     },
     "streets-source": {
       type: "raster",
-      tiles: CARTO_API_KEY
-        ? [
-            `https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-            `https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-            `https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-          ]
-        : [
-            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-          ],
+      tiles: [
+        `https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
+        `https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
+        `https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
+      ],
       tileSize: 256,
-      attribution: CARTO_API_KEY
-        ? "© OpenStreetMap contributors, © CARTO"
-        : "© OpenStreetMap contributors",
+      attribution: "© OpenStreetMap contributors, © CARTO",
       maxzoom: 19,
     },
     "satellite-source": {
@@ -184,9 +178,8 @@ export async function checkMapConnectivity(timeoutMs = 3500): Promise<boolean> {
   }
 
   const probeUrls = [
-    "https://tile.openstreetmap.org/0/0/0.png",
+    `https://a.basemaps.cartocdn.com/rastertiles/voyager/0/0/0.png${cartoKeyParam}`,
     "https://tiles.openfreemap.org/styles/positron",
-    ...(CARTO_API_KEY ? [`https://a.basemaps.cartocdn.com/rastertiles/voyager/0/0/0.png${cartoKeyParam}`] : []),
   ];
 
   for (const url of probeUrls) {
@@ -259,6 +252,168 @@ function setupMapLibreWorker(maplibreInstance?: any): void {
   } catch (err) {
     console.warn("[mapTileService] Failed to set MapLibre worker URL:", err);
   }
+}
+
+export interface OfflineMapPackStatus {
+  supported: boolean;
+  cached: boolean;
+  sizeBytes: number;
+}
+
+const OPFS_PMTILES_FILENAME = "uganda-basemap.pmtiles";
+const LOCAL_PMTILES_KEY = "uganda-local";
+const MIN_VALID_PMTILES_BYTES = 1024;
+let localPmtilesRegistered = false;
+
+function isOpfsSupported(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    Boolean(navigator.storage && typeof navigator.storage.getDirectory === "function")
+  );
+}
+
+export async function getOfflineUgandaMapStatus(): Promise<OfflineMapPackStatus> {
+  if (!isOpfsSupported()) {
+    return { supported: false, cached: false, sizeBytes: 0 };
+  }
+  try {
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle(OPFS_PMTILES_FILENAME, { create: false });
+    const file = await handle.getFile();
+    return {
+      supported: true,
+      cached: file.size > MIN_VALID_PMTILES_BYTES,
+      sizeBytes: file.size,
+    };
+  } catch {
+    return { supported: true, cached: false, sizeBytes: 0 };
+  }
+}
+
+export async function registerCachedUgandaPmtiles(): Promise<boolean> {
+  if (!isOpfsSupported() || !globalProtocolInstance) return false;
+  if (localPmtilesRegistered) return true;
+  try {
+    const root = await navigator.storage.getDirectory();
+    const handle = await root.getFileHandle(OPFS_PMTILES_FILENAME, { create: false });
+    const file = await handle.getFile();
+    if (file.size <= MIN_VALID_PMTILES_BYTES) return false;
+    const FileSourceClass = (pmtiles as any).FileSource;
+    const PMTilesClass = (pmtiles as any).PMTiles;
+    if (!FileSourceClass || !PMTilesClass) return false;
+    const source = new FileSourceClass(file);
+    const archive = new PMTilesClass(source);
+    // Register under `pmtiles://uganda-local` for offline vector tile reads
+    (globalProtocolInstance as any).add?.(archive, LOCAL_PMTILES_KEY);
+    localPmtilesRegistered = true;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function downloadUgandaOfflineMap(
+  url: string,
+  onProgress?: (pct: number) => void
+): Promise<OfflineMapPackStatus> {
+  if (!isOpfsSupported() || !url) {
+    return { supported: isOpfsSupported(), cached: false, sizeBytes: 0 };
+  }
+  const res = await fetch(url);
+  if (!res.ok || !res.body) {
+    throw new Error(`Failed downloading offline map pack (${res.status})`);
+  }
+  const total = Number(res.headers.get("content-length") || 0);
+  const root = await navigator.storage.getDirectory();
+  const handle = await root.getFileHandle(OPFS_PMTILES_FILENAME, { create: true });
+  const writable = await handle.createWritable();
+  const reader = res.body.getReader();
+  let received = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        await writable.write(value);
+        received += value.byteLength;
+        if (total > 0 && onProgress) {
+          onProgress(Math.min(100, Math.round((received / total) * 100)));
+        }
+      }
+    }
+    await writable.close();
+  } catch (err) {
+    await writable.abort?.();
+    throw err;
+  }
+  localPmtilesRegistered = false;
+  await registerCachedUgandaPmtiles();
+  return getOfflineUgandaMapStatus();
+}
+
+export async function deleteUgandaOfflineMap(): Promise<void> {
+  localPmtilesRegistered = false;
+  if (!isOpfsSupported()) return;
+  try {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry(OPFS_PMTILES_FILENAME);
+  } catch {
+    // ignore if absent
+  }
+}
+
+export function buildOfflineUgandaStyle(
+  hasLocalPmtiles: boolean
+): maplibregl.StyleSpecification {
+  if (!hasLocalPmtiles) {
+    return OFFLINE_UGANDA_STYLE;
+  }
+  return {
+    version: 8,
+    sources: {
+      "uganda-boundary": {
+        type: "geojson",
+        data: ugandaBoundaryData as any,
+      },
+      "uganda-pmtiles": {
+        type: "vector",
+        url: `pmtiles://${LOCAL_PMTILES_KEY}`,
+      },
+    },
+    layers: [
+      {
+        id: "uganda-bg",
+        type: "background",
+        paint: { "background-color": "#0d1527" },
+      },
+      {
+        id: "uganda-fill",
+        type: "fill",
+        source: "uganda-boundary",
+        paint: { "fill-color": "#132338", "fill-opacity": 0.9 },
+      },
+      {
+        id: "pmtiles-water",
+        type: "fill",
+        source: "uganda-pmtiles",
+        "source-layer": "water",
+        paint: { "fill-color": "#14304f" },
+      },
+      {
+        id: "pmtiles-roads",
+        type: "line",
+        source: "uganda-pmtiles",
+        "source-layer": "roads",
+        paint: { "line-color": "#3f5f85", "line-width": 1.4, "line-opacity": 0.85 },
+      },
+      {
+        id: "uganda-border",
+        type: "line",
+        source: "uganda-boundary",
+        paint: { "line-color": "#10b981", "line-width": 1.5, "line-opacity": 0.7 },
+      },
+    ],
+  };
 }
 
 /**

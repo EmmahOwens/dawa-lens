@@ -9,7 +9,13 @@ export interface PharmacyFeedbackSubmission {
   verifiedLat?: number;
   verifiedLng?: number;
   gpsAccuracyMeters?: number;
-  feedbackType: "confirm_location" | "wrong_location" | "permanently_closed" | "update_contact";
+  feedbackType:
+    | "confirm_location"
+    | "wrong_location"
+    | "permanently_closed"
+    | "update_contact"
+    | "suspected_counterfeit"
+    | "unlicensed_outlet";
   isOpen?: boolean;
   suggestedPhone?: string;
   notes?: string;

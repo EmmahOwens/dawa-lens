@@ -61,12 +61,60 @@ export interface NdaPharmacy {
 
 export type PharmacyTransportMode = "boda_boda" | "driving" | "walking";
 
+export interface RouteStep {
+  instruction: string;
+  distanceMeters: number;
+}
+
 export interface PharmacyRoute {
   coordinates: [number, number][]; // [lng, lat] for MapLibre GeoJSON LineString
   distanceKm: number;
   durationMinutes: number;
   mode: PharmacyTransportMode;
   isFallback?: boolean;
+  steps?: RouteStep[];
+}
+
+export function resolveOsrmProfile(mode: PharmacyTransportMode): "foot" | "driving" {
+  return mode === "walking" ? "foot" : "driving";
+}
+
+export function formatOsrmStepInstruction(step: {
+  maneuver?: { type?: string; modifier?: string };
+  name?: string;
+}): string {
+  const type = (step.maneuver?.type || "continue").replace(/_/g, " ");
+  const modifier = step.maneuver?.modifier ? ` ${step.maneuver.modifier}` : "";
+  const road = step.name && step.name.trim() ? ` onto ${step.name.trim()}` : "";
+  const raw = `${type}${modifier}${road}`.trim();
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+const PRIORITY_UGANDA_HUBS = ["Kampala", "Wakiso", "Mukono", "Jinja", "Mbarara", "Gulu"];
+
+export function extractUgandaDistricts(outlets: Array<{ district?: string }>): string[] {
+  const seen = new Map<string, string>();
+  for (const o of outlets) {
+    const clean = (o.district || "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  }
+  const ordered: string[] = [];
+  for (const hub of PRIORITY_UGANDA_HUBS) {
+    const found = seen.get(hub.toLowerCase());
+    if (found) {
+      ordered.push(found);
+      seen.delete(hub.toLowerCase());
+    }
+  }
+  const remaining = Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+  return ["ALL", ...ordered, ...remaining];
+}
+
+export function getAllAvailableUgandaDistricts(outletType: "pharmacy" | "drug_shop" = "pharmacy"): string[] {
+  const source = outletType === "drug_shop" ? getDrugShops() : getPharmacies();
+  return extractUgandaDistricts(source);
 }
 
 export interface PharmacyFilterOptions {
@@ -344,8 +392,8 @@ export async function getPharmacyRoute(
   const straightDist = calculateHaversineDistance(uLat, uLng, pLat, pLng);
 
   try {
-    const osrmProfile = mode === "walking" ? "walking" : "driving";
-    const url = `https://router.project-osrm.org/route/v1/${osrmProfile}/${uLng},${uLat};${pLng},${pLat}?overview=full&geometries=geojson`;
+    const osrmProfile = resolveOsrmProfile(mode);
+    const url = `https://router.project-osrm.org/route/v1/${osrmProfile}/${uLng},${uLat};${pLng},${pLat}?overview=full&geometries=geojson&steps=true`;
 
     const res = await safeFetchWithTimeout(url, 6000);
 
@@ -354,6 +402,16 @@ export async function getPharmacyRoute(
       if (data.code === "Ok" && data.routes && data.routes.length > 0) {
         const routeObj = data.routes[0];
         const routeDistanceKm = Math.round((routeObj.distance / 1000) * 10) / 10;
+        const rawSteps = routeObj.legs?.[0]?.steps;
+        const parsedSteps: RouteStep[] = Array.isArray(rawSteps)
+          ? rawSteps
+              .slice(0, 25)
+              .map((s: any) => ({
+                instruction: formatOsrmStepInstruction(s),
+                distanceMeters: Math.max(0, Math.round(Number(s?.distance) || 0)),
+              }))
+              .filter((s: RouteStep) => s.instruction.length > 0)
+          : [];
         
         // Realistic duration modeling:
         // - walking: ~4.8 km/h
@@ -372,6 +430,7 @@ export async function getPharmacyRoute(
           durationMinutes,
           mode,
           isFallback: false,
+          steps: parsedSteps,
         };
         routeCache.set(cacheKey, routeResult);
         return routeResult;
@@ -426,7 +485,7 @@ export async function fetchTopPharmaciesRoadDistances(
   ].join(";");
 
   try {
-    const osrmProfile = mode === "walking" ? "walking" : "driving";
+    const osrmProfile = resolveOsrmProfile(mode);
     const url = `https://router.project-osrm.org/table/v1/${osrmProfile}/${coordsStr}?sources=0&annotations=distance,duration`;
 
     const res = await safeFetchWithTimeout(url, 5000);

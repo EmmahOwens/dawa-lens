@@ -10,8 +10,9 @@ import { PharmacyRouteMap } from "./PharmacyRouteMap";
 import { PharmacyLocationSearch } from "./PharmacyLocationSearch";
 import { PharmacyVerificationModal } from "./PharmacyVerificationModal";
 import { getDirectionsUrl, formatDuration, NdaPharmacy, PharmacyTransportMode } from "@/services/pharmacyService";
+import { getOfflineUgandaMapStatus, type OfflineMapPackStatus } from "@/services/mapTileService";
 import { NativeService } from "@/services/nativeService";
-import { Medicine } from "@/contexts/AppContext";
+import { useApp, Medicine } from "@/contexts/AppContext";
 import {
   Navigation,
   CheckCircle,
@@ -130,6 +131,7 @@ function SelectedCard({
   onNavigate,
   onOpenVerification,
   onShare,
+  onOpenQuickRefill,
   isDrugShop,
 }: {
   outlet: NdaPharmacy;
@@ -141,8 +143,10 @@ function SelectedCard({
   onNavigate: () => void;
   onOpenVerification: () => void;
   onShare: () => void;
+  onOpenQuickRefill?: () => void;
   isDrugShop: boolean;
 }) {
+  const [stepsExpanded, setStepsExpanded] = useState(false);
   const accentBorder = isDrugShop ? "border-amber-500/30" : "border-teal-500/30";
   const accentBg = isDrugShop ? "bg-amber-500/10" : "bg-teal-500/10";
   const accentBorder2 = isDrugShop ? "border-amber-500/20" : "border-teal-500/20";
@@ -256,7 +260,7 @@ function SelectedCard({
           <span className="hidden sm:inline">Verify</span>
         </Button>
 
-        {medicine && onRefillLogged && (
+        {medicine && onRefillLogged ? (
           <Button
             variant="outline"
             onClick={() => { onRefillLogged(medicine, outlet); onClose(); }}
@@ -264,8 +268,42 @@ function SelectedCard({
           >
             <RefreshCw className="size-3.5 mr-1" /> Refill {medicine.name.split(" ")[0]}
           </Button>
-        )}
+        ) : onOpenQuickRefill ? (
+          <Button
+            variant="outline"
+            onClick={onOpenQuickRefill}
+            className="h-12 px-4 rounded-2xl font-bold border-teal-500/40 text-teal-700 dark:text-teal-300 bg-teal-500/10 hover:bg-teal-500/20 text-xs flex items-center gap-1.5 shrink-0"
+          >
+            <RefreshCw className="size-3.5" /> Log Refill Here
+          </Button>
+        ) : null}
       </div>
+
+      {/* Collapsible Turn-by-Turn Directions */}
+      {route?.steps && route.steps.length > 0 && (
+        <div className="pt-2 border-t border-border/40">
+          <button
+            type="button"
+            onClick={() => setStepsExpanded((prev) => !prev)}
+            className="w-full flex items-center justify-between text-[11px] font-bold text-foreground py-1"
+          >
+            <span>Turn-by-Turn Steps ({route.steps.length})</span>
+            {stepsExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+          </button>
+          {stepsExpanded && (
+            <ol className="mt-1.5 space-y-1 max-h-36 overflow-y-auto pr-1 text-[11px] text-muted-foreground">
+              {route.steps.map((s, idx) => (
+                <li key={idx} className="flex items-start justify-between gap-2 py-0.5 border-b border-border/30 last:border-b-0">
+                  <span>{idx + 1}. {s.instruction}</span>
+                  <span className="shrink-0 font-semibold text-foreground/80">
+                    {s.distanceMeters >= 1000 ? `${(s.distanceMeters / 1000).toFixed(1)} km` : `${s.distanceMeters} m`}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -346,6 +384,18 @@ export const PharmacyFinderModal: React.FC<PharmacyFinderModalProps> = ({
   const [showLocationDialog, setShowLocationDialog] = useState(false);
   const [isVerificationOpen, setIsVerificationOpen] = useState(false);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [isQuickRefillOpen, setIsQuickRefillOpen] = useState(false);
+  const [quickRefillMedId, setQuickRefillMedId] = useState("");
+  const [quickRefillQty, setQuickRefillQty] = useState("30");
+  const [offlineMapStatus, setOfflineMapStatus] = useState<OfflineMapPackStatus | null>(null);
+  const { medicines: allMedicines, updateMedicine } = useApp();
+  const refillCandidates = useMemo(() => {
+    return [...allMedicines].sort((a, b) => (a.currentQuantity ?? 999) - (b.currentQuantity ?? 999));
+  }, [allMedicines]);
+
+  useEffect(() => {
+    void getOfflineUgandaMapStatus().then(setOfflineMapStatus).catch(() => {});
+  }, []);
   const swipe = useSwipeToDismiss(onClose);
 
   useEffect(() => {
@@ -919,6 +969,12 @@ export const PharmacyFinderModal: React.FC<PharmacyFinderModalProps> = ({
                 onClose={onClose}
                 onNavigate={() => handleOpenExternalMaps(selectedPharmacy)}
                 onOpenVerification={() => setIsVerificationOpen(true)}
+                onOpenQuickRefill={refillCandidates.length > 0 ? () => {
+                  const first = refillCandidates[0];
+                  setQuickRefillMedId(first.id);
+                  setQuickRefillQty(String(first.totalQuantity || 30));
+                  setIsQuickRefillOpen(true);
+                } : undefined}
                 onShare={() => handleShareOutlet(selectedPharmacy)}
                 isDrugShop={selectedPharmacy.outletType === "drug_shop"}
               />
@@ -943,6 +999,9 @@ export const PharmacyFinderModal: React.FC<PharmacyFinderModalProps> = ({
                       {isPharmacyTab
                         ? "Official Register of Licensed Drug Outlets & Pharmacies"
                         : "Licensed Drug Shops — All 9 Regional Zones"}
+                      {offlineMapStatus?.cached
+                        ? ` · Offline Vector Pack (${(offlineMapStatus.sizeBytes / 1048576).toFixed(1)} MB)`
+                        : " · Bundled Uganda Boundary Ready"}
                     </p>
                   </div>
                 </div>
@@ -988,6 +1047,75 @@ export const PharmacyFinderModal: React.FC<PharmacyFinderModalProps> = ({
           isOpen={isVerificationOpen}
           onClose={() => setIsVerificationOpen(false)}
         />
+      )}
+
+      {/* Quick "Log Refill Here" Modal -> MedVault */}
+      {isQuickRefillOpen && selectedPharmacy && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-[22px] bg-card border border-border shadow-2xl p-5 space-y-4">
+            <div>
+              <h3 className="text-base font-bold text-foreground">Log Refill at {selectedPharmacy.name}</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Update stock directly in your MedVault.</p>
+            </div>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-muted-foreground">Medicine</label>
+                <select
+                  value={quickRefillMedId}
+                  onChange={(e) => {
+                    setQuickRefillMedId(e.target.value);
+                    const found = refillCandidates.find((m) => m.id === e.target.value);
+                    if (found?.totalQuantity) setQuickRefillQty(String(found.totalQuantity));
+                  }}
+                  className="w-full h-10 px-3 rounded-xl border border-input bg-background text-xs font-medium"
+                >
+                  {refillCandidates.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.currentQuantity ?? "—"} left)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-semibold text-muted-foreground">New Quantity</label>
+                <Input
+                  type="number"
+                  min={1}
+                  value={quickRefillQty}
+                  onChange={(e) => setQuickRefillQty(e.target.value)}
+                  className="h-10 rounded-xl text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 pt-2">
+              <Button variant="ghost" onClick={() => setIsQuickRefillOpen(false)} className="flex-1 rounded-full h-10 text-xs">
+                Cancel
+              </Button>
+              <Button
+                className="flex-1 rounded-full h-10 text-xs font-semibold"
+                onClick={async () => {
+                  const target = refillCandidates.find((m) => m.id === quickRefillMedId);
+                  const qty = Math.max(1, Number(quickRefillQty) || 0);
+                  if (!target) return;
+                  await updateMedicine(target.id, {
+                    currentQuantity: qty,
+                    totalQuantity: Math.max(qty, target.totalQuantity ?? qty),
+                    notes: [target.notes, `Refilled at ${selectedPharmacy.name} (${new Date().toISOString().slice(0, 10)})`]
+                      .filter(Boolean)
+                      .join(" · "),
+                  });
+                  toast({
+                    title: "Refill Logged to MedVault",
+                    description: `${target.name} updated to ${qty} ${target.unit || "units"}.`,
+                  });
+                  setIsQuickRefillOpen(false);
+                }}
+              >
+                Save Refill
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </>,
     document.body

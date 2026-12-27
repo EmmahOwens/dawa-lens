@@ -39,6 +39,8 @@ import {
 
 import {
   initPmtilesProtocol,
+  registerCachedUgandaPmtiles,
+  buildOfflineUgandaStyle,
   COMPOSITE_PHARMACY_MAP_STYLE,
   OFFLINE_UGANDA_STYLE,
   checkMapConnectivity,
@@ -290,12 +292,15 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
     let probeInterval: ReturnType<typeof setInterval> | null = null;
     let isDisposed = false;
 
+    let hasLocalPmtiles = false;
     const applyMapStyle = (map: Map, targetOffline: boolean) => {
       if (isDisposed) return;
       try {
         isUsingOfflineStyleRef.current = targetOffline;
         setIsOnline(!targetOffline);
-        const targetStyle = targetOffline ? OFFLINE_UGANDA_STYLE : COMPOSITE_PHARMACY_MAP_STYLE;
+        const targetStyle = targetOffline
+          ? buildOfflineUgandaStyle(hasLocalPmtiles)
+          : COMPOSITE_PHARMACY_MAP_STYLE;
         if (typeof map.setStyle === "function") {
           map.setStyle(targetStyle, { diff: false });
         }
@@ -322,10 +327,16 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
 
     try {
       initPmtilesProtocol(maplibregl);
+      void registerCachedUgandaPmtiles().then((ready) => {
+        hasLocalPmtiles = ready;
+        if (ready && isUsingOfflineStyleRef.current && mapRef.current && !isDisposed) {
+          applyMapStyle(mapRef.current, true);
+        }
+      });
 
       const isOfflineInitial = typeof navigator !== "undefined" && !navigator.onLine;
       isUsingOfflineStyleRef.current = isOfflineInitial;
-      const initialStyle = isOfflineInitial ? OFFLINE_UGANDA_STYLE : COMPOSITE_PHARMACY_MAP_STYLE;
+      const initialStyle = isOfflineInitial ? buildOfflineUgandaStyle(hasLocalPmtiles) : COMPOSITE_PHARMACY_MAP_STYLE;
 
       const map = new maplibregl.Map({
         container: mapContainerRef.current,

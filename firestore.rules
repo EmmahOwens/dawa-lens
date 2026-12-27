@@ -360,7 +360,14 @@ service cloud.firestore {
       request.resource.data.currentLng is number &&
       request.resource.data.currentLng >= -180 &&
       request.resource.data.currentLng <= 180 &&
-      request.resource.data.feedbackType in ['confirm_location', 'wrong_location', 'permanently_closed', 'update_contact'] &&
+      request.resource.data.feedbackType in [
+        'confirm_location',
+        'wrong_location',
+        'permanently_closed',
+        'update_contact',
+        'suspected_counterfeit',
+        'unlicensed_outlet'
+      ] &&
       isOptNumber('verifiedLat') &&
       isOptNumber('verifiedLng') &&
       isOptNumber('gpsAccuracyMeters') &&

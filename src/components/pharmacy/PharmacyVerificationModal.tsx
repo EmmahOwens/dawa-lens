@@ -136,33 +136,69 @@ export const PharmacyVerificationModal: React.FC<PharmacyVerificationModalProps>
           {/* Action Type Selector */}
           <div>
             <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground mb-1.5 block">
-              What would you like to verify?
+              Verify or Report Issue
             </label>
             <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setFeedbackType("confirm_location")}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-full border text-xs font-semibold transition-all active:scale-95 ${
-                  feedbackType === "confirm_location"
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-muted/20 border-border text-muted-foreground hover:bg-muted/40"
-                }`}
-              >
-                <Location className="size-3.5 shrink-0" />
-                <span>Confirm Location</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeedbackType("wrong_location")}
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-full border text-xs font-semibold transition-all active:scale-95 ${
-                  feedbackType === "wrong_location"
+              {([
+                { key: "confirm_location", label: "Confirm Location", tone: "primary" },
+                { key: "wrong_location", label: "Wrong Coordinates", tone: "amber" },
+                { key: "permanently_closed", label: "Permanently Closed", tone: "amber" },
+                { key: "suspected_counterfeit", label: "Suspected Counterfeit", tone: "red" },
+                { key: "unlicensed_outlet", label: "Unlicensed Outlet", tone: "red" },
+              ] as const).map((opt) => {
+                const active = feedbackType === opt.key;
+                const cls = active
+                  ? opt.tone === "red"
+                    ? "bg-rose-500/15 border-rose-500/50 text-rose-700 dark:text-rose-300"
+                    : opt.tone === "amber"
                     ? "bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300"
-                    : "bg-muted/20 border-border text-muted-foreground hover:bg-muted/40"
-                }`}
+                    : "bg-primary text-primary-foreground border-primary"
+                  : "bg-muted/20 border-border text-muted-foreground hover:bg-muted/40";
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setFeedbackType(opt.key)}
+                    className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-full border text-[11px] font-semibold transition-all active:scale-95 ${
+                      opt.key === "unlicensed_outlet" ? "col-span-2" : ""
+                    } ${cls}`}
+                  >
+                    {opt.tone === "primary" ? (
+                      <Location className="size-3 shrink-0" />
+                    ) : (
+                      <AlertTriangle className="size-3 shrink-0" />
+                    )}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Official Uganda NDA Reporting Hotline */}
+          <div className="p-3.5 rounded-[16px] bg-rose-500/[0.06] border border-rose-500/25 space-y-2">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+              Official Uganda NDA Hotline
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              For suspected fake medicines or unlicensed outlets, report directly to the National Drug Authority:
+            </p>
+            <div className="flex items-center gap-2">
+              <a
+                href="tel:0800101999"
+                className="flex-1 h-9 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
               >
-                <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>Wrong Coordinates</span>
-              </button>
+                <Phone className="size-3.5" />
+                <span>Call 0800 101 999</span>
+              </a>
+              <a
+                href="https://wa.me/256791415555"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 h-9 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <span>WhatsApp 0791 415 555</span>
+              </a>
             </div>
           </div>
 

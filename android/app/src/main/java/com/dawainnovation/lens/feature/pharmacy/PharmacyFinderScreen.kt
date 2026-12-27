@@ -2,7 +2,9 @@ package com.dawainnovation.lens.feature.pharmacy
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -68,9 +70,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dawainnovation.lens.core.data.cache.MapAssetCache
 import com.dawainnovation.lens.core.data.cache.ScreenDataCache
+import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.NdaPharmacy
 import com.dawainnovation.lens.core.data.model.OutletCompactInput
+import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.maps.OfflineUgandaMapManager
 import com.dawainnovation.lens.core.ota.OtaAssetStore
 import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.util.NativeLocationManager
@@ -127,12 +132,53 @@ private data class PharmaciesAssetWrapper(val pharmacies: List<NdaPharmacy> = em
 @Serializable
 private data class DrugShopsAssetWrapper(val drugShops: List<NdaPharmacy> = emptyList())
 
+data class RouteStep(
+    val instruction: String,
+    val distanceMeters: Int,
+)
+
 data class RouteGeometryResult(
     val coordinatesLngLat: List<Pair<Double, Double>>,
     val distanceKm: Double,
     val durationMinutes: Int,
     val rawDrivingSeconds: Double? = null,
+    val steps: List<RouteStep> = emptyList(),
 )
+
+data class FeedbackSubmitResult(
+    val success: Boolean,
+    val queued: Boolean,
+)
+
+internal fun resolveOsrmProfile(mode: String): String =
+    if (mode == "walking") "foot" else "driving"
+
+internal fun formatOsrmStepInstruction(type: String?, modifier: String?, roadName: String?): String {
+    val cleanType = (type?.takeIf { it.isNotBlank() } ?: "continue").replace("_", " ")
+    val cleanMod = modifier?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+    val cleanRoad = roadName?.takeIf { it.isNotBlank() }?.let { " onto $it" }.orEmpty()
+    val combined = "$cleanType$cleanMod$cleanRoad".trim()
+    return combined.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.US) else it.toString() }
+}
+
+private val PRIORITY_UGANDA_HUBS = listOf("Kampala", "Wakiso", "Mukono", "Jinja", "Mbarara", "Gulu")
+
+internal fun extractUgandaDistricts(outlets: List<NdaPharmacy>): List<String> {
+    val seen = LinkedHashMap<String, String>()
+    for (o in outlets) {
+        val clean = o.district.trim()
+        if (clean.isEmpty()) continue
+        val key = clean.lowercase(java.util.Locale.US)
+        if (!seen.containsKey(key)) seen[key] = clean
+    }
+    val ordered = mutableListOf<String>()
+    for (hub in PRIORITY_UGANDA_HUBS) {
+        val key = hub.lowercase(java.util.Locale.US)
+        seen.remove(key)?.let { ordered += it }
+    }
+    ordered.addAll(seen.values.sortedBy { it.lowercase(java.util.Locale.US) })
+    return listOf("All") + ordered
+}
 
 /**
  * Mode-aware Ugandan urban/peri-urban travel time estimator matching `pharmacyService.ts`:
@@ -288,6 +334,11 @@ class NdaPharmacyService @Inject constructor(
         return topHits.mapNotNull { h -> list.getOrNull(h.i)?.copy(distanceKm = h.d) }
     }
 
+    suspend fun getAvailableDistricts(datasetId: Int): List<String> = withContext(Dispatchers.Default) {
+        val list = ensureDatasetLoaded(datasetId)
+        extractUgandaDistricts(list)
+    }
+
     suspend fun fetchRoute(
         userLat: Double,
         userLng: Double,
@@ -295,7 +346,8 @@ class NdaPharmacyService @Inject constructor(
         destLng: Double,
         mode: String,
     ): RouteGeometryResult = withContext(Dispatchers.IO) {
-        val url = "https://router.project-osrm.org/route/v1/driving/$userLng,$userLat;$destLng,$destLat?overview=full&geometries=geojson"
+        val profile = resolveOsrmProfile(mode)
+        val url = "https://router.project-osrm.org/route/v1/$profile/$userLng,$userLat;$destLng,$destLat?overview=full&geometries=geojson&steps=true"
 
         val cloudRoute = runCatching {
             val req = Request.Builder().url(url).header("User-Agent", "DawaLens-Android").build()
@@ -314,9 +366,21 @@ class NdaPharmacyService @Inject constructor(
                     lng to lat
                 }
                 if (pts.size < 2) return@runCatching null
+                val stepsArr = route0["legs"]?.jsonArray?.firstOrNull()?.jsonObject?.get("steps")?.jsonArray
+                val parsedSteps = stepsArr?.take(25)?.mapNotNull { el ->
+                    val sObj = el.jsonObject
+                    val man = sObj["maneuver"]?.jsonObject
+                    val ins = formatOsrmStepInstruction(
+                        type = man?.get("type")?.jsonPrimitive?.content,
+                        modifier = man?.get("modifier")?.jsonPrimitive?.content,
+                        roadName = sObj["name"]?.jsonPrimitive?.content,
+                    )
+                    val dist = sObj["distance"]?.jsonPrimitive?.content?.toDoubleOrNull()?.roundToInt() ?: 0
+                    if (ins.isBlank()) null else RouteStep(ins, dist.coerceAtLeast(0))
+                }.orEmpty()
                 val km = ((distMeters / 1000.0) * 100.0).roundToInt() / 100.0
                 val mins = computeModeEtaMinutes(km, mode, durSecs)
-                RouteGeometryResult(pts, km, mins, rawDrivingSeconds = durSecs)
+                RouteGeometryResult(pts, km, mins, rawDrivingSeconds = durSecs, steps = parsedSteps)
             }
         }.getOrNull()
 
@@ -329,6 +393,7 @@ class NdaPharmacyService @Inject constructor(
             distanceKm = fallbackKm,
             durationMinutes = fallbackMins,
             rawDrivingSeconds = null,
+            steps = emptyList(),
         )
     }
 
@@ -337,65 +402,60 @@ class NdaPharmacyService @Inject constructor(
         userLat: Double,
         userLng: Double,
         feedbackType: String,
-    ): Boolean {
-        val uid = auth.currentUser?.uid ?: return false
-        return runCatching {
-            val doc = mapOf(
-                "id" to "fb-${System.currentTimeMillis()}",
-                "pharmacyId" to outlet.id.ifBlank { outlet.premiseNo },
-                "pharmacyName" to outlet.name,
-                "currentLat" to userLat,
-                "currentLng" to userLng,
-                "verifiedLat" to userLat,
-                "verifiedLng" to userLng,
-                "feedbackType" to feedbackType,
-                "userId" to uid,
-                "submittedAt" to ScheduleLogic.nowIso(),
-                "synced" to true,
-            )
-            firestore.collection("pharmacy_feedback").add(doc).await()
-            true
-        }.getOrDefault(false)
+        notes: String? = null,
+    ): FeedbackSubmitResult {
+        val uid = auth.currentUser?.uid
+        val fbId = "fb-${System.currentTimeMillis()}"
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+        val doc = buildMap<String, Any?> {
+            put("id", fbId)
+            put("pharmacyId", outlet.id.ifBlank { outlet.premiseNo })
+            put("pharmacyName", outlet.name)
+            put("currentLat", outlet.latitude.takeIf { it.isFinite() } ?: userLat)
+            put("currentLng", outlet.longitude.takeIf { it.isFinite() } ?: userLng)
+            put("verifiedLat", userLat)
+            put("verifiedLng", userLng)
+            put("feedbackType", feedbackType)
+            if (cleanNotes != null) put("notes", cleanNotes)
+            if (uid != null) put("userId", uid)
+            put("submittedAt", ScheduleLogic.nowIso())
+            put("synced", true)
+        }
+        val pushed = if (uid != null) {
+            runCatching {
+                firestore.collection("pharmacy_feedback").add(doc).await()
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (pushed) return FeedbackSubmitResult(success = true, queued = false)
+
+        // Queue locally in SharedPreferences for offline resilience
+        runCatching {
+            val prefs = context.getSharedPreferences("dawa_pharmacy_feedback_queue", Context.MODE_PRIVATE)
+            val arr = runCatching { org.json.JSONArray(prefs.getString("queue", "[]") ?: "[]") }
+                .getOrElse { org.json.JSONArray() }
+            arr.put(org.json.JSONObject().apply {
+                put("id", fbId)
+                put("pharmacyId", outlet.id.ifBlank { outlet.premiseNo })
+                put("pharmacyName", outlet.name)
+                put("currentLat", outlet.latitude)
+                put("currentLng", outlet.longitude)
+                put("verifiedLat", userLat)
+                put("verifiedLng", userLng)
+                put("feedbackType", feedbackType)
+                if (cleanNotes != null) put("notes", cleanNotes)
+                put("submittedAt", ScheduleLogic.nowIso())
+            })
+            prefs.edit().putString("queue", arr.toString()).apply()
+        }
+        return FeedbackSubmitResult(success = true, queued = true)
     }
 }
 
-private val UGANDA_DISTRICTS = listOf(
-    "All", "Kampala", "Wakiso", "Mukono", "Jinja", "Mbarara", "Gulu", "Mbale", "Lira", "Masaka", "Entebbe", "Fort Portal", "Arua", "Hoima", "Kabale", "Soroti"
-)
-
-private fun buildPharmacyMapStyleJson(isDark: Boolean): String {
-    val bgHex = if (isDark) "#0E1525" else "#EDF2F7"
-    return """
-    {
-      "version": 8,
-      "sources": {
-        "osm": {
-          "type": "raster",
-          "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-          "tileSize": 256,
-          "attribution": "© OpenStreetMap contributors"
-        }
-      },
-      "layers": [
-        {
-          "id": "bg-layer",
-          "type": "background",
-          "paint": { "background-color": "$bgHex" }
-        },
-        {
-          "id": "osm-layer",
-          "type": "raster",
-          "source": "osm",
-          "minzoom": 0,
-          "maxzoom": 19,
-          "paint": {
-            "raster-opacity": ${if (isDark) "0.78" else "1.0"}
-          }
-        }
-      ]
-    }
-    """.trimIndent()
-}
+private fun buildPharmacyMapStyleJson(isDark: Boolean, localPmtilesPath: String? = null): String =
+    OfflineUgandaMapManager.buildMapStyleJson(isDark, localPmtilesPath)
 
 @Composable
 fun PharmacyFinderScreen(
@@ -404,6 +464,7 @@ fun PharmacyFinderScreen(
     mapsNavigation: NativeMapsNavigationManager,
     onBack: () -> Unit,
     screenCache: ScreenDataCache? = null,
+    repository: DawaRepository? = null,
 ) {
     val context = LocalContext.current
     val palette = DawaTheme.palette
@@ -413,19 +474,32 @@ fun PharmacyFinderScreen(
     // Default Kampala coordinates (0.3476, 32.5825) matching DEFAULT_KAMPALA_COORDS
     var userLat by remember { mutableDoubleStateOf(0.3476) }
     var userLng by remember { mutableDoubleStateOf(32.5825) }
+    var isUsingDefaultKampala by remember { mutableStateOf(true) }
     var outletTab by remember { mutableIntStateOf(0) } // 0 = NDA Pharmacies, 1 = Drug Shops
     var transportMode by remember { mutableStateOf("boda_boda") }
     var searchQuery by remember { mutableStateOf("") }
     var selectedDistrict by remember { mutableStateOf("All") }
+    var availableDistricts by remember { mutableStateOf(listOf("All", "Kampala", "Wakiso", "Mukono")) }
     var retailOnly by remember { mutableStateOf(true) }
     var outlets by remember { mutableStateOf<List<NdaPharmacy>>(emptyList()) }
     var selectedOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
     var baseRoute by remember { mutableStateOf<RouteGeometryResult?>(null) }
+    var stepsExpanded by remember { mutableStateOf(false) }
     var isMapFullscreen by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var verifyDialogOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
+    var refillDialogOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
     var feedbackToast by remember { mutableStateOf<String?>(null) }
     var recenterTick by remember { mutableIntStateOf(0) }
+    var cachedMedicines by remember { mutableStateOf<List<Medicine>>(emptyList()) }
+    LaunchedEffect(repository) {
+        if (repository != null) {
+            cachedMedicines = repository.medicines.value.sortedBy { it.currentQuantity ?: Double.MAX_VALUE }
+        }
+    }
+    LaunchedEffect(outletTab) {
+        availableDistricts = pharmacyService.getAvailableDistricts(outletTab)
+    }
 
     // Instant zero-latency ETA recalculation whenever transportMode changes (Boda / Drive / Walk)
     val activeRoute = remember(baseRoute, transportMode) {
@@ -442,6 +516,7 @@ fun PharmacyFinderScreen(
                 locationManager.getCurrentLocation()?.let { fix ->
                     userLat = fix.latitude
                     userLng = fix.longitude
+                    isUsingDefaultKampala = false
                 }
             }
         }
@@ -454,6 +529,7 @@ fun PharmacyFinderScreen(
             locationManager.getCurrentLocation()?.let { fix ->
                 userLat = fix.latitude
                 userLng = fix.longitude
+                isUsingDefaultKampala = false
             }
         } else {
             locPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -494,14 +570,15 @@ fun PharmacyFinderScreen(
         loading = false
     }
 
-    LaunchedEffect(selectedOutlet, userLat, userLng) {
+    val osrmProfileKey = remember(transportMode) { resolveOsrmProfile(transportMode) }
+    LaunchedEffect(selectedOutlet, userLat, userLng, osrmProfileKey) {
         val sel = selectedOutlet ?: run {
             baseRoute = null
             return@LaunchedEffect
         }
         val latBucket = (userLat * 100.0).roundToInt()
         val lngBucket = (userLng * 100.0).roundToInt()
-        val routeKey = "route|${sel.premiseNo}|${sel.name}|$latBucket|$lngBucket"
+        val routeKey = "route|${sel.premiseNo}|${sel.name}|$latBucket|$lngBucket|$osrmProfileKey"
         val cachedRoute = screenCache?.get<RouteGeometryResult>(routeKey)
         if (cachedRoute != null) {
             baseRoute = cachedRoute
@@ -732,23 +809,202 @@ fun PharmacyFinderScreen(
 
     if (verifyDialogOutlet != null) {
         val target = verifyDialogOutlet!!
+        var selectedReportType by remember(target.id) { mutableStateOf("confirm_location") }
+        var reportNotes by remember(target.id) { mutableStateOf("") }
+        val reportOptions = listOf(
+            "confirm_location" to "Confirm Location",
+            "wrong_location" to "Wrong Coordinates",
+            "permanently_closed" to "Closed",
+            "suspected_counterfeit" to "Suspected Counterfeit",
+            "unlicensed_outlet" to "Unlicensed Outlet",
+        )
         AlertDialog(
             onDismissRequest = { verifyDialogOutlet = null },
-            title = { Text("Verify ${target.name}") },
-            text = { Text("Submit ground-truth verification to the NDA community directory?") },
+            title = { Text("Verify or Report ${target.name}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    reportOptions.chunked(2).forEach { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            pair.forEach { (key, label) ->
+                                val active = selectedReportType == key
+                                val danger = key == "suspected_counterfeit" || key == "unlicensed_outlet"
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { selectedReportType = key },
+                                    shape = CircleShape,
+                                    color = when {
+                                        active && danger -> Color(0xFFE11D48).copy(alpha = 0.16f)
+                                        active -> palette.primary.copy(alpha = 0.14f)
+                                        else -> palette.secondary
+                                    },
+                                    border = BorderStroke(
+                                        1.dp,
+                                        when {
+                                            active && danger -> Color(0xFFE11D48)
+                                            active -> palette.primary
+                                            else -> palette.border
+                                        }
+                                    ),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = when {
+                                            active && danger -> Color(0xFFE11D48)
+                                            active -> palette.primary
+                                            else -> palette.mutedForeground
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportNotes,
+                        onValueChange = { reportNotes = it },
+                        label = { Text("Notes / landmark (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xFFE11D48).copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.25f)),
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Official Uganda NDA Whistleblower Hotline", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE11D48))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    modifier = Modifier.weight(1f).clickable { mapsNavigation.dialPhone("0800101999") },
+                                    shape = CircleShape,
+                                    color = Color(0xFFE11D48),
+                                ) {
+                                    Text("Call 0800 101 999", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
+                                }
+                                Surface(
+                                    modifier = Modifier.weight(1f).clickable {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/256791415555")))
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    color = Color(0xFF059669),
+                                ) {
+                                    Text("WhatsApp 0791 415 555", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         scope.launch {
-                            val ok = pharmacyService.submitCommunityFeedback(target, userLat, userLng, "confirm_location")
-                            feedbackToast = if (ok) "Verification recorded — webale nnyo!" else "Sign in to submit verification."
+                            val res = pharmacyService.submitCommunityFeedback(target, userLat, userLng, selectedReportType, reportNotes)
+                            feedbackToast = if (res.queued) {
+                                "Saved offline — will sync to NDA community directory when online."
+                            } else {
+                                "Report submitted — webale nnyo!"
+                            }
                             verifyDialogOutlet = null
                         }
                     }
-                ) { Text("Confirm Location") }
+                ) { Text("Submit") }
             },
             dismissButton = {
                 TextButton(onClick = { verifyDialogOutlet = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (refillDialogOutlet != null && repository != null) {
+        val targetOutlet = refillDialogOutlet!!
+        val meds = remember(cachedMedicines) {
+            cachedMedicines.ifEmpty { repository.medicines.value.sortedBy { it.currentQuantity ?: Double.MAX_VALUE } }
+        }
+        var pickedMedId by remember(targetOutlet.id) { mutableStateOf(meds.firstOrNull()?.id.orEmpty()) }
+        var qtyText by remember(targetOutlet.id) {
+            mutableStateOf((meds.firstOrNull()?.totalQuantity?.toInt() ?: 30).toString())
+        }
+        var batchText by remember(targetOutlet.id) { mutableStateOf("") }
+        var expiryText by remember(targetOutlet.id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { refillDialogOutlet = null },
+            title = { Text("Log Refill at ${targetOutlet.name}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                if (meds.isEmpty()) {
+                    Text("No medicines in your MedVault yet. Add a medicine first to track refills.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val pickedMed = meds.find { it.id == pickedMedId } ?: meds.first()
+                        EditorialFilterDropdown(
+                            options = meds.map { m -> DropdownOption(m.id, "${m.name} (${m.currentQuantity?.toInt() ?: 0} left)") },
+                            selected = pickedMed.id,
+                            onSelect = { id ->
+                                pickedMedId = id
+                                meds.find { it.id == id }?.totalQuantity?.toInt()?.let { qtyText = it.toString() }
+                            },
+                            prefixLabel = "Med",
+                            leadingIcon = DawaIcons.Package,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = qtyText,
+                            onValueChange = { qtyText = it.filter(Char::isDigit).take(4) },
+                            label = { Text("Refill Quantity") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = batchText,
+                            onValueChange = { batchText = it.take(40) },
+                            label = { Text("Batch / Lot (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = expiryText,
+                            onValueChange = { expiryText = it.take(10) },
+                            label = { Text("Expiry YYYY-MM-DD (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (meds.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            val pickedMed = meds.find { it.id == pickedMedId } ?: return@TextButton
+                            val qty = (qtyText.toDoubleOrNull() ?: 30.0).coerceAtLeast(1.0)
+                            scope.launch {
+                                val notePart = "Refilled at ${targetOutlet.name}"
+                                val updatedNotes = listOfNotNull(pickedMed.notes?.takeIf { it.isNotBlank() }, notePart).joinToString(" · ")
+                                repository.updateMedicine(
+                                    pickedMed.copy(
+                                        currentQuantity = qty,
+                                        totalQuantity = maxOf(qty, pickedMed.totalQuantity ?: qty),
+                                        batchNumber = batchText.trim().ifBlank { pickedMed.batchNumber },
+                                        expiryDate = expiryText.trim().ifBlank { pickedMed.expiryDate },
+                                        notes = updatedNotes,
+                                    )
+                                )
+                                feedbackToast = "Refilled ${pickedMed.name} (${qty.toInt()}) at ${targetOutlet.name}."
+                                refillDialogOutlet = null
+                            }
+                        }
+                    ) { Text("Save Refill") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { refillDialogOutlet = null }) { Text("Cancel") }
             },
         )
     }
@@ -821,6 +1077,32 @@ fun PharmacyFinderScreen(
                     ) {
                         Icon(DawaIcons.CheckCircle, contentDescription = null, tint = palette.success, modifier = Modifier.size(15.dp))
                         Text(feedbackToast!!, style = typo.caption.copy(color = palette.foreground))
+                    }
+                }
+            }
+        }
+
+        // GPS Fallback Banner when defaulting to Kampala
+        if (isUsingDefaultKampala) {
+            item(key = "gps_fallback_banner") {
+                Surface(
+                    onClick = {
+                        locPermLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                    },
+                    shape = DawaShapes.md,
+                    color = Color(0xFFF59E0B).copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(DawaIcons.Crosshair, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "Showing default Kampala area · Tap to use live GPS",
+                            style = typo.caption.copy(color = palette.foreground, fontWeight = FontWeight.Medium),
+                        )
                     }
                 }
             }
@@ -1026,6 +1308,23 @@ fun PharmacyFinderScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            if (r.steps.isNotEmpty()) {
+                                Text(
+                                    text = if (stepsExpanded) "Hide steps ▲" else "Turn-by-turn (${r.steps.size} steps) ▼",
+                                    style = typo.caption.copy(color = palette.primary, fontWeight = FontWeight.SemiBold, fontSize = 11.sp),
+                                    modifier = Modifier.clickable { stepsExpanded = !stepsExpanded },
+                                )
+                                if (stepsExpanded) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                        r.steps.take(10).forEachIndexed { idx, step ->
+                                            Text(
+                                                text = "${idx + 1}. ${step.instruction} (${if (step.distanceMeters >= 1000) "${"%.1f".format(step.distanceMeters / 1000.0)} km" else "${step.distanceMeters} m"})",
+                                                style = typo.caption.copy(fontSize = 10.5.sp, color = palette.mutedForeground),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Spacer(Modifier.width(10.dp))
                         Surface(
@@ -1086,11 +1385,11 @@ fun PharmacyFinderScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val districtOptions = remember {
-                        UGANDA_DISTRICTS.map { dist ->
+                    val districtOptions = remember(availableDistricts) {
+                        availableDistricts.map { dist ->
                             DropdownOption(
                                 value = dist,
-                                label = if (dist == "All") "All Districts" else dist,
+                                label = if (dist == "All") "All Districts (${(availableDistricts.size - 1).coerceAtLeast(0)})" else dist,
                             )
                         }
                     }
@@ -1241,6 +1540,18 @@ fun PharmacyFinderScreen(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (repository != null) {
+                                    EditorialIconActionButton(
+                                        icon = DawaIcons.RefreshCw,
+                                        contentDescription = "Log refill at ${outlet.name}",
+                                        onClick = { refillDialogOutlet = outlet },
+                                        size = 42.dp,
+                                        iconSize = 17.dp,
+                                        containerColor = Color(0xFF0D9488).copy(alpha = 0.12f),
+                                        contentColor = Color(0xFF0D9488),
+                                        borderColor = Color(0xFF0D9488).copy(alpha = 0.30f),
+                                    )
+                                }
                                 if (!outlet.phone.isNullOrBlank()) {
                                     EditorialIconActionButton(
                                         icon = DawaIcons.Phone,
@@ -1503,7 +1814,10 @@ private fun MapLibreRouteView(
                 if (controller.appliedDarkStyle != isDark || !controller.styleReady) {
                     controller.appliedDarkStyle = isDark
                     controller.styleReady = false
-                    map.setStyle(Style.Builder().fromJson(buildPharmacyMapStyleJson(isDark))) { style ->
+                    val localPmtilesPath = if (OfflineUgandaMapManager.isPackInstalled(context)) {
+                        OfflineUgandaMapManager.getLocalPmtilesFile(context).absolutePath
+                    } else null
+                    map.setStyle(Style.Builder().fromJson(buildPharmacyMapStyleJson(isDark, localPmtilesPath))) { style ->
                         // Offline Uganda border layer so geography is clear even without internet
                         style.addSource(GeoJsonSource("uganda-src", ugandaGeoJson))
                         style.addLayer(
