@@ -146,6 +146,8 @@ data class CareReportPdfData(
     val daysTracked: Int = 0,
     val wellnessEntryCount: Int = 0,
     val topSymptoms: List<Pair<String, Int>> = emptyList(),
+    val periodDays: Int = 7,
+    val vitalsSummaryLines: List<String> = emptyList(),
 )
 
 @Singleton
@@ -761,14 +763,151 @@ class NativePdfReportGenerator @Inject constructor(
                 dy += 10.5f
             }
 
+            val extraMeds = data.medications.drop(6)
+            val hasPage3 = extraMeds.isNotEmpty() || data.vitalsSummaryLines.isNotEmpty()
+            val totalPagesLabel = if (hasPage3) "03" else "02"
+
             c2.drawLine(margin, 808f, pageW - margin, 808f, strokePaint(cBorder, 0.7f))
             c2.drawText("DAWA LENS  ·  REF: $normalizedRef", margin, 825f, textPaint(cMuted, 6.8f, monoRegular, 0.12f))
-            c2.drawText("PAGE 02 / 02", pageW - margin, 825f, textPaint(cInk, 6.8f, monoBold, 0.12f).apply { textAlign = Paint.Align.RIGHT })
+            c2.drawText("PAGE 02 / $totalPagesLabel", pageW - margin, 825f, textPaint(cInk, 6.8f, monoBold, 0.12f).apply { textAlign = Paint.Align.RIGHT })
 
             doc.finishPage(page2)
 
+            if (hasPage3) {
+                val page3 = doc.startPage(PdfDocument.PageInfo.Builder(pageW.toInt(), pageH.toInt(), 3).create())
+                val c3 = page3.canvas
+                c3.drawColor(cWhite)
+                var y3 = 44f
+                c3.drawText("03 / VITALS & EXTENDED REGIMEN (${data.periodDays}D WINDOW)", margin, y3, textPaint(cMuted, 7.5f, monoBold, 0.14f))
+                y3 += 12f
+                c3.drawLine(margin, y3, pageW - margin, y3, strokePaint(cBorder, 0.8f))
+                y3 += 22f
+
+                if (data.vitalsSummaryLines.isNotEmpty()) {
+                    c3.drawText("CLINICAL VITALS SUMMARY", margin, y3, textPaint(cInk, 10f, interSemiBold))
+                    y3 += 18f
+                    val vp = textPaint(cBody, 9.2f, interRegular)
+                    data.vitalsSummaryLines.forEach { ln ->
+                        if (y3 < 780f) {
+                            c3.drawText("• $ln", margin + 8f, y3, vp)
+                            y3 += 15f
+                        }
+                    }
+                    y3 += 16f
+                }
+
+                if (extraMeds.isNotEmpty()) {
+                    c3.drawText("ADDITIONAL MEDICATIONS", margin, y3, textPaint(cInk, 10f, interSemiBold))
+                    y3 += 18f
+                    val mp = textPaint(cBody, 9.2f, interRegular)
+                    extraMeds.forEach { med ->
+                        if (y3 < 780f) {
+                            c3.drawText("• ${med.name} (${med.dosage.ifBlank { "Standard" }}) · ${med.count7d} logged", margin + 8f, y3, mp)
+                            y3 += 15f
+                        }
+                    }
+                }
+
+                c3.drawLine(margin, 808f, pageW - margin, 808f, strokePaint(cBorder, 0.7f))
+                c3.drawText("DAWA LENS  ·  REF: $normalizedRef", margin, 825f, textPaint(cMuted, 6.8f, monoRegular, 0.12f))
+                c3.drawText("PAGE 03 / 03", pageW - margin, 825f, textPaint(cInk, 6.8f, monoBold, 0.12f).apply { textAlign = Paint.Align.RIGHT })
+                doc.finishPage(page3)
+            }
+
             val outDir = File(context.cacheDir, "reports").apply { mkdirs() }
             val outFile = File(outDir, "${fileNamePrefix}_${System.currentTimeMillis()}.pdf")
+            FileOutputStream(outFile).use { doc.writeTo(it) }
+            doc.close()
+
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+        }.getOrNull()
+    }
+
+    suspend fun generateTravelCustomsLetterPdf(
+        patientName: String,
+        destination: String,
+        departureDate: String,
+        medicines: List<com.dawainnovation.lens.core.data.model.Medicine>,
+        customsNote: String? = null,
+    ): Uri? = withContext(Dispatchers.IO) {
+        runCatching {
+            val doc = PdfDocument()
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            val c = page.canvas
+            c.drawColor(android.graphics.Color.WHITE)
+
+            val headerBg = Paint().apply { color = android.graphics.Color.parseColor("#071426") }
+            c.drawRect(0f, 0f, 595f, 88f, headerBg)
+
+            val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE; textSize = 16f; isFakeBoldText = true
+            }
+            val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.LTGRAY; textSize = 9.5f
+            }
+            c.drawText("MEDICAL TRAVEL DECLARATION", 36f, 40f, titleP)
+            c.drawText("CUSTOMS MEDICATION LETTER · DAWA LENS CLINICAL RECORD", 36f, 60f, subP)
+
+            var y = 122f
+            val hP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#0F172A"); textSize = 11f; isFakeBoldText = true }
+            val bP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#334155"); textSize = 9.5f }
+            val mP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.parseColor("#64748B"); textSize = 8.5f }
+
+            c.drawText("Passenger / Patient: $patientName", 36f, y, hP); y += 18f
+            c.drawText("Destination: $destination", 36f, y, bP)
+            c.drawText("Departure: $departureDate", 430f, y, bP); y += 22f
+
+            wrapTextToWidth(
+                "To Whom It May Concern (Airport Customs & Immigration Officers): The medications below are declared for personal therapeutic use during travel.",
+                bP,
+                520f,
+            ).forEach { ln -> c.drawText(ln, 36f, y, bP); y += 14f }
+            y += 14f
+
+            val barP = Paint().apply { color = android.graphics.Color.parseColor("#F1F5F9") }
+            c.drawRect(36f, y - 12f, 559f, y + 8f, barP)
+            c.drawText("MEDICINE", 42f, y + 1f, hP.apply { textSize = 8.5f })
+            c.drawText("GENERIC (INN)", 190f, y + 1f, hP)
+            c.drawText("DOSAGE", 335f, y + 1f, hP)
+            c.drawText("QTY / BATCH", 430f, y + 1f, hP)
+            y += 22f
+
+            val rows = if (medicines.isEmpty()) listOf(null) else medicines.take(20)
+            for (med in rows) {
+                if (med == null) {
+                    c.drawText("No active medications recorded.", 42f, y, bP)
+                    y += 18f
+                } else {
+                    c.drawText(truncateToWidth(med.name, bP, 140f), 42f, y, bP)
+                    c.drawText(truncateToWidth(med.genericName ?: "—", bP, 138f), 190f, y, bP)
+                    c.drawText(truncateToWidth(med.dosage.ifBlank { "—" }, bP, 88f), 335f, y, bP)
+                    val qb = buildString {
+                        med.currentQuantity?.let { append("${it.toInt()} ${med.unit ?: ""}".trim()) }
+                        if (!med.batchNumber.isNullOrBlank()) append(" · ${med.batchNumber}")
+                    }.ifBlank { "—" }
+                    c.drawText(truncateToWidth(qb, bP, 120f), 430f, y, bP)
+                    y += 18f
+                }
+            }
+
+            if (!customsNote.isNullOrBlank()) {
+                y += 14f
+                c.drawText("DESTINATION CUSTOMS ADVISORY", 36f, y, hP); y += 14f
+                wrapTextToWidth(cleanPlainText(customsNote), bP, 520f).take(8).forEach { ln ->
+                    c.drawText(ln, 36f, y, bP); y += 13f
+                }
+            }
+
+            val sigY = 740f
+            c.drawLine(36f, sigY, 260f, sigY, mP)
+            c.drawLine(360f, sigY, 550f, sigY, mP)
+            c.drawText("Prescribing Physician Signature & Stamp", 36f, sigY + 14f, mP)
+            c.drawText("Date Verified", 360f, sigY + 14f, mP)
+
+            doc.finishPage(page)
+            val outDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val safeDest = destination.replace(Regex("[^A-Za-z0-9]"), "-")
+            val outFile = File(outDir, "DawaLens_CustomsLetter_${safeDest}_${System.currentTimeMillis()}.pdf")
             FileOutputStream(outFile).use { doc.writeTo(it) }
             doc.close()
 

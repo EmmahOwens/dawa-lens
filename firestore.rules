@@ -119,9 +119,19 @@ service cloud.firestore {
         request.resource.data[field] is bool;
     }
 
+    // Cross-account caregiver link check (read-only access to linked patient data)
+    function isLinkedCaregiver(ownerUid) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/caregiverLinks/$(ownerUid + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/caregiverLinks/$(ownerUid + '_' + request.auth.uid)).data.status == 'active';
+    }
+
     // Ownership checks: separate read, create, update, delete to prevent update hijacking
     function canReadData() {
-      return isAuthenticated() && resource != null && resource.data.userId == request.auth.uid;
+      return isAuthenticated() && resource != null && (
+        resource.data.userId == request.auth.uid ||
+        isLinkedCaregiver(resource.data.userId)
+      );
     }
 
     function canCreateData() {
@@ -299,7 +309,7 @@ service cloud.firestore {
         'id', '_id', 'type', 'timestamp', 'date', 'mood', 'energy',
         'symptoms', 'notes', 'data', 'patientId', 'userId', 'createdAt'
       ]) &&
-      request.resource.data.type in ['food', 'symptom', 'mood'] &&
+      request.resource.data.type in ['food', 'symptom', 'mood', 'vitals'] &&
       isOptNumber('mood') &&
       isOptNumber('energy') &&
       isOptList('symptoms', 30) &&
@@ -457,6 +467,53 @@ service cloud.firestore {
       allow read: if isAuthenticated() && resource != null && resource.data.userId == request.auth.uid;
       allow create: if isAuthenticated() && isValidPharmacyFeedback();
       allow update, delete: if false;
+    }
+
+    // Caregiver Sharing: Invite codes (6-char, get by exact code only, no list enumeration)
+    match /caregiverInvites/{code} {
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() && resource != null && resource.data.patientUserId == request.auth.uid;
+      allow create: if isAuthenticated() &&
+        request.resource.data.patientUserId == request.auth.uid &&
+        request.resource.data.status == 'active' &&
+        isOptString('patientName', 150) &&
+        isOptString('expiresAt', 64);
+      allow update: if isAuthenticated() && (
+        resource.data.patientUserId == request.auth.uid ||
+        (
+          resource.data.status == 'active' &&
+          request.resource.data.status == 'claimed' &&
+          request.resource.data.patientUserId == resource.data.patientUserId &&
+          request.resource.data.claimedBy == request.auth.uid
+        )
+      );
+      allow delete: if isAuthenticated() && resource.data.patientUserId == request.auth.uid;
+    }
+
+    // Caregiver Sharing: Active patient <-> caregiver links (read-only access to patient data)
+    match /caregiverLinks/{linkId} {
+      allow read: if isAuthenticated() && resource != null && (
+        resource.data.patientUserId == request.auth.uid ||
+        resource.data.caregiverUserId == request.auth.uid
+      );
+      allow create: if isAuthenticated() &&
+        request.resource.data.caregiverUserId == request.auth.uid &&
+        request.resource.data.patientUserId != request.auth.uid &&
+        request.resource.data.status == 'active' &&
+        linkId == request.resource.data.patientUserId + '_' + request.auth.uid &&
+        exists(/databases/$(database)/documents/caregiverInvites/$(request.resource.data.inviteCode)) &&
+        get(/databases/$(database)/documents/caregiverInvites/$(request.resource.data.inviteCode)).data.patientUserId == request.resource.data.patientUserId &&
+        get(/databases/$(database)/documents/caregiverInvites/$(request.resource.data.inviteCode)).data.status == 'active';
+      allow update: if isAuthenticated() && resource != null && (
+        resource.data.patientUserId == request.auth.uid ||
+        resource.data.caregiverUserId == request.auth.uid
+      ) && request.resource.data.patientUserId == resource.data.patientUserId &&
+        request.resource.data.caregiverUserId == resource.data.caregiverUserId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'notifyMissedDoses', 'relationship', 'updatedAt']);
+      allow delete: if isAuthenticated() && resource != null && (
+        resource.data.patientUserId == request.auth.uid ||
+        resource.data.caregiverUserId == request.auth.uid
+      );
     }
   }
 }

@@ -5,8 +5,8 @@ export const logWellnessSchema = z.object({
     id: z.string().max(128).optional(),
     _id: z.string().max(128).optional(),
     userId: z.string({ required_error: 'User ID is required' }),
-    type: z.enum(['symptom', 'food', 'mood'], { 
-      required_error: 'Log type must be symptom, food, or mood' 
+    type: z.enum(['symptom', 'food', 'mood', 'vitals'], { 
+      required_error: 'Log type must be symptom, food, mood, or vitals' 
     }),
     patientId: z.string().nullable().optional(),
     timestamp: z.string().max(100).optional(),

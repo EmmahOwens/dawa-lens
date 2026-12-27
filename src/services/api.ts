@@ -293,20 +293,24 @@ export const aiApi = {
       }),
     }),
 
-  chatStream: (data: {
-    messages: unknown[];
-    medicines: Medicine[];
-    userProfile: UserProfile | null;
-    doseLogs: DoseLog[];
-    reminders?: Reminder[];
-    wellnessLogs?: WellnessLog[];
-    vitalitySummary?: any[];
-    patients?: Patient[];
-    selectedPatientId?: string | null;
-    currentPage?: string | null;
-  }) =>
+  chatStream: (
+    data: {
+      messages: unknown[];
+      medicines: Medicine[];
+      userProfile: UserProfile | null;
+      doseLogs: DoseLog[];
+      reminders?: Reminder[];
+      wellnessLogs?: WellnessLog[];
+      vitalitySummary?: any[];
+      patients?: Patient[];
+      selectedPatientId?: string | null;
+      currentPage?: string | null;
+    },
+    signal?: AbortSignal
+  ) =>
     streamRequest("/ai/chat/stream", {
       method: "POST",
+      signal,
       body: JSON.stringify({
         ...data,
         medicines: sanitizeMedicines(data.medicines),
@@ -411,6 +415,34 @@ export const wellnessApi = {
 export const usersApi = {
   upsert: (data: Record<string, unknown>) =>
     request<UserProfile>("/users", { method: "POST", body: JSON.stringify(data) }),
+  deleteAccount: (uid: string) =>
+    request<{ deleted: boolean; uid: string }>(`/users/${encodeURIComponent(uid)}`, {
+      method: "DELETE",
+    }),
+};
+
+export const caregiversApi = {
+  createInvite: (data: { patientName?: string }) =>
+    request<any>("/caregivers/invites", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  claimInvite: (data: {
+    code: string;
+    caregiverName?: string;
+    caregiverEmail?: string | null;
+    relationship?: string;
+  }) =>
+    request<any>("/caregivers/claim", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  getLinks: () => request<{ myCaregivers: any[]; monitoring: any[] }>("/caregivers/links"),
+  revokeLink: (linkId: string) =>
+    request<{ deleted: boolean; id: string }>(
+      `/caregivers/links/${encodeURIComponent(linkId)}`,
+      { method: "DELETE" }
+    ),
 };
 
 export interface DdiCheckResponse {

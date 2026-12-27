@@ -36,6 +36,7 @@ import { generateLocalClinicalAssessment } from "@/services/clinicalAssessmentSe
 import { VitalityTrends2D } from "@/components/wellness/VitalityTrends2D";
 import { storage } from "@/lib/storage";
 import { format, subDays, isSameDay } from "date-fns";
+import { summarizeVitals } from "@/lib/vitalsUtils";
 import { toDate } from "@/lib/utils";
 import { calculateVitalitySummary, type VitalityDataPoint } from "@/lib/vitalityUtils";
 import {
@@ -237,6 +238,7 @@ function AdherenceChronoRing({
 export default function ReportPage() {
   const { selectedPatientId } = useApp();
   const [loading, setLoading] = useState(false);
+  const [periodDays, setPeriodDays] = useState<7 | 14 | 30 | 90>(7);
 
   interface WellnessInsight {
     summary?: string;
@@ -295,8 +297,24 @@ export default function ReportPage() {
     }, []);
   }, [scopedDoseLogs, scopedMedicines]);
 
-  const adherenceScore =
-    Math.round(chartData.reduce((acc, d) => acc + d.adherence, 0) / 7) || 0;
+  const adherenceScore = useMemo(() => {
+    if (periodDays === 7) {
+      return Math.round(chartData.reduce((acc, d) => acc + d.adherence, 0) / 7) || 0;
+    }
+    const cutoff = Date.now() - periodDays * 24 * 60 * 60 * 1000;
+    const windowLogs = scopedDoseLogs.filter((l) => {
+      const ts = l.scheduledTime || l.actionTime;
+      return ts ? new Date(ts).getTime() >= cutoff : false;
+    });
+    const taken = windowLogs.filter((l) => l.action === "taken").length;
+    const scored = windowLogs.filter((l) => l.action === "taken" || l.action === "missed" || l.action === "skipped").length;
+    return scored > 0 ? Math.round((taken / scored) * 100) : 0;
+  }, [chartData, periodDays, scopedDoseLogs]);
+
+  const vitalsSummary = useMemo(
+    () => summarizeVitals(scopedWellnessLogs, periodDays),
+    [scopedWellnessLogs, periodDays]
+  );
 
   // Emotional Wellness Statistics (last 7 days)
   const emotionalStats = useMemo(() => {
@@ -577,18 +595,22 @@ export default function ReportPage() {
     return [
       resolvedPatient.id || "default",
       patientName,
+      periodDays,
       adherenceScore,
       scopedDoseLogs.length,
       medicinesLast7Days.length,
+      vitalsSummary.count,
       insights?.summary ? insights.summary.slice(0, 30) : "no-insight",
       format(new Date(), "yyyyMMdd"),
     ].join("_");
   }, [
     resolvedPatient.id,
     patientName,
+    periodDays,
     adherenceScore,
     scopedDoseLogs.length,
     medicinesLast7Days.length,
+    vitalsSummary.count,
     insights?.summary,
   ]);
 
@@ -674,10 +696,25 @@ export default function ReportPage() {
   };
 
   const handleShare = async () => {
-    if (!insights) return;
+    const element = document.getElementById("medical-report-content-download");
+    if (element && typeof navigator !== "undefined" && "share" in navigator) {
+      try {
+        await downloadOrSharePdf({
+          signature: reportSignature,
+          container: element,
+          fileName: reportFileName,
+          patientName,
+          preferShare: true,
+        });
+        return;
+      } catch (err) {
+        console.warn("PDF Web Share failed, falling back to text share", err);
+      }
+    }
 
+    if (!insights) return;
     const shareText =
-      `Medical Report Summary for ${patientName}\n` +
+      `Medical Report Summary for ${patientName} (${periodDays}-day window)\n` +
       `Date: ${format(new Date(), "MMMM do, yyyy")}\n` +
       `Adherence Score: ${adherenceScore}%\n\n` +
       `Summary: ${insights.summary}\n\n` +
@@ -694,7 +731,7 @@ export default function ReportPage() {
         });
       } else {
         await navigator.clipboard.writeText(shareText);
-        alert("Report summary copied to clipboard!");
+        toast.success("Report summary copied to clipboard!");
       }
     } catch (err) {
       console.error("Share failed", err);
@@ -825,6 +862,24 @@ export default function ReportPage() {
                   <Eye size={14} className="text-white/85" />
                   <span>Preview</span>
                 </button>
+
+                {/* Period Window Selector (7D / 14D / 30D / 90D) */}
+                <div className="inline-flex items-center p-1 rounded-full bg-white/10 border border-white/15">
+                  {([7, 14, 30, 90] as const).map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => setPeriodDays(d)}
+                      className={`px-2.5 h-8 rounded-full text-[11px] font-semibold transition-colors ${
+                        periodDays === d
+                          ? "bg-white text-[#071426]"
+                          : "text-white/75 hover:text-white"
+                      }`}
+                    >
+                      {d}D
+                    </button>
+                  ))}
+                </div>
 
                 <div className="hidden sm:flex items-center gap-2">
                   <button
@@ -1563,6 +1618,8 @@ export default function ReportPage() {
                     medicines={medicinesLast7Days}
                     insights={insights}
                     wellnessLogs={scopedWellnessLogs}
+                    periodDays={periodDays}
+                    vitalsSummary={vitalsSummary}
                   />
                 </div>
               </motion.div>
@@ -1587,6 +1644,8 @@ export default function ReportPage() {
           medicines={medicinesLast7Days}
           insights={insights}
           wellnessLogs={scopedWellnessLogs}
+          periodDays={periodDays}
+          vitalsSummary={vitalsSummary}
         />
       </div>
     </div>

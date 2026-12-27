@@ -57,6 +57,7 @@ import { useMoodTheme, MOOD_THEME_META, type MoodLevel } from "@/hooks/useMoodTh
 import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { NativeService } from "@/services/nativeService";
 import { NotificationSoundSettings } from "@/components/settings/NotificationSoundSettings";
+import { ProfileAndBackupSection } from "@/components/settings/ProfileAndBackupSection";
 import { getAdherencePrefs, saveAdherencePrefs, type AdherencePrefs } from "@/lib/adherencePrefs";
 import {
   enableWebPushNotifications,
@@ -280,6 +281,12 @@ export default function SettingsPage() {
     isLoggedIn,
     logoutUser,
     userProfile,
+    updateUserProfile,
+    medicines,
+    reminders,
+    doseLogs,
+    wellnessLogs,
+    patients,
     rememberMe,
     setRememberMe,
     syncNow,
@@ -1269,6 +1276,20 @@ export default function SettingsPage() {
               </button>
             )}
           </div>
+        </motion.section>
+
+        {/* 05B / Clinical Profile, Encrypted Backup & Account Deletion */}
+        <motion.section variants={itemVariants}>
+          <ProfileAndBackupSection
+            userProfile={userProfile}
+            medicines={medicines}
+            reminders={reminders}
+            doseLogs={doseLogs}
+            wellnessLogs={wellnessLogs}
+            patients={patients}
+            onUpdateProfile={updateUserProfile}
+            onClearLocalData={clearAllData}
+          />
         </motion.section>
 
         {/* 06 / Danger Zone */}

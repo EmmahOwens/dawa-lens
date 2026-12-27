@@ -23,6 +23,7 @@ import {
 } from "@/services/foodDrugInteractionService";
 import { storage } from "@/lib/storage";
 import WellnessInsightCard from "@/components/wellness/WellnessInsightCard";
+import { VitalsPanel } from "@/components/wellness/VitalsPanel";
 import { LottieMoji } from "@/components/rive/LottieMoji";
 import { RiveMoji } from "@/components/rive/RiveMoji";
 import { useToast } from "@/hooks/use-toast";
@@ -109,7 +110,7 @@ export default function WellnessPage() {
   const { toast } = useToast();
   const { moodThemeEnabled, activeMood } = useMoodTheme();
 
-  const [activeTab, setActiveTab] = useState<"journal" | "food">("journal");
+  const [activeTab, setActiveTab] = useState<"journal" | "vitals" | "food">("journal");
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [loading, setLoading] = useState(false);
   const [reflectionLoading, setReflectionLoading] = useState(false);
@@ -312,6 +313,8 @@ export default function WellnessPage() {
   const [mood, setMood] = useState(3); // 1-5
   const [energy, setEnergy] = useState(3); // 1-5
   const [symptoms, setSymptoms] = useState<string[]>([]);
+  const [customSymptomInput, setCustomSymptomInput] = useState("");
+  const [journalNotes, setJournalNotes] = useState("");
 
   // Sync Daily Vibe inputs whenever selectedDayLog or selectedDate changes
   useEffect(() => {
@@ -319,13 +322,16 @@ export default function WellnessPage() {
       const recordedMood = Number(latestDayLog.data?.mood ?? latestDayLog.mood);
       const recordedEnergy = Number(latestDayLog.data?.energy ?? latestDayLog.energy);
       const recordedSymptoms = latestDayLog.data?.symptoms ?? latestDayLog.symptoms;
+      const recordedNotes = latestDayLog.notes ?? (latestDayLog.data?.notes as string | undefined);
       setMood(Number.isFinite(recordedMood) && recordedMood >= 1 && recordedMood <= 5 ? recordedMood : 3);
       setEnergy(Number.isFinite(recordedEnergy) && recordedEnergy >= 1 && recordedEnergy <= 5 ? recordedEnergy : 3);
       setSymptoms(Array.isArray(recordedSymptoms) ? recordedSymptoms : []);
+      setJournalNotes(typeof recordedNotes === "string" ? recordedNotes : "");
     } else {
       setMood(3);
       setEnergy(3);
       setSymptoms([]);
+      setJournalNotes("");
     }
     dispatchMoodPreview(null);
   }, [latestDayLog, selectedDate]);
@@ -361,13 +367,16 @@ export default function WellnessPage() {
 
       // Step 2: Save wellness log with AI reflection baked into data
       const timestamp = isToday ? new Date().toISOString() : selectedDate.toISOString();
+      const cleanNotes = journalNotes.trim();
       await addWellnessLog({
         type: "symptom",
         timestamp,
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
         data: {
           mood,
           energy,
           symptoms,
+          ...(cleanNotes ? { notes: cleanNotes } : {}),
           ...(aiReflection ? { aiReflection } : {}),
         },
       });
@@ -481,7 +490,7 @@ export default function WellnessPage() {
       </div>
 
       {/* Editorial Segmented Pill Switcher */}
-      <div className="editorial-segment-rail w-full grid grid-cols-2 mb-7">
+      <div className="editorial-segment-rail w-full grid grid-cols-3 mb-7">
         <button
           type="button"
           onClick={() => setActiveTab("journal")}
@@ -491,7 +500,18 @@ export default function WellnessPage() {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          Daily Journal
+          Journal
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("vitals")}
+          className={`py-2.5 rounded-full text-[13px] font-medium transition-all ${
+            activeTab === "vitals"
+              ? "editorial-segment-active"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Vitals
         </button>
         <button
           type="button"
@@ -740,6 +760,76 @@ export default function WellnessPage() {
                 ))}
               </div>
 
+              {/* Custom Symptom Entry & Free-text Journal Note */}
+              <div className="mt-6 pt-5 border-t border-border/60 space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Add Custom Symptom
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={customSymptomInput}
+                      onChange={(e) => setCustomSymptomInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const clean = customSymptomInput.trim();
+                          if (clean && !symptoms.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+                            setSymptoms((prev) => [...prev, clean]);
+                          }
+                          setCustomSymptomInput("");
+                        }
+                      }}
+                      placeholder="e.g. Blurred vision, ankle swelling..."
+                      className="flex-1 h-10 px-3.5 rounded-full border border-border bg-secondary/40 text-xs text-foreground outline-none focus:border-primary"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const clean = customSymptomInput.trim();
+                        if (clean && !symptoms.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+                          setSymptoms((prev) => [...prev, clean]);
+                        }
+                        setCustomSymptomInput("");
+                      }}
+                      className="rounded-full h-10 px-4 text-xs font-semibold shrink-0"
+                    >
+                      + Add
+                    </Button>
+                  </div>
+                  {symptoms.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {symptoms.map((sym) => (
+                        <button
+                          type="button"
+                          key={sym}
+                          onClick={() => setSymptoms((prev) => prev.filter((s) => s !== sym))}
+                          className="px-2.5 py-1 rounded-full bg-primary/12 text-primary border border-primary/25 text-[11px] font-medium hover:bg-destructive/12 hover:text-destructive transition-colors"
+                        >
+                          {sym} ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Personal Journal Note
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={2000}
+                    value={journalNotes}
+                    onChange={(e) => setJournalNotes(e.target.value)}
+                    placeholder="Write how your treatment felt today, side effects, sleep quality, or questions for your doctor..."
+                    className="w-full p-3.5 rounded-2xl border border-border bg-secondary/40 text-xs text-foreground leading-relaxed outline-none focus:border-primary resize-none"
+                  />
+                </div>
+              </div>
+
               <Button
                 onClick={handleLogWellness}
                 disabled={loading || reflectionLoading}
@@ -756,6 +846,27 @@ export default function WellnessPage() {
                 )}
               </Button>
             </div>
+          </motion.div>
+        ) : activeTab === "vitals" ? (
+          <motion.div
+            key="vitals"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+          >
+            <VitalsPanel
+              wellnessLogs={scopedWellnessLogs}
+              onSaveVitals={async (payload) => {
+                const timestamp = isToday ? new Date().toISOString() : selectedDate.toISOString();
+                await addWellnessLog({
+                  type: "vitals",
+                  timestamp,
+                  notes: payload.notes,
+                  data: payload.data,
+                });
+              }}
+              onDeleteLog={deleteWellnessLog}
+            />
           </motion.div>
         ) : (
           <motion.div

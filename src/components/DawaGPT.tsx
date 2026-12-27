@@ -1,12 +1,12 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence, useDragControls } from "framer-motion";
-import { X, Send, Bot, Sparkles, ChevronDown, RotateCcw, WifiOff, Navigation, AlertTriangle } from "@/lib/icons";
+import { X, Send, Bot, Sparkles, ChevronDown, RotateCcw, WifiOff, Navigation, AlertTriangle, Square, Trash2 } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import { useApp } from "@/contexts/AppContext";
 import { useToast } from "@/hooks/use-toast";
-import { ChatMessage, chatWithDawaGPTStream, resolveHonorific, extractDeterministicAction, normalizeAIAction, userRequestedReminder } from "@/services/aiAssistantService";
+import { ChatMessage, chatWithDawaGPTStream, generateDawaGPTResponse, resolveHonorific, extractDeterministicAction, normalizeAIAction, userRequestedReminder } from "@/services/aiAssistantService";
 import { useAIActions } from "@/hooks/useAIActions";
 import { usePatientScope } from "@/hooks/usePatientScope";
 import { calculateVitalitySummary } from "@/lib/vitalityUtils";
@@ -166,11 +166,45 @@ export default function DawaGPT() {
   const dragControls = useDragControls();
   const panelSwipe = useSwipeToDismiss(() => setIsOpen(false), 60);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const chatStorageKey = `dawa_gpt_history_${userProfile?.id || "anon"}_${resolvedPatient.id || "self"}`;
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const raw = localStorage.getItem(`dawa_gpt_history_${userProfile?.id || "anon"}_${resolvedPatient.id || "self"}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(-40) : [];
+    } catch {
+      return [];
+    }
+  });
   const messagesRef = useRef(messages);
+  const abortControllerRef = useRef<AbortController | null>(null);
   useEffect(() => {
     messagesRef.current = messages;
-  }, [messages]);
+    try {
+      if (messages.length > 0) {
+        localStorage.setItem(chatStorageKey, JSON.stringify(messages.slice(-40)));
+      }
+    } catch {}
+  }, [messages, chatStorageKey]);
+
+  const handleStopStreaming = useCallback(() => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    setIsTyping(false);
+  }, []);
+
+  const handleClearChat = useCallback(() => {
+    handleStopStreaming();
+    try {
+      localStorage.removeItem(chatStorageKey);
+    } catch {}
+    setMessages([]);
+    setPendingConfirmAction(null);
+    setActionMissingBotId(null);
+  }, [chatStorageKey, handleStopStreaming]);
   const [inputValue, setInputValue] = useState("");
   const [isTyping, setIsTyping] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
@@ -488,6 +522,39 @@ export default function DawaGPT() {
       let pendingStreamedText: string | null = null;
       let rafId: number | null = null;
 
+      if (!isOnline || !navigator.onLine) {
+        const offlineResp = await generateDawaGPTResponse(
+          text,
+          allMedicines,
+          enrichedUserProfile,
+          allDoseLogs,
+          allReminders,
+          allWellnessLogs,
+          vitalitySummary,
+          patients,
+          resolvedPatient.id,
+          [...history, userMsg],
+          location.pathname
+        );
+        const offlineMsg: ChatMessage = {
+          ...offlineResp,
+          id: botId,
+          source: offlineResp.source || "System",
+        };
+        setMessages((prev) => prev.map((msg) => (msg.id === botId ? offlineMsg : msg)));
+        if (offlineMsg.action) {
+          const normalized = normalizeAIAction(offlineMsg.action);
+          if (normalized) {
+            await dispatchAIAction(normalized, botId);
+          }
+        }
+        setIsTyping(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       const response = await chatWithDawaGPTStream(
         [...history, userMsg],
         allMedicines,
@@ -512,8 +579,10 @@ export default function DawaGPT() {
             });
           }
         },
-        location.pathname
+        location.pathname,
+        controller.signal
       );
+      abortControllerRef.current = null;
 
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
@@ -612,6 +681,11 @@ export default function DawaGPT() {
       }
 
     } catch (e: any) {
+      abortControllerRef.current = null;
+      if (e?.name === "AbortError" && !String(e?.message || "").toLowerCase().includes("timeout")) {
+        // User intentionally stopped streaming — keep partial response intact.
+        return;
+      }
       // Determine the most helpful error message based on error type
       let errorText: string;
 
@@ -759,11 +833,7 @@ export default function DawaGPT() {
         whileTap={{ scale: 0.94 }}
         onPointerDown={() => void NativeService.haptics.tap()}
         onClick={() => {
-          if (!isOnline) {
-            setIsDawaGPTOfflineModalOpen(true);
-          } else {
-            setIsOpen(true);
-          }
+          setIsOpen(true);
         }}
         className="fixed bottom-16 right-4 z-40 p-0 rounded-full shadow-lg flex items-center justify-center md:hidden overflow-hidden w-14 h-14 group border border-border bg-card active:scale-95 transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         style={{ bottom: 'calc(env(safe-area-inset-bottom, 0px) * 0.35 + 4.5rem)' }}
@@ -837,13 +907,27 @@ export default function DawaGPT() {
                       </h3>
                     </div>
                   </div>
-                  <button
-                    onClick={() => setIsOpen(false)}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="w-8 h-8 rounded-full border border-border hover:bg-muted/60 flex items-center justify-center transition-all active:scale-95 cursor-pointer text-muted-foreground hover:text-foreground"
-                  >
-                    <X size={16} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    {messages.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={handleClearChat}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        title="Clear conversation"
+                        aria-label="Clear conversation"
+                        className="w-8 h-8 rounded-full border border-border hover:bg-destructive/10 flex items-center justify-center transition-all active:scale-95 cursor-pointer text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setIsOpen(false)}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      className="w-8 h-8 rounded-full border border-border hover:bg-muted/60 flex items-center justify-center transition-all active:scale-95 cursor-pointer text-muted-foreground hover:text-foreground"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1010,10 +1094,9 @@ export default function DawaGPT() {
                           handleSend(inputValue);
                         }
                       }}
-                      disabled={!isOnline}
                       placeholder={
                         !isOnline
-                          ? "Internet connection required to chat with DawaGPT..."
+                          ? "Offline clinical mode — ask about doses, schedules, or vault..."
                           : messages.length > 1
                           ? "Ask a follow-up or command..."
                           : (placeholder || "Send a message or action...")
@@ -1021,21 +1104,35 @@ export default function DawaGPT() {
                       onFocus={() => setIsFocused(true)}
                       onBlur={() => setIsFocused(false)}
                       enterKeyHint="send"
-                      className="bg-transparent border-none text-base sm:text-sm resize-none outline-none px-3 py-2 min-h-[40px] max-h-[160px] placeholder:text-muted-foreground text-foreground w-full font-normal disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="bg-transparent border-none text-base sm:text-sm resize-none outline-none px-3 py-2 min-h-[40px] max-h-[160px] placeholder:text-muted-foreground text-foreground w-full font-normal"
                       rows={1}
                     />
-                    <Button
-                      onClick={() => handleSend(inputValue)}
-                      disabled={!isOnline || isTyping || !inputValue.trim()}
-                      size="icon"
-                      className="rounded-full h-10 w-10 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                      <Send size={16} />
-                    </Button>
+                    {isTyping ? (
+                      <Button
+                        type="button"
+                        onClick={handleStopStreaming}
+                        size="icon"
+                        variant="destructive"
+                        title="Stop generating"
+                        aria-label="Stop generating"
+                        className="rounded-full h-10 w-10 shrink-0 active:scale-95 transition-transform"
+                      >
+                        <Square size={14} />
+                      </Button>
+                    ) : (
+                      <Button
+                        onClick={() => handleSend(inputValue)}
+                        disabled={!inputValue.trim()}
+                        size="icon"
+                        className="rounded-full h-10 w-10 shrink-0 bg-primary hover:bg-primary/90 text-primary-foreground active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <Send size={16} />
+                      </Button>
+                    )}
                   </div>
                   <p className="text-[10px] text-center text-muted-foreground px-4">
                     {!isOnline
-                      ? "Offline mode active. Dose logging, reminders, and cabinet actions work offline."
+                      ? "Offline Clinical Mode active — deterministic guidance, dose logging, reminders, and cabinet actions work offline."
                       : "DawaGPT can make mistakes. Please verify important medical information."}
                   </p>
                 </div>

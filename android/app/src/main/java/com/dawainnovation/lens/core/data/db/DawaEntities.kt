@@ -465,3 +465,48 @@ data class UserProfileEntity(
         )
     }
 }
+
+@Entity(
+    tableName = "chat_messages",
+    indices = [Index("scopeKey", "timestampMs")],
+)
+data class ChatMessageEntity(
+    @PrimaryKey val id: String,
+    val scopeKey: String,
+    val role: String,
+    val text: String,
+    val source: String? = null,
+    val suggestionsJson: String = "[]",
+    val actionJson: String? = null,
+    val timestampMs: Long = System.currentTimeMillis(),
+) {
+    fun toModel(json: Json) = com.dawainnovation.lens.core.data.model.ChatMessage(
+        id = id,
+        role = role,
+        text = text,
+        source = source,
+        suggestions = runCatching { json.decodeFromString<List<String>>(suggestionsJson) }.getOrDefault(emptyList()),
+        action = actionJson?.let {
+            runCatching { json.decodeFromString<com.dawainnovation.lens.core.data.model.AIAction>(it) }.getOrNull()
+        },
+        isStreaming = false,
+    )
+
+    companion object {
+        fun fromModel(
+            msg: com.dawainnovation.lens.core.data.model.ChatMessage,
+            scopeKey: String,
+            json: Json,
+            timestampMs: Long = System.currentTimeMillis(),
+        ) = ChatMessageEntity(
+            id = msg.id,
+            scopeKey = scopeKey,
+            role = msg.role,
+            text = msg.text,
+            source = msg.source,
+            suggestionsJson = json.encodeToString(msg.suggestions),
+            actionJson = msg.action?.let { json.encodeToString(it) },
+            timestampMs = timestampMs,
+        )
+    }
+}

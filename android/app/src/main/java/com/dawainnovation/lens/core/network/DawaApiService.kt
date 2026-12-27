@@ -253,6 +253,21 @@ interface DawaApiService {
 
     @POST("users")
     suspend fun upsertUser(@Body body: JsonObject): JsonObject
+
+    @DELETE("users/{uid}")
+    suspend fun deleteUserAccount(@Path("uid") uid: String): JsonObject
+
+    @POST("caregivers/invites")
+    suspend fun createCaregiverInvite(@Body body: JsonObject): JsonObject
+
+    @POST("caregivers/claim")
+    suspend fun claimCaregiverInvite(@Body body: JsonObject): JsonObject
+
+    @GET("caregivers/links")
+    suspend fun getCaregiverLinks(): JsonObject
+
+    @DELETE("caregivers/links/{linkId}")
+    suspend fun revokeCaregiverLink(@Path("linkId") linkId: String): JsonObject
 }
 
 sealed interface SseChatEvent {

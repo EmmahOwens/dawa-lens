@@ -307,20 +307,42 @@ fun DawaGPTSheet(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .border(1.dp, palette.border, CircleShape)
-                            .clickable { viewModel.close() },
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = DawaIcons.ClosePlain,
-                            contentDescription = "Close DawaGPT",
-                            tint = palette.mutedForeground,
-                            modifier = Modifier.size(17.dp),
-                        )
+                        if (messages.size > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, palette.border, CircleShape)
+                                    .clickable { viewModel.clearConversation() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = DawaIcons.Delete,
+                                    contentDescription = "Clear conversation",
+                                    tint = palette.mutedForeground,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, palette.border, CircleShape)
+                                .clickable { viewModel.close() },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = DawaIcons.ClosePlain,
+                                contentDescription = "Close DawaGPT",
+                                tint = palette.mutedForeground,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
                     }
                 }
                 HorizontalDivider(color = palette.border)
@@ -573,26 +595,47 @@ fun DawaGPTSheet(
                             )
                         }
 
-                        val canSend = inputValue.isNotBlank() && !isTyping
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(CircleShape)
-                                .background(if (canSend) palette.primary else palette.primary.copy(alpha = 0.38f))
-                                .clickable(enabled = canSend) {
-                                    val toSend = inputValue
-                                    inputValue = ""
-                                    viewModel.haptics.impact(HapticImpactStyle.MEDIUM, view)
-                                    viewModel.sendMessage(toSend, currentRoute)
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = DawaIcons.Send,
-                                contentDescription = "Send",
-                                tint = palette.primaryForeground,
-                                modifier = Modifier.size(18.dp),
-                            )
+                        if (isTyping) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.destructive)
+                                    .clickable {
+                                        viewModel.haptics.impact(HapticImpactStyle.LIGHT, view)
+                                        viewModel.stopStreaming()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color.White),
+                                )
+                            }
+                        } else {
+                            val canSend = inputValue.isNotBlank()
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(if (canSend) palette.primary else palette.primary.copy(alpha = 0.38f))
+                                    .clickable(enabled = canSend) {
+                                        val toSend = inputValue
+                                        inputValue = ""
+                                        viewModel.haptics.impact(HapticImpactStyle.MEDIUM, view)
+                                        viewModel.sendMessage(toSend, currentRoute)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = DawaIcons.Send,
+                                    contentDescription = "Send",
+                                    tint = palette.primaryForeground,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

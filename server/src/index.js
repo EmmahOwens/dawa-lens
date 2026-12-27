@@ -17,6 +17,7 @@ import wellnessRouter from './routes/wellness.js';
 import fdaRouter from './routes/fda.js';
 import syncRouter from './routes/sync.js';
 import otaRouter from './routes/ota.js';
+import caregiversRouter from './routes/caregivers.js';
 
 import errorMiddleware from './middleware/errorMiddleware.js';
 import { globalLimiter } from './middleware/rateLimiter.js';
@@ -98,6 +99,7 @@ v1Router.use('/wellness', wellnessRouter);
 v1Router.use('/fda', fdaRouter);
 v1Router.use('/sync', syncRouter);
 v1Router.use('/ota', otaRouter);
+v1Router.use('/caregivers', caregiversRouter);
 
 app.use('/api/v1', v1Router);
 

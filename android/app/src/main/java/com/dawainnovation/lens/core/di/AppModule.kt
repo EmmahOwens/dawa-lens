@@ -2,6 +2,7 @@ package com.dawainnovation.lens.core.di
 
 import android.content.Context
 import com.dawainnovation.lens.BuildConfig
+import com.dawainnovation.lens.core.data.db.ChatMessageDao
 import com.dawainnovation.lens.core.data.db.DawaDatabase
 import com.dawainnovation.lens.core.data.db.DoseLogDao
 import com.dawainnovation.lens.core.data.db.MedicineDao
@@ -76,6 +77,7 @@ object AppModule {
     @Provides fun provideScheduleAuditDao(db: DawaDatabase): ScheduleAuditLogDao = db.scheduleAuditLogDao()
     @Provides fun provideOfflineOpDao(db: DawaDatabase): OfflineOpDao = db.offlineOpDao()
     @Provides fun provideUserProfileDao(db: DawaDatabase): UserProfileDao = db.userProfileDao()
+    @Provides fun provideChatMessageDao(db: DawaDatabase): ChatMessageDao = db.chatMessageDao()
 
     @Provides
     @Singleton

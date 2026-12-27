@@ -23,6 +23,7 @@ import {
   buildReminderClarificationResponse,
   buildAgeTailoredFoodGuidance
 } from '../utils/aiDeterministicUtils.js';
+import { createPiiPseudonymizer, createSsePostProcessTransform } from '../utils/piiPseudonymizer.js';
 
 dotenv.config();
 
@@ -1332,8 +1333,13 @@ export const getWellnessInsight = async (doseLogs = [], wellnessLogs = [], medic
   const safeDoseLogs = Array.isArray(doseLogs) ? doseLogs : [];
   const safeWellnessLogs = Array.isArray(wellnessLogs) ? wellnessLogs : [];
 
+  const pseudonymizer = createPiiPseudonymizer({
+    userProfile: patientContext ? { name: patientContext.name } : null,
+    patients: [],
+  });
+
   const patientInfo = patientContext ? `
-    Patient Name: ${patientContext.name || 'Patient'}
+    Patient Name: ${pseudonymizer.pseudonymizeText(patientContext.name || 'Patient')}
     Age: ${patientContext.age ?? 'Not specified'}
     Gender: ${patientContext.gender ?? 'Not specified'}
     Known Conditions: ${JSON.stringify(patientContext.conditions || [])}
@@ -1417,6 +1423,13 @@ export const getWellnessInsight = async (doseLogs = [], wellnessLogs = [], medic
     if (!raw.status || !['improving', 'declining', 'stable'].includes(raw.status)) {
       raw.status = raw.score >= 75 ? 'improving' : raw.score >= 50 ? 'stable' : 'declining';
     }
+    if (typeof raw.summary === 'string') raw.summary = pseudonymizer.restoreText(raw.summary);
+    if (typeof raw.dosagePatterns === 'string') raw.dosagePatterns = pseudonymizer.restoreText(raw.dosagePatterns);
+    if (typeof raw.lifestyleAnalysis === 'string') raw.lifestyleAnalysis = pseudonymizer.restoreText(raw.lifestyleAnalysis);
+    if (typeof raw.insight === 'string') raw.insight = pseudonymizer.restoreText(raw.insight);
+    if (typeof raw.recommendation === 'string') raw.recommendation = pseudonymizer.restoreText(raw.recommendation);
+    raw.insights = raw.insights.map((s) => (typeof s === 'string' ? pseudonymizer.restoreText(s) : s));
+    raw.actionItems = raw.actionItems.map((s) => (typeof s === 'string' ? pseudonymizer.restoreText(s) : s));
   }
 
   return raw;
@@ -1740,7 +1753,7 @@ export const chatWithDawaGPT = async (params, priority = 'high') => {
 
     const isComplex = isComplexTask(lastUserMsg);
 
-    const { finalMessages } = await prepareDawaGPTContext({
+    const { finalMessages, pseudonymizer } = await prepareDawaGPTContext({
       messages, medicines, userProfile, doseLogs, reminders, wellnessLogs, vitalitySummary, patients, isComplex, selectedPatientId, currentPage, isStreaming: false
     });
 
@@ -1791,7 +1804,8 @@ export const chatWithDawaGPT = async (params, priority = 'high') => {
         }
         const activeGender = targetPatient?.gender || userProfile?.gender;
         const activeName = targetPatient?.name || userProfile?.name || '';
-        result.text = enforceGenderHonorifics(clean || result.text, activeGender, activeName);
+        const restoredText = pseudonymizer ? pseudonymizer.restoreText(clean || result.text) : (clean || result.text);
+        result.text = enforceGenderHonorifics(restoredText, activeGender, activeName);
       }
       result.action = normalizeAIAction(result.action);
       if (result.action && result.action.type === "ADD_REMINDER" && !userRequestedReminder(lastUserMsg, messages)) {
@@ -2164,10 +2178,25 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
       }
     }
 
-    const { finalMessages } = await prepareDawaGPTContext({
+    const { finalMessages, pseudonymizer } = await prepareDawaGPTContext({
       messages, medicines, userProfile, doseLogs, reminders, wellnessLogs, vitalitySummary, patients,
       isStreaming: true, isComplex, selectedPatientId, currentPage
     });
+
+    const wrapSseStream = (rawStream) => {
+      if (!rawStream || typeof rawStream.pipe !== 'function') return rawStream;
+      const activeGender = targetPatient?.gender || userProfile?.gender;
+      const activeName = targetPatient?.name || userProfile?.name || '';
+      const transform = createSsePostProcessTransform({
+        pseudonymizer,
+        activeGender,
+        activeName,
+        sanitizeLinksFn: sanitizeMarkdownLinks,
+        enforceHonorificsFn: enforceGenderHonorifics,
+      });
+      rawStream.on('error', (err) => transform.destroy(err));
+      return rawStream.pipe(transform);
+    };
 
     const chatMaxTokens = isComplex ? 8192 : 4096;
     // Track full prompt messages against provider TPM limits rather than only the last user turn.
@@ -2187,12 +2216,12 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
         timeout: 7000,
         providerLabel: 'Cerebras'
       });
-      if (cerebrasStream) return cerebrasStream;
+      if (cerebrasStream) return wrapSseStream(cerebrasStream);
     }
 
     // 2. Groq across candidate active models & keys
     const groqStream = await tryGroqProviderStream(finalMessages, chatMaxTokens, lastUserMsgForRl, priority);
-    if (groqStream) return groqStream;
+    if (groqStream) return wrapSseStream(groqStream);
 
     // 3-8. OpenAI-compatible streaming providers
     const openAiProviders = [
@@ -2253,13 +2282,13 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
         lastUserMsgForRl,
         priority
       });
-      if (stream) return stream;
+      if (stream) return wrapSseStream(stream);
     }
 
     // 11. Try Gemini direct with native SSE streaming and zero-thinking budget
     try {
       const geminiStream = await callGeminiChatStream(finalMessages, priority, chatMaxTokens, 0.7, null);
-      if (geminiStream) return geminiStream;
+      if (geminiStream) return wrapSseStream(geminiStream);
     } catch (streamErr) {
       console.warn("Stream Fallback: Native Gemini streaming failed, attempting pseudo-stream...", streamErr.message);
     }
@@ -2946,12 +2975,15 @@ ${familyHubSummary}
   const isNewConversation = cleanedMessages2.length === 0 ||
     (cleanedMessages2.length === 1 && cleanedMessages2[0].role === 'user');
 
-  const finalMessages = [
+  const rawFinalMessages = [
     { role: 'system', content: combinedSystemContent },
     ...(isNewConversation ? [{ role: 'assistant', content: primingMessage }] : []),
     ...cleanedMessages2
   ];
-  return { finalMessages, systemInstruction: combinedSystemContent };
+  const pseudonymizer = createPiiPseudonymizer({ userProfile, patients });
+  const finalMessages = pseudonymizer.pseudonymizeMessages(rawFinalMessages);
+  const systemInstruction = pseudonymizer.pseudonymizeText(combinedSystemContent);
+  return { finalMessages, systemInstruction, pseudonymizer };
 }
 
 export const getEmotionReflection = async (mood, energy, symptoms, medicines = [], priority = 'high') => {

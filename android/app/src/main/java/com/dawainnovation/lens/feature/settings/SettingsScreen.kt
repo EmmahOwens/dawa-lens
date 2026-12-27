@@ -86,6 +86,7 @@ import com.dawainnovation.lens.adherence.NativeAlarmManager
 import com.dawainnovation.lens.adherence.OemReliabilityInfo
 import com.dawainnovation.lens.adherence.SoundPrefsReader
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
+import com.dawainnovation.lens.feature.clinical.ProfileBackupAndDeleteSection
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.util.DeviceCalendarReader
@@ -2124,6 +2125,14 @@ fun SettingsScreen(
                     }
                 }
             }
+        }
+
+        // Phase 5: Clinical Profile, Encrypted AES-256-GCM Backup & Permanent Account Deletion
+        item(key = "settings_profile_backup_delete", contentType = "profile_backup_delete") {
+            ProfileBackupAndDeleteSection(
+                repository = viewModel.repository,
+                onAccountDeleted = { onNavigate("welcome") },
+            )
         }
 
         item(key = "settings_footer", contentType = "footer") {

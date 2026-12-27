@@ -3434,6 +3434,11 @@ fun FamilyHubScreen(
                     }
                 }
             }
+
+            // Phase 5: Cross-Account Invite-Code Caregiver Sharing
+            item(key = "family_caregiver_sharing", contentType = "caregiver_sharing") {
+                CaregiverSharingCard(repository = repository)
+            }
         }
     }
 }

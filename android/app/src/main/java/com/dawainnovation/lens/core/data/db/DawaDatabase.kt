@@ -25,8 +25,9 @@ import javax.crypto.spec.GCMParameterSpec
         ScheduleAuditLogEntity::class,
         OfflineOpEntity::class,
         UserProfileEntity::class,
+        ChatMessageEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class DawaDatabase : RoomDatabase() {
@@ -38,6 +39,7 @@ abstract class DawaDatabase : RoomDatabase() {
     abstract fun scheduleAuditLogDao(): ScheduleAuditLogDao
     abstract fun offlineOpDao(): OfflineOpDao
     abstract fun userProfileDao(): UserProfileDao
+    abstract fun chatMessageDao(): ChatMessageDao
 
     companion object {
         const val DB_NAME = "dawa_lens_encrypted.db"
@@ -80,6 +82,29 @@ abstract class DawaDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `chat_messages` (
+                        `id` TEXT NOT NULL,
+                        `scopeKey` TEXT NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `source` TEXT,
+                        `suggestionsJson` TEXT NOT NULL,
+                        `actionJson` TEXT,
+                        `timestampMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_chat_messages_scopeKey_timestampMs` ON `chat_messages` (`scopeKey`, `timestampMs`)"
+                )
+            }
+        }
+
         private fun buildEncryptedDatabase(context: Context): DawaDatabase {
             System.loadLibrary("sqlcipher")
             val passphrase = getOrCreatePassphrase(context)
@@ -88,7 +113,7 @@ abstract class DawaDatabase : RoomDatabase() {
             return Room.databaseBuilder(context, DawaDatabase::class.java, DB_NAME)
                 .openHelperFactory(factory)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
         }
 

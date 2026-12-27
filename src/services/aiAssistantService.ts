@@ -1176,24 +1176,28 @@ export const chatWithDawaGPTStream = async (
   patients: Patient[] = [],
   selectedPatientId: string | null = null,
   onChunk: (text: string) => void = () => {},
-  currentPage: string | null = null
+  currentPage: string | null = null,
+  signal?: AbortSignal
 ): Promise<ChatMessage> => {
   const activePatient = selectedPatientId ? patients.find((p) => p.id === selectedPatientId) : undefined;
   const lastUserQuery = messages.filter((m) => m.role === "user").pop()?.text || "";
 
   try {
-    const stream = await aiApi.chatStream({
-      messages: messages.slice(-20),
-      medicines,
-      userProfile,
-      doseLogs: doseLogs.slice(0, 20),
-      reminders,
-      wellnessLogs: wellnessLogs.slice(0, 10),
-      vitalitySummary,
-      patients,
-      selectedPatientId,
-      currentPage,
-    });
+    const stream = await aiApi.chatStream(
+      {
+        messages: messages.slice(-20),
+        medicines,
+        userProfile,
+        doseLogs: doseLogs.slice(0, 20),
+        reminders,
+        wellnessLogs: wellnessLogs.slice(0, 10),
+        vitalitySummary,
+        patients,
+        selectedPatientId,
+        currentPage,
+      },
+      signal
+    );
 
     const activeGender = activePatient?.gender || userProfile?.gender;
     const activeName = activePatient?.name || userProfile?.name || "";
@@ -1281,6 +1285,9 @@ export const chatWithDawaGPTStream = async (
       action: resolvedAction,
     };
   } catch (err: unknown) {
+    if ((err as any)?.name === "AbortError" || signal?.aborted) {
+      throw err;
+    }
     console.error("DawaGPT Streaming Error:", err);
 
     const localAction = extractDeterministicAction(lastUserQuery, medicines, reminders, patients, messages);

@@ -139,6 +139,7 @@ import com.dawainnovation.lens.core.util.HapticNotifyType
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeLocationManager
 import com.dawainnovation.lens.core.util.NativePdfReportGenerator
+import com.dawainnovation.lens.core.util.VitalsLogic
 import com.dawainnovation.lens.ui.components.BouncingPillsLoader
 import com.dawainnovation.lens.ui.components.ClinicalEcgPulseTrace
 import com.dawainnovation.lens.ui.components.ClinicalEcgTelemetryBadge
@@ -562,7 +563,7 @@ fun WellnessScreen(
             val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -offset) }
             val dKey = dayKeyFmt.format(cal.time)
             val dayEntries = wellnessLogs.filter { l ->
-                l.type != "food" && (ScheduleLogic.parseIsoToDate(l.timestamp)?.let { dayKeyFmt.format(it) } == dKey)
+                l.type != "food" && l.type != "vitals" && (ScheduleLogic.parseIsoToDate(l.timestamp)?.let { dayKeyFmt.format(it) } == dKey)
             }
             val mAvg = dayEntries.mapNotNull { it.mood }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
             val eAvg = dayEntries.mapNotNull { it.energy }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
@@ -582,13 +583,15 @@ fun WellnessScreen(
     val selectedDayBar = emotionWeek.find { it.dateKey == selectedDateKey } ?: emotionWeek.last()
     val latestDayLog = remember(wellnessLogs, selectedDateKey) {
         wellnessLogs
-            .filter { l -> l.type != "food" && ScheduleLogic.parseIsoToDate(l.timestamp)?.let { dayKeyFmt.format(it) } == selectedDateKey }
+            .filter { l -> l.type != "food" && l.type != "vitals" && ScheduleLogic.parseIsoToDate(l.timestamp)?.let { dayKeyFmt.format(it) } == selectedDateKey }
             .maxByOrNull { ScheduleLogic.parseIsoToDate(it.timestamp)?.time ?: 0L }
     }
 
     var mood by remember { mutableIntStateOf(3) }
     var energy by remember { mutableIntStateOf(3) }
     var symptoms by remember { mutableStateOf<List<String>>(emptyList()) }
+    var customSymptomInput by remember { mutableStateOf("") }
+    var journalNotes by remember { mutableStateOf("") }
     var reflectionSaving by remember { mutableStateOf(false) }
 
     LaunchedEffect(latestDayLog, selectedDateKey) {
@@ -596,10 +599,12 @@ fun WellnessScreen(
             mood = (latestDayLog.mood ?: 3).coerceIn(1, 5)
             energy = (latestDayLog.energy ?: 3).coerceIn(1, 5)
             symptoms = latestDayLog.symptoms.orEmpty()
+            journalNotes = latestDayLog.notes.orEmpty()
         } else {
             mood = 3
             energy = 3
             symptoms = emptyList()
+            journalNotes = ""
         }
     }
 
@@ -803,10 +808,10 @@ fun WellnessScreen(
             }
         }
 
-        // Segmented Pill Switcher: Daily Journal | Food Log
+        // Segmented Pill Switcher: Journal | Vitals | Food Log
         item(key = "well_tabs", contentType = "tabs") {
         EditorialSegmentRail(
-            options = listOf("journal" to "Daily Journal", "food" to "Food Log"),
+            options = listOf("journal" to "Journal", "vitals" to "Vitals", "food" to "Food Log"),
             selected = activeTab,
             onSelect = {
                 haptics.selection(view)
@@ -1092,6 +1097,40 @@ fun WellnessScreen(
                         }
                     }
 
+                    // Custom Symptom Adder + Free-text Personal Journal Note
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = customSymptomInput,
+                            onValueChange = { customSymptomInput = it },
+                            label = { Text("Custom symptom") },
+                            placeholder = { Text("e.g. Ankle swelling") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val clean = customSymptomInput.trim()
+                                if (clean.isNotEmpty() && symptoms.none { it.equals(clean, true) }) {
+                                    symptoms = symptoms + clean
+                                }
+                                customSymptomInput = ""
+                            },
+                            shape = DawaShapes.pill,
+                        ) { Text("+ Add") }
+                    }
+                    OutlinedTextField(
+                        value = journalNotes,
+                        onValueChange = { journalNotes = it },
+                        label = { Text("Personal Journal Note (optional)") },
+                        placeholder = { Text("Side effects, sleep quality, or questions for your doctor...") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
                     Button(
                         onClick = {
                             haptics.impact(HapticImpactStyle.MEDIUM, view)
@@ -1120,10 +1159,12 @@ fun WellnessScreen(
                                 } else null
 
                                 val finalReflection = reflectionObj?.takeIf { it.reflection.isNotBlank() }
+                                val cleanNotes = journalNotes.trim().ifBlank { null }
                                 val dataJson = buildJsonObject {
                                     put("mood", mood)
                                     put("energy", energy)
                                     put("symptoms", JsonArray(symptoms.map { JsonPrimitive(it) }))
+                                    cleanNotes?.let { put("notes", it) }
                                     if (finalReflection != null) {
                                         put(
                                             "aiReflection",
@@ -1150,6 +1191,7 @@ fun WellnessScreen(
                                         mood = mood,
                                         energy = energy,
                                         symptoms = symptoms,
+                                        notes = cleanNotes,
                                         data = dataJson,
                                     )
                                 )
@@ -1177,6 +1219,14 @@ fun WellnessScreen(
                     }
                 }
             }
+            }
+        } else if (activeTab == "vitals") {
+            item(key = "well_vitals_tab", contentType = "vitals_tab") {
+                VitalsTabContent(
+                    wellnessLogs = wellnessLogs,
+                    onSaveVitals = { log -> repository.addWellnessLog(log) },
+                    onDeleteLog = { id -> repository.deleteWellnessLog(id) },
+                )
             }
         } else {
             // TAB 2: FOOD LOG (`02 / Plate Analysis` + Ugandan Favorites + Safety Check + Record Meal + AI Nutritional Guard)
@@ -3516,6 +3566,18 @@ fun TravelCompanionScreen(
                         }
                     }
                 }
+
+                // Phase 5: DST-Aware Timezone Dose Shift Calculator & Airport Customs Letter PDF
+                item(key = "travel_tz_shift", contentType = "tz_shift") {
+                    TravelTimezoneShiftCard(
+                        destination = destination,
+                        customsNotes = dos.customsNotes,
+                        reminders = reminders,
+                        medicines = medicines,
+                        patientName = userProfile?.name?.takeIf { it.isNotBlank() } ?: "Traveler",
+                        onUpdateReminder = { updated -> repository.updateReminder(updated) },
+                    )
+                }
             }
             else -> {
                 // Empty Ready State (`TravelCompanionPage.tsx` lines 570-597)
@@ -5270,6 +5332,7 @@ fun ReportScreen(
     val doseLogs by repository.scopedDoseLogs.collectAsStateWithLifecycle()
     val wellnessLogs by repository.scopedWellnessLogs.collectAsStateWithLifecycle()
     val isOnline by repository.isOnline.collectAsStateWithLifecycle()
+    var periodDays by remember { mutableIntStateOf(7) }
 
     val activePatient: Patient? = remember(prefs.selectedPatientId, patients) {
         patients.find { it.id == prefs.selectedPatientId }
@@ -5307,8 +5370,18 @@ fun ReportScreen(
         screenCache?.put(vitalityCacheKey, computed)
     }
 
-    val adherenceScore = remember(vitalityPoints) {
-        if (vitalityPoints.isEmpty()) 0 else vitalityPoints.map { it.adherence }.average().roundToInt()
+    val adherenceScore = remember(vitalityPoints, periodDays, doseLogs) {
+        if (periodDays == 7) {
+            if (vitalityPoints.isEmpty()) 0 else vitalityPoints.map { it.adherence }.average().roundToInt()
+        } else {
+            val cutoff = System.currentTimeMillis() - periodDays.toLong() * 86_400_000L
+            val windowLogs = doseLogs.filter { l ->
+                (ScheduleLogic.parseIsoToDate(l.scheduledTime.ifBlank { l.actionTime })?.time ?: 0L) >= cutoff
+            }
+            val taken = windowLogs.count { it.action == "taken" }
+            val scored = windowLogs.count { it.action == "taken" || it.action == "missed" || it.action == "skipped" }
+            if (scored > 0) ((taken.toDouble() / scored) * 100.0).roundToInt() else 0
+        }
     }
     val isOptimal = adherenceScore >= 85
     val refCode = remember(patientName, adherenceScore, doseLogs.size) {
@@ -5519,10 +5592,24 @@ fun ReportScreen(
             else -> "Low"
         }
 
+        val cutoffWindow = System.currentTimeMillis() - periodDays.toLong() * 86_400_000L
+        val vitSum = VitalsLogic.summarizeWindow(wellnessLogs, cutoffWindow) { ts ->
+            ScheduleLogic.parseIsoToDate(ts)?.time ?: 0L
+        }
+        val vitLines = buildList {
+            if (vitSum.avgSystolic != null && vitSum.avgDiastolic != null) {
+                add("Average Blood Pressure: ${vitSum.avgSystolic}/${vitSum.avgDiastolic} mmHg")
+            }
+            vitSum.avgGlucoseMmol?.let { add("Average Blood Glucose: $it mmol/L") }
+            vitSum.avgHeartRate?.let { add("Average Heart Rate: $it bpm") }
+            vitSum.latestWeightKg?.let { add("Latest Weight: $it kg${vitSum.latestBmi?.let { b -> " (BMI $b)" }.orEmpty()}") }
+            if (vitSum.count > 0) add("Total Vitals Readings in ${periodDays}D window: ${vitSum.count}")
+        }
+
         return CareReportPdfData(
             refCode = refCode,
             generatedDate = genFmt.format(now),
-            periodLabel = dateRangeLabel,
+            periodLabel = if (periodDays == 7) dateRangeLabel else "LAST $periodDays DAYS",
             patientName = patientName,
             patientAge = patientAge,
             patientGender = patientGender,
@@ -5543,6 +5630,8 @@ fun ReportScreen(
             daysTracked = emotionalStats?.daysWithData ?: 0,
             wellnessEntryCount = recentWellnessCount,
             topSymptoms = emotionalStats?.topSymptoms.orEmpty(),
+            periodDays = periodDays,
+            vitalsSummaryLines = vitLines,
         )
     }
 
@@ -5776,6 +5865,31 @@ fun ReportScreen(
                             lineHeight = 19.sp,
                         ),
                     )
+                }
+
+                // Period Selector (7D / 14D / 30D / 90D)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    listOf(7, 14, 30, 90).forEach { days ->
+                        val active = periodDays == days
+                        Surface(
+                            shape = DawaShapes.pill,
+                            color = if (active) Color.White else Color.White.copy(alpha = 0.10f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = if (active) 0.9f else 0.22f)),
+                            modifier = Modifier.clickable { periodDays = days },
+                        ) {
+                            Text(
+                                text = "${days}D",
+                                style = typo.labelSmall.copy(
+                                    color = if (active) heroBaseColor else Color.White.copy(alpha = 0.85f),
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
                 }
 
                 // Centered Orbital Clinical Adherence Chrono-Ring

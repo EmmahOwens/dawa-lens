@@ -24,10 +24,12 @@ import com.dawainnovation.lens.core.data.db.ReminderDao
 import com.dawainnovation.lens.core.data.db.ReminderEntity
 import com.dawainnovation.lens.core.data.db.ScheduleAuditLogDao
 import com.dawainnovation.lens.core.data.db.ScheduleAuditLogEntity
+import com.dawainnovation.lens.core.data.db.ChatMessageDao
 import com.dawainnovation.lens.core.data.db.UserProfileDao
 import com.dawainnovation.lens.core.data.db.UserProfileEntity
 import com.dawainnovation.lens.core.data.db.WellnessLogDao
 import com.dawainnovation.lens.core.data.db.WellnessLogEntity
+import com.dawainnovation.lens.core.util.EncryptedBackupManager
 import com.dawainnovation.lens.core.data.model.DoseLog
 import com.dawainnovation.lens.core.data.model.Medicine
 import com.dawainnovation.lens.core.data.model.Patient
@@ -131,6 +133,7 @@ class DawaRepository @Inject constructor(
     private val auditLogDao: ScheduleAuditLogDao,
     private val offlineOpDao: OfflineOpDao,
     private val userProfileDao: UserProfileDao,
+    val chatMessageDao: ChatMessageDao,
     private val capacitorMigrator: CapacitorUpgradeMigrator,
     val screenCache: ScreenDataCache,
 ) {
@@ -2624,5 +2627,173 @@ class DawaRepository @Inject constructor(
             userId = uid,
             patientId = normalizePatientId(jStr("patientId")),
         )
+    }
+
+    // ─── Phase 5: Cross-Account Caregiver Sharing, Encrypted Backup & Account Deletion ───
+
+    suspend fun createCaregiverInvite(patientName: String? = null): Result<Pair<String, String>> = runCatching {
+        val uid = activeCloudUid() ?: error("Sign in required to create an invite code.")
+        val resolvedName = patientName?.takeIf { it.isNotBlank() } ?: userProfile.value?.name ?: "Dawa Lens User"
+        val apiResp = runCatching {
+            apiService.createCaregiverInvite(buildJsonObject { put("patientName", resolvedName) })
+        }.getOrNull()
+        if (apiResp != null) {
+            val code = apiResp["code"]?.jsonPrimitive?.content.orEmpty()
+            val exp = apiResp["expiresAt"]?.jsonPrimitive?.content.orEmpty()
+            if (code.isNotBlank()) return@runCatching code to exp
+        }
+        val alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        val code = buildString {
+            repeat(6) { append(alphabet[(Math.random() * alphabet.length).toInt().coerceIn(0, alphabet.lastIndex)]) }
+        }
+        val now = Date()
+        val exp = Date(now.time + 48L * 3600_000L)
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val doc = hashMapOf(
+            "code" to code,
+            "patientUserId" to uid,
+            "patientName" to resolvedName,
+            "status" to "active",
+            "createdAt" to iso.format(now),
+            "expiresAt" to iso.format(exp),
+        )
+        firestore.collection("caregiverInvites").document(code).set(doc).await()
+        code to iso.format(exp)
+    }
+
+    suspend fun claimCaregiverInvite(codeRaw: String, relationship: String): Result<String> = runCatching {
+        val uid = activeCloudUid() ?: error("Sign in required to link a caregiver account.")
+        val code = codeRaw.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "").take(8)
+        require(code.length == 6) { "Enter a valid 6-character invite code." }
+        val rel = relationship.trim().ifBlank { "Family Caregiver" }
+        val cgName = userProfile.value?.name?.takeIf { it.isNotBlank() } ?: "Caregiver"
+        val cgEmail = userProfile.value?.email
+
+        val apiResp = runCatching {
+            apiService.claimCaregiverInvite(buildJsonObject {
+                put("code", code)
+                put("caregiverName", cgName)
+                if (cgEmail != null) put("caregiverEmail", cgEmail)
+                put("relationship", rel)
+            })
+        }.getOrNull()
+        if (apiResp != null) {
+            return@runCatching apiResp["patientName"]?.jsonPrimitive?.content ?: "Patient"
+        }
+
+        val invRef = firestore.collection("caregiverInvites").document(code)
+        val snap = invRef.get().await()
+        require(snap.exists()) { "Invite code not found." }
+        val status = snap.getString("status") ?: ""
+        require(status == "active") { "Invite code has already been used or revoked." }
+        val patientUid = snap.getString("patientUserId") ?: error("Invalid invite record.")
+        require(patientUid != uid) { "You cannot link your own account as your caregiver." }
+        val patientName = snap.getString("patientName") ?: "Patient"
+        val linkId = "${patientUid}_$uid"
+        val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+        firestore.collection("caregiverLinks").document(linkId).set(
+            hashMapOf(
+                "id" to linkId,
+                "patientUserId" to patientUid,
+                "patientName" to patientName,
+                "caregiverUserId" to uid,
+                "caregiverName" to cgName,
+                "caregiverEmail" to cgEmail,
+                "relationship" to rel,
+                "inviteCode" to code,
+                "status" to "active",
+                "notifyMissedDoses" to true,
+                "createdAt" to nowIso,
+                "updatedAt" to nowIso,
+            )
+        ).await()
+        invRef.update(mapOf("status" to "claimed", "claimedBy" to uid, "claimedAt" to nowIso)).await()
+        patientName
+    }
+
+    data class CaregiverLinkUi(
+        val id: String,
+        val patientName: String,
+        val caregiverName: String,
+        val relationship: String,
+        val notifyMissedDoses: Boolean = true,
+        val adherence7d: Int? = null,
+        val activeRemindersCount: Int = 0,
+    )
+
+    suspend fun fetchCaregiverLinks(): Pair<List<CaregiverLinkUi>, List<CaregiverLinkUi>> {
+        val uid = activeCloudUid() ?: return emptyList<CaregiverLinkUi>() to emptyList()
+        val apiResp = runCatching { apiService.getCaregiverLinks() }.getOrNull()
+        if (apiResp != null) {
+            fun parseList(arr: JsonArray?): List<CaregiverLinkUi> = arr.orEmpty().mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val summary = obj["summary"] as? JsonObject
+                CaregiverLinkUi(
+                    id = obj["id"]?.jsonPrimitive?.content ?: return@mapNotNull null,
+                    patientName = obj["patientName"]?.jsonPrimitive?.content ?: "Patient",
+                    caregiverName = obj["caregiverName"]?.jsonPrimitive?.content ?: "Caregiver",
+                    relationship = obj["relationship"]?.jsonPrimitive?.content ?: "Caregiver",
+                    notifyMissedDoses = obj["notifyMissedDoses"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true,
+                    adherence7d = summary?.get("adherence7d")?.jsonPrimitive?.intOrNull,
+                    activeRemindersCount = summary?.get("activeRemindersCount")?.jsonPrimitive?.intOrNull ?: 0,
+                )
+            }
+            return parseList(apiResp["myCaregivers"] as? JsonArray) to parseList(apiResp["monitoring"] as? JsonArray)
+        }
+        val asPatient = firestore.collection("caregiverLinks").whereEqualTo("patientUserId", uid).get().await()
+        val asCaregiver = firestore.collection("caregiverLinks").whereEqualTo("caregiverUserId", uid).get().await()
+        val myCg = asPatient.documents.filter { it.getString("status") == "active" }.map {
+            CaregiverLinkUi(
+                id = it.id,
+                patientName = it.getString("patientName") ?: "Patient",
+                caregiverName = it.getString("caregiverName") ?: "Caregiver",
+                relationship = it.getString("relationship") ?: "Caregiver",
+                notifyMissedDoses = it.getBoolean("notifyMissedDoses") ?: true,
+            )
+        }
+        val mon = asCaregiver.documents.filter { it.getString("status") == "active" }.map {
+            CaregiverLinkUi(
+                id = it.id,
+                patientName = it.getString("patientName") ?: "Patient",
+                caregiverName = it.getString("caregiverName") ?: "Caregiver",
+                relationship = it.getString("relationship") ?: "Caregiver",
+                notifyMissedDoses = it.getBoolean("notifyMissedDoses") ?: true,
+            )
+        }
+        return myCg to mon
+    }
+
+    suspend fun revokeCaregiverLink(linkId: String): Result<Unit> = runCatching {
+        val apiOk = runCatching { apiService.revokeCaregiverLink(linkId); true }.getOrDefault(false)
+        if (!apiOk) {
+            firestore.collection("caregiverLinks").document(linkId).delete().await()
+        }
+    }
+
+    suspend fun exportEncryptedBackupJson(passphrase: String): String {
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
+        val payload = buildJsonObject {
+            put("exportedAt", iso)
+            put("app", "Dawa Lens")
+            put("medicines", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Medicine.serializer()), medicines.value))
+            put("reminders", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Reminder.serializer()), reminders.value))
+            put("doseLogs", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(DoseLog.serializer()), doseLogs.value))
+            put("wellnessLogs", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(WellnessLog.serializer()), wellnessLogs.value))
+            put("patients", json.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(Patient.serializer()), patients.value))
+        }
+        return EncryptedBackupManager.encrypt(payload.toString(), passphrase, iso)
+    }
+
+    suspend fun deleteAccountPermanently(): Result<Unit> = runCatching {
+        val user = auth.currentUser
+        if (user != null) {
+            val serverOk = runCatching { apiService.deleteUserAccount(user.uid); true }.getOrDefault(false)
+            if (!serverOk) {
+                runCatching { firestore.collection("users").document(user.uid).delete().await() }
+                runCatching { user.delete().await() }
+            }
+        }
+        runCatching { chatMessageDao.deleteAll() }
+        clearAllData()
     }
 }

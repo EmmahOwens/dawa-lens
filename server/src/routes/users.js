@@ -32,4 +32,14 @@ router.post('/', protect, authLimiter, validate(upsertUserSchema), restrictToOwn
   }
 });
 
+// DELETE user account and all owned Firestore documents + Firebase Auth record
+router.delete('/:uid', protect, authLimiter, validate(getUserSchema), restrictToOwner, async (req, res, next) => {
+  try {
+    const result = await userService.deleteUserAccount(req.params.uid);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

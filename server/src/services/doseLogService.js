@@ -2,6 +2,7 @@ import { db } from '../db.js';
 import AppError from '../utils/AppError.js';
 import { sendPushNotification } from './notificationService.js';
 import * as autonomousService from './autonomousService.js';
+import { notifyLinkedCaregiversOnMissedDose } from './caregiverService.js';
 import { assertPatientOwnership } from '../utils/assertPatientOwnership.js';
 import {
   parseReminderTimes,
@@ -257,6 +258,13 @@ export const createDoseLog = async (data) => {
 
   if (cleanData.action === 'skipped' || cleanData.action === 'missed') {
     autonomousService.interceptCriticalAdherence(cleanData.userId, cleanData.patientId, cleanData.medicineId, cleanData.action);
+    notifyLinkedCaregiversOnMissedDose(
+      cleanData.userId,
+      cleanData.patientId,
+      cleanData.medicineName,
+      cleanData.dose,
+      cleanData.action
+    ).catch((err) => console.warn('Caregiver missed-dose notify error:', err.message));
   }
 
   return log;

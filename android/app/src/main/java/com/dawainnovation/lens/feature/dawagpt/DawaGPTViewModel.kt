@@ -20,6 +20,8 @@ import com.dawainnovation.lens.core.search.NativeSearchEngine
 import com.dawainnovation.lens.core.util.NativeHapticsManager
 import com.dawainnovation.lens.core.util.NativeMapsNavigationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.dawainnovation.lens.core.data.db.ChatMessageEntity
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -90,6 +92,35 @@ class DawaGPTViewModel @Inject constructor(
 
     private var lastRetryUserText: String? = null
     private var activeRoute: String = "dashboard"
+    private var activeStreamJob: Job? = null
+
+    private fun currentScopeKey(): String {
+        val uid = repository.activeCloudUid() ?: "local"
+        val pid = repository.prefsFlow.value.selectedPatientId ?: "self"
+        return "${uid}_$pid"
+    }
+
+    private fun persistMessages(list: List<ChatMessage>) {
+        val key = currentScopeKey()
+        val snap = list.filter { !it.isStreaming }.takeLast(40)
+        viewModelScope.launch {
+            runCatching {
+                val baseTs = System.currentTimeMillis() - snap.size
+                val entities = snap.mapIndexed { idx, msg ->
+                    ChatMessageEntity.fromModel(msg, key, json, baseTs + idx)
+                }
+                repository.chatMessageDao.upsertAll(entities)
+            }
+        }
+    }
+
+    fun stopStreaming() {
+        activeStreamJob?.cancel()
+        activeStreamJob = null
+        _messages.value = _messages.value.map { if (it.isStreaming) it.copy(isStreaming = false) else it }
+        _isTyping.value = false
+        persistMessages(_messages.value)
+    }
 
     val isOnline = repository.isOnline
 
@@ -97,7 +128,16 @@ class DawaGPTViewModel @Inject constructor(
         activeRoute = currentRoute
         _isOpen.value = true
         if (_messages.value.isEmpty() && initialPrompt.isNullOrBlank()) {
-            seedWelcomeMessage(currentRoute)
+            viewModelScope.launch {
+                val cached = runCatching {
+                    repository.chatMessageDao.getByScope(currentScopeKey()).map { it.toModel(json) }
+                }.getOrDefault(emptyList())
+                if (cached.isNotEmpty()) {
+                    _messages.value = cached
+                } else {
+                    seedWelcomeMessage(currentRoute)
+                }
+            }
         }
         if (!initialPrompt.isNullOrBlank()) {
             sendMessage(initialPrompt, currentRoute)
@@ -117,10 +157,17 @@ class DawaGPTViewModel @Inject constructor(
     }
 
     fun clearConversation() {
+        activeStreamJob?.cancel()
+        activeStreamJob = null
+        _isTyping.value = false
         _messages.value = emptyList()
         _pendingConfirmation.value = null
         _retryableBotMessageId.value = null
         _hasRedFlagEmergency.value = false
+        val key = currentScopeKey()
+        viewModelScope.launch {
+            runCatching { repository.chatMessageDao.deleteByScope(key) }
+        }
         seedWelcomeMessage(activeRoute)
     }
 
@@ -260,7 +307,8 @@ class DawaGPTViewModel @Inject constructor(
         _isTyping.value = true
         _retryableBotMessageId.value = null
 
-        viewModelScope.launch {
+        activeStreamJob?.cancel()
+        activeStreamJob = viewModelScope.launch {
             val allMeds = repository.medicines.value
             val allRems = repository.reminders.value
             val allLogs = repository.doseLogs.value
@@ -387,6 +435,7 @@ class DawaGPTViewModel @Inject constructor(
             }
 
             _isTyping.value = false
+            persistMessages(_messages.value)
         }
     }
 

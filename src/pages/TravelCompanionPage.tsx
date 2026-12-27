@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { useTranslation } from "react-i18next";
 import { TravelMap } from "@/components/travel/TravelMap";
+import { TimezoneShiftCard } from "@/components/travel/TimezoneShiftCard";
 import { lookupDRA } from "@/services/draDatabase";
 import {
   generateOfflineTravelAdvice,
@@ -40,8 +41,8 @@ const container = { hidden: {}, show: { transition: { staggerChildren: 0.1 } } }
 const item = { hidden: { opacity: 0, y: 15 }, show: { opacity: 1, y: 0 } };
 
 export default function TravelCompanionPage() {
-  const { scopedMedicines: medicines, resolvedPatient } = usePatientScope();
-  const { userProfile } = useApp();
+  const { scopedMedicines: medicines, scopedReminders, resolvedPatient } = usePatientScope();
+  const { userProfile, updateReminder } = useApp();
   const { t } = useTranslation();
   const { toast } = useToast();
   const { location: userLocation, status: geoStatus, requestLocation } = useGeolocation();
@@ -534,7 +535,13 @@ export default function TravelCompanionPage() {
                             </div>
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-destructive">Ambulance / EMS</span>
                           </div>
-                          <p className="text-2xl font-bold text-foreground tracking-tight">{ambulance.number}</p>
+                          <a
+                            href={`tel:${String(ambulance.number).replace(/[^\d+]/g, "")}`}
+                            className="inline-flex items-center gap-2 text-2xl font-bold text-foreground hover:text-destructive transition-colors tracking-tight w-fit"
+                          >
+                            {ambulance.number}
+                            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-destructive/12 text-destructive">Call</span>
+                          </a>
                           <p className="text-xs font-medium text-muted-foreground">{ambulance.service}</p>
                         </div>
                       )}
@@ -548,7 +555,13 @@ export default function TravelCompanionPage() {
                             </div>
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-primary">Drug Regulatory Authority</span>
                           </div>
-                          <p className="text-xl font-bold text-foreground tracking-tight leading-tight break-words">{draEntry.number}</p>
+                          <a
+                            href={`tel:${String(draEntry.number).split(/[,/|]/)[0].replace(/[^\d+]/g, "")}`}
+                            className="inline-flex items-center gap-2 text-xl font-bold text-foreground hover:text-primary transition-colors tracking-tight leading-tight break-words w-fit"
+                          >
+                            {draEntry.number}
+                            <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-primary/12 text-primary shrink-0">Call</span>
+                          </a>
                           <p className="text-xs font-medium text-muted-foreground leading-relaxed">{draEntry.authority}</p>
                           {'website' in draEntry && draEntry.website && (
                             <a
@@ -566,6 +579,17 @@ export default function TravelCompanionPage() {
                   </motion.div>
                 );
               })()}
+
+              {/* DST-Aware Timezone Dose Shift Calculator + Customs Letter PDF */}
+              <TimezoneShiftCard
+                destination={destination}
+                customsNotes={advice.customsNotes}
+                reminders={scopedReminders}
+                medicines={medicines}
+                userProfile={userProfile}
+                patientName={resolvedPatient.name || userProfile?.name || "Traveler"}
+                onUpdateReminder={updateReminder}
+              />
             </div>
           </motion.div>
         ) : (

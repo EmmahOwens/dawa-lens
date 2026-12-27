@@ -13,6 +13,16 @@ interface MedicalReportContentProps {
   medicines: any[];
   insights: any;
   wellnessLogs?: any[];
+  periodDays?: number;
+  vitalsSummary?: {
+    count: number;
+    avgSystolic: number | null;
+    avgDiastolic: number | null;
+    avgGlucoseMmol: number | null;
+    avgHeartRate: number | null;
+    latestWeightKg: number | null;
+    latestBmi: number | null;
+  } | null;
 }
 
 function cleanMarkdown(text?: string): string {
@@ -32,6 +42,8 @@ export const MedicalReportContent = ({
   medicines,
   insights,
   wellnessLogs = [],
+  periodDays = 7,
+  vitalsSummary = null,
 }: MedicalReportContentProps) => {
   // Stable reference code
   const refCode = useMemo(() => {
@@ -744,6 +756,45 @@ export const MedicalReportContent = ({
               </ul>
             </div>
           )}
+          {vitalsSummary && vitalsSummary.count > 0 && (
+            <div className="pdf-block px-9 py-4 border-t border-[#E5E2DC] bg-white">
+              <p
+                className="text-[8.5px] font-semibold uppercase tracking-[0.16em] text-[#64748B] mb-2"
+                style={{ fontFamily: '"JetBrains Mono", ui-monospace, monospace' }}
+              >
+                Vitals Summary ({periodDays}-Day Window · {vitalsSummary.count} readings)
+              </p>
+              <div className="grid grid-cols-4 gap-2 text-[10px]">
+                <div className="p-2 rounded-lg bg-[#F7F5F0] border border-[#E5E2DC]">
+                  <div className="text-[#64748B] text-[8.5px] uppercase">Avg BP</div>
+                  <div className="font-semibold text-[#0B1220]">
+                    {vitalsSummary.avgSystolic != null && vitalsSummary.avgDiastolic != null
+                      ? `${vitalsSummary.avgSystolic}/${vitalsSummary.avgDiastolic} mmHg`
+                      : "—"}
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-[#F7F5F0] border border-[#E5E2DC]">
+                  <div className="text-[#64748B] text-[8.5px] uppercase">Avg Glucose</div>
+                  <div className="font-semibold text-[#0B1220]">
+                    {vitalsSummary.avgGlucoseMmol != null ? `${vitalsSummary.avgGlucoseMmol} mmol/L` : "—"}
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-[#F7F5F0] border border-[#E5E2DC]">
+                  <div className="text-[#64748B] text-[8.5px] uppercase">Avg HR</div>
+                  <div className="font-semibold text-[#0B1220]">
+                    {vitalsSummary.avgHeartRate != null ? `${vitalsSummary.avgHeartRate} bpm` : "—"}
+                  </div>
+                </div>
+                <div className="p-2 rounded-lg bg-[#F7F5F0] border border-[#E5E2DC]">
+                  <div className="text-[#64748B] text-[8.5px] uppercase">Latest BMI</div>
+                  <div className="font-semibold text-[#0B1220]">
+                    {vitalsSummary.latestBmi != null ? `${vitalsSummary.latestBmi}` : "—"}
+                    {vitalsSummary.latestWeightKg != null ? ` (${vitalsSummary.latestWeightKg}kg)` : ""}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Compliance & Verification Footer */}
@@ -782,7 +833,7 @@ export const MedicalReportContent = ({
               className="text-[9px] uppercase tracking-[0.16em] text-[#0B1220] font-semibold"
               style={{ fontFamily: '"JetBrains Mono", ui-monospace, monospace' }}
             >
-              Page 02 / 02
+              {periodDays}-Day Window · Page 02 / 02
             </span>
           </div>
         </div>

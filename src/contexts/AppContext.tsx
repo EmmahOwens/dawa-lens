@@ -306,7 +306,7 @@ export type DoseLog = {
 
 export type WellnessLog = {
   id: string;
-  type: "food" | "symptom" | "mood";
+  type: "food" | "symptom" | "mood" | "vitals";
   timestamp: string;
   date?: string;
   mood?: number;

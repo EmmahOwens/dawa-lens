@@ -143,19 +143,53 @@ export async function compilePdfFromElement(
         },
       });
 
-      const imgData = canvas.toDataURL("image/jpeg", 0.94);
       const imgPdfHeight = printableWidth * (canvas.height / canvas.width);
 
-      pdf.addImage(
-        imgData,
-        "JPEG",
-        marginX,
-        marginY,
-        printableWidth,
-        Math.min(imgPdfHeight, printableHeight),
-        undefined,
-        "FAST"
-      );
+      if (imgPdfHeight <= printableHeight + 1) {
+        const imgData = canvas.toDataURL("image/jpeg", 0.94);
+        pdf.addImage(
+          imgData,
+          "JPEG",
+          marginX,
+          marginY,
+          printableWidth,
+          imgPdfHeight,
+          undefined,
+          "FAST"
+        );
+      } else {
+        // Overflow pagination: split tall .pdf-page into continuation sheets instead of squashing
+        const sliceHeightPx = Math.floor((printableHeight / printableWidth) * canvas.width);
+        let offsetY = 0;
+        let subPage = 0;
+        while (offsetY < canvas.height) {
+          if (subPage > 0) pdf.addPage();
+          const h = Math.min(sliceHeightPx, canvas.height - offsetY);
+          const sc = document.createElement("canvas");
+          sc.width = canvas.width;
+          sc.height = h;
+          const ctx = sc.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, sc.width, sc.height);
+            ctx.drawImage(canvas, 0, offsetY, canvas.width, h, 0, 0, canvas.width, h);
+          }
+          const slicePdfH = printableWidth * (h / canvas.width);
+          pdf.addImage(sc.toDataURL("image/jpeg", 0.93), "JPEG", marginX, marginY, printableWidth, slicePdfH, undefined, "FAST");
+          offsetY += h;
+          subPage++;
+        }
+      }
+    }
+
+    const totalPages = pdf.getNumberOfPages();
+    if (totalPages > 2) {
+      for (let p = 1; p <= totalPages; p++) {
+        pdf.setPage(p);
+        pdf.setFontSize(8);
+        pdf.setTextColor(120, 120, 120);
+        pdf.text(`Page ${p} of ${totalPages}`, pdfWidth - marginX, pdfHeight - 3, { align: "right" });
+      }
     }
 
     const blob = pdf.output("blob");
@@ -315,13 +349,15 @@ export async function downloadOrSharePdf({
   fileName,
   patientName,
   nativeReportData,
+  preferShare = false,
 }: {
   signature: string;
   container: HTMLElement;
   fileName: string;
   patientName: string;
   nativeReportData?: any;
-}): Promise<void> {
+  preferShare?: boolean;
+}): Promise<"shared" | "downloaded"> {
   let prepared = getPreparedReport(signature);
 
   if (!prepared) {
@@ -332,11 +368,143 @@ export async function downloadOrSharePdf({
     }
   }
 
+  if (preferShare && typeof navigator !== "undefined" && typeof File !== "undefined") {
+    try {
+      const file = new File([prepared.blob], fileName, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `Care Report - ${patientName}`,
+          text: `Dawa Lens Clinical Care Report for ${patientName}`,
+        });
+        return "shared";
+      }
+    } catch (shareErr: any) {
+      if (shareErr?.name === "AbortError") return "shared";
+    }
+  }
+
   // Delivery: instant web blob download
   const blobUrl = URL.createObjectURL(prepared.blob);
   const link = document.createElement("a");
   link.href = blobUrl;
   link.download = fileName;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+  return "downloaded";
+}
+
+export async function generateTravelCustomsLetterPdf({
+  patientName,
+  destination,
+  departureDate,
+  medicines,
+  customsNote,
+}: {
+  patientName: string;
+  destination: string;
+  departureDate: string;
+  medicines: Array<{
+    name: string;
+    genericName?: string;
+    dosage?: string;
+    currentQuantity?: number;
+    unit?: string;
+    batchNumber?: string;
+    expiryDate?: string;
+  }>;
+  customsNote?: string;
+}): Promise<void> {
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const w = pdf.internal.pageSize.getWidth();
+  const margin = 18;
+  let y = 20;
+
+  pdf.setFillColor(7, 20, 38);
+  pdf.rect(0, 0, w, 30, "F");
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFontSize(14);
+  pdf.setFont("helvetica", "bold");
+  pdf.text("MEDICAL TRAVEL DECLARATION", margin, 14);
+  pdf.setFontSize(9);
+  pdf.setFont("helvetica", "normal");
+  pdf.text("CUSTOMS MEDICATION LETTER · DAWA LENS CLINICAL RECORD", margin, 21);
+
+  y = 42;
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFontSize(10);
+  pdf.setFont("helvetica", "bold");
+  pdf.text(`Passenger / Patient: ${patientName}`, margin, y);
+  y += 6;
+  pdf.setFont("helvetica", "normal");
+  pdf.text(`Destination: ${destination || "International Travel"}`, margin, y);
+  pdf.text(`Departure Date: ${departureDate}`, w - margin, y, { align: "right" });
+  y += 8;
+
+  pdf.setFontSize(9);
+  const intro =
+    "To Whom It May Concern (Airport Customs & Immigration Health Officers): The medications listed below are declared for the personal therapeutic use of the named passenger during travel. Please keep medications in original labeled packaging where possible.";
+  const introLines = pdf.splitTextToSize(intro, w - margin * 2);
+  pdf.text(introLines, margin, y);
+  y += introLines.length * 4.6 + 6;
+
+  // Table header
+  pdf.setFillColor(241, 245, 249);
+  pdf.rect(margin, y - 4, w - margin * 2, 8, "F");
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(8);
+  pdf.text("BRAND / MEDICINE", margin + 2, y + 1);
+  pdf.text("GENERIC (INN)", margin + 52, y + 1);
+  pdf.text("DOSAGE", margin + 100, y + 1);
+  pdf.text("QTY", margin + 128, y + 1);
+  pdf.text("BATCH / EXP", margin + 144, y + 1);
+  y += 8;
+
+  pdf.setFont("helvetica", "normal");
+  const rows = medicines.length > 0 ? medicines : [{ name: "No active medications recorded" }];
+  for (const m of rows) {
+    if (y > 250) {
+      pdf.addPage();
+      y = 20;
+    }
+    pdf.text(String(m.name || "").slice(0, 26), margin + 2, y);
+    pdf.text(String(m.genericName || "—").slice(0, 24), margin + 52, y);
+    pdf.text(String(m.dosage || "—").slice(0, 14), margin + 100, y);
+    const qtyStr = m.currentQuantity != null ? `${m.currentQuantity} ${m.unit || ""}`.trim() : "—";
+    pdf.text(qtyStr.slice(0, 10), margin + 128, y);
+    const batchExp = [m.batchNumber, m.expiryDate].filter(Boolean).join(" / ") || "—";
+    pdf.text(batchExp.slice(0, 18), margin + 144, y);
+    y += 7;
+    pdf.setDrawColor(226, 232, 240);
+    pdf.line(margin, y - 4.5, w - margin, y - 4.5);
+  }
+
+  if (customsNote) {
+    y += 6;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(8.5);
+    pdf.text("DESTINATION CUSTOMS ADVISORY", margin, y);
+    y += 5;
+    pdf.setFont("helvetica", "normal");
+    const noteLines = pdf.splitTextToSize(customsNote.replace(/\*\*/g, ""), w - margin * 2).slice(0, 8);
+    pdf.text(noteLines, margin, y);
+    y += noteLines.length * 4.5 + 8;
+  }
+
+  y = Math.max(y + 10, 240);
+  pdf.setDrawColor(148, 163, 184);
+  pdf.line(margin, y, margin + 75, y);
+  pdf.line(w - margin - 60, y, w - margin, y);
+  pdf.setFontSize(8);
+  pdf.setTextColor(71, 85, 105);
+  pdf.text("Prescribing Physician Signature & Stamp", margin, y + 5);
+  pdf.text("Date Verified", w - margin - 60, y + 5);
+
+  const safeDest = (destination || "Travel").replace(/[^a-z0-9]/gi, "-");
+  const blobUrl = URL.createObjectURL(pdf.output("blob"));
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = `DawaLens-Customs-Letter-${safeDest}-${departureDate}.pdf`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }

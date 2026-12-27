@@ -200,3 +200,21 @@ interface UserProfileDao {
     @Query("DELETE FROM user_profile_cache")
     suspend fun deleteAll()
 }
+
+@Dao
+interface ChatMessageDao {
+    @Query("SELECT * FROM chat_messages WHERE scopeKey = :scopeKey ORDER BY timestampMs ASC")
+    suspend fun getByScope(scopeKey: String): List<ChatMessageEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ChatMessageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entities: List<ChatMessageEntity>)
+
+    @Query("DELETE FROM chat_messages WHERE scopeKey = :scopeKey")
+    suspend fun deleteByScope(scopeKey: String)
+
+    @Query("DELETE FROM chat_messages")
+    suspend fun deleteAll()
+}

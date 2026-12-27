@@ -59,6 +59,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { ScreenHeroImage } from "@/components/ScreenHeroImage";
+import { CaregiverSharingSection } from "@/components/family/CaregiverSharingSection";
 import { SCREEN_MEDIA } from "@/lib/screenMedia";
 import {
   EditorialEyebrow,
@@ -1322,6 +1323,12 @@ export default function FamilyHubPage() {
           </form>
         </SheetContent>
       </Sheet>
+
+      <CaregiverSharingSection
+        userId={userProfile?.id ?? null}
+        userName={userProfile?.name || "Dawa Lens User"}
+        userEmail={userProfile?.email ?? null}
+      />
 
       {/* Delete Confirmation Alert Dialog */}
       <AlertDialog
