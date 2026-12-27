@@ -15,6 +15,9 @@ export const createDoseLogSchema = z.object({
     idempotencyKey: z.string().max(128).optional(),
     isSnoozed: z.boolean().optional(),
     snoozeUntil: z.string().max(100).nullable().optional(),
+    timezoneOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+    utcOffsetMinutes: z.number().int().min(-840).max(840).optional(),
+    localTime: z.string().regex(/^\d{1,2}:\d{2}$/).optional(),
   })
 });
 

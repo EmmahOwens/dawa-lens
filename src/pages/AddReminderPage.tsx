@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useApp } from "@/contexts/AppContext";
+import { usePatientScope } from "@/hooks/usePatientScope";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -105,15 +106,16 @@ export default function AddReminderPage() {
   const state = location.state as LocationState | null;
 
   const { addReminder, updateReminder, addMedicine, updateMedicine, medicines, reminders, userProfile } = useApp();
+  const { selectedPatientId, resolvedPatient } = usePatientScope();
   const { isOnline } = useNetworkStatus();
   const { toast } = useToast();
   const { t } = useTranslation();
 
   const isEditing = !!state?.editId;
 
-  // Patient context passed from Family Hub
-  const contextPatientId = state?.patientId ?? null;
-  const contextPatientName = state?.patientName ?? null;
+  // Patient context passed from Family Hub or current active switcher
+  const contextPatientId = state?.patientId ?? selectedPatientId ?? null;
+  const contextPatientName = state?.patientName ?? (contextPatientId ? resolvedPatient?.name ?? null : null);
 
   // Filter medicine inventory to the active patient scope
   const scopedMedicines = useMemo(() => {

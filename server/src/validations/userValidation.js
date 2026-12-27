@@ -20,6 +20,11 @@ export const upsertUserSchema = z.object({
     conditions: z.array(z.string()).max(50).nullable().optional(),
     photoURL: z.string().max(1024).nullable().optional(),
     fcmToken: z.string().max(512).nullable().optional(),
+    fcmTokens: z.array(z.string().max(512)).max(20).optional(),
     fcmUpdatedAt: z.string().max(64).nullable().optional(),
+    age: z.number().int().min(0).max(150).nullable().optional(),
+    displayName: z.string().max(200).nullable().optional(),
+    preferences: z.record(z.unknown()).optional(),
+    lastLogin: z.string().max(64).nullable().optional(),
   })
 });

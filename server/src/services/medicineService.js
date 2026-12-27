@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import * as autonomousService from './autonomousService.js';
 import AppError from '../utils/AppError.js';
+import { assertPatientOwnership } from '../utils/assertPatientOwnership.js';
 
 const medicinesCol = db.collection('medicines');
 
@@ -36,6 +37,7 @@ export const getAllMedicines = async (userId, patientId) => {
 
 export const createMedicine = async (data) => {
   const { id, _id, ...rest } = data;
+  await assertPatientOwnership(rest.userId, rest.patientId);
   const now = new Date().toISOString();
   rest.addedAt = rest.addedAt || rest.createdAt || now;
   rest.updatedAt = rest.updatedAt || rest.addedAt;
@@ -74,6 +76,9 @@ export const updateMedicine = async (id, data, requestingUserId) => {
     }
   }
 
+  if (requestingUserId && data.patientId !== undefined) {
+    await assertPatientOwnership(requestingUserId, data.patientId);
+  }
   data.updatedAt = new Date().toISOString();
   
   await medicinesCol.doc(id).update(data);

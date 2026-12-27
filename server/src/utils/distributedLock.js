@@ -50,8 +50,14 @@ export async function acquireLock(lockName, leaseDurationMs = 30 * 60 * 1000) {
  */
 export async function releaseLock(lockName) {
   const lockRef = db.collection('workerLocks').doc(lockName);
+  const ownerId = process.env.RENDER_INSTANCE_ID || process.pid.toString();
   try {
-    await lockRef.delete();
+    await db.runTransaction(async (t) => {
+      const snap = await t.get(lockRef);
+      if (snap.exists && snap.data()?.lockedBy === ownerId) {
+        t.delete(lockRef);
+      }
+    });
   } catch (err) {
     console.warn(`[DistributedLock] Failed to release lock "${lockName}":`, err.message);
   }

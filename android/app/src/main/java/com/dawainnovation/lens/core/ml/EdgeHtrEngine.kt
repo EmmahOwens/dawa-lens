@@ -188,26 +188,29 @@ class EdgeHtrEngine @Inject constructor(
                     }
 
                 val shape = longArrayOf(1L, 1L, cfg.img_height.toLong(), cfg.img_width.toLong())
-                val (rawText, confidence) = OnnxTensor.createTensor(env, floatBuffer, shape).use { inputTensor ->
-                    session.run(mapOf(inputName to inputTensor)).use { result ->
-                        val rawOutput = result[0].value
-                        @Suppress("UNCHECKED_CAST")
-                        val batched = rawOutput as Array<Array<FloatArray>>
-                        val frameLogits = batched[0]
-                        val timesteps = frameLogits.size
-                        val numClasses = if (timesteps > 0) frameLogits[0].size else 0
-                        val flat = FloatArray(timesteps * numClasses)
-                        for (t in 0 until timesteps) {
-                            System.arraycopy(frameLogits[t], 0, flat, t * numClasses, numClasses)
+                // Synchronize inference with invalidateSession() so OTA updates cannot close the session mid-run.
+                val (rawText, confidence) = sessionMutex.withLock {
+                    OnnxTensor.createTensor(env, floatBuffer, shape).use { inputTensor ->
+                        session.run(mapOf(inputName to inputTensor)).use { result ->
+                            val rawOutput = result[0].value
+                            @Suppress("UNCHECKED_CAST")
+                            val batched = rawOutput as Array<Array<FloatArray>>
+                            val frameLogits = batched[0]
+                            val timesteps = frameLogits.size
+                            val numClasses = if (timesteps > 0) frameLogits[0].size else 0
+                            val flat = FloatArray(timesteps * numClasses)
+                            for (t in 0 until timesteps) {
+                                System.arraycopy(frameLogits[t], 0, flat, t * numClasses, numClasses)
+                            }
+                            CtcBeamDecoder.decodePrefixBeamSearch(
+                                logits = flat,
+                                timesteps = timesteps,
+                                numClasses = numClasses,
+                                alphabet = cfg.alphabet,
+                                blankIdx = cfg.blank_idx,
+                                beamWidth = 5,
+                            )
                         }
-                        CtcBeamDecoder.decodePrefixBeamSearch(
-                            logits = flat,
-                            timesteps = timesteps,
-                            numClasses = numClasses,
-                            alphabet = cfg.alphabet,
-                            blankIdx = cfg.blank_idx,
-                            beamWidth = 5,
-                        )
                     }
                 }
 

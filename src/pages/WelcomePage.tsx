@@ -41,7 +41,7 @@ const ONBOARDING_STEPS: WelcomeStep[] = [
     imageSm: "/assets/onboarding/step-1-welcome-sm.webp",
     objectPosition: "object-[center_26%] sm:object-[center_24%]",
     icon: Sparkles,
-    meta: "Offline-first · EN / LG / SW",
+    meta: "Offline-first · Luganda & Swahili in DawaGPT",
   },
   {
     index: "02",

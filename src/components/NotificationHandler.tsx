@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
 import { useApp } from "@/contexts/AppContext";
-import { usePatientScope } from "@/hooks/usePatientScope";
 import { isReminderScheduledOnDate } from "@/services/reminderService";
 import { soundService } from "@/services/soundService";
 import { toast } from "sonner";
@@ -15,32 +14,24 @@ import {
 } from "date-fns";
 
 export const NotificationHandler = () => {
-  const { logDose, doseLogs, patients } = useApp();
-  const { scopedReminders } = usePatientScope();
+  const { logDose, reminders, doseLogs, patients } = useApp();
 
   const logDoseRef = useRef(logDose);
-  const scopedRemindersRef = useRef(scopedReminders);
+  const remindersRef = useRef(reminders);
   const doseLogsRef = useRef(doseLogs);
   const patientsRef = useRef(patients);
 
   logDoseRef.current = logDose;
-  scopedRemindersRef.current = scopedReminders;
+  remindersRef.current = reminders;
   doseLogsRef.current = doseLogs;
   patientsRef.current = patients;
 
-  // Request web notification permissions when supported
-  useEffect(() => {
-    if (typeof window !== "undefined" && "Notification" in window) {
-      if (Notification.permission === "default") {
-        Notification.requestPermission().catch(() => {});
-      }
-    }
-  }, []);
-
-  // Universal in-app due dose reminder engine
+  // Universal in-app due dose reminder engine (across ALL family profiles)
+  // Note: Browser notification permission must be requested from an explicit user gesture (Settings),
+  // never automatically on mount.
   useEffect(() => {
     const checkDueReminders = () => {
-      const activeReminders = scopedRemindersRef.current.filter((r) => r.enabled);
+      const activeReminders = remindersRef.current.filter((r) => r.enabled);
       if (activeReminders.length === 0) return;
 
       const now = new Date();
@@ -66,7 +57,7 @@ export const NotificationHandler = () => {
           const slotTotalMin = h * 60 + m;
           const diffMinutes = nowTotalMin - slotTotalMin;
 
-          if (diffMinutes < 0 || diffMinutes > 15) {
+          if (diffMinutes < 0 || diffMinutes > 60) {
             continue;
           }
 
@@ -76,6 +67,7 @@ export const NotificationHandler = () => {
           scheduledDate = setMilliseconds(scheduledDate, 0);
 
           const targetPatientId = r.patientId ?? null;
+          let activeSnoozeUntilMs: number | null = null;
           const alreadyLogged = doseLogsRef.current.some((l) => {
             if ((l.patientId ?? null) !== targetPatientId) return false;
             const matchesMed =
@@ -90,8 +82,14 @@ export const NotificationHandler = () => {
 
             const logMin = logDate.getHours() * 60 + logDate.getMinutes();
             if (Math.abs(logMin - slotTotalMin) <= 15) {
-              if (l.isSnoozed && l.snoozeUntil && new Date(l.snoozeUntil).getTime() > now.getTime()) {
-                return true;
+              if (l.isSnoozed && l.snoozeUntil) {
+                const untilMs = new Date(l.snoozeUntil).getTime();
+                if (untilMs > now.getTime()) {
+                  activeSnoozeUntilMs = untilMs;
+                  return true; // Still inside snooze window
+                }
+                // Snooze expired — allow re-alerting!
+                return false;
               }
               return true;
             }
@@ -100,10 +98,29 @@ export const NotificationHandler = () => {
 
           if (alreadyLogged) continue;
 
-          const sessionKey = `dawa_inapp_alert_${r.id}_${now.toDateString()}_${timeStr}`;
+          // If outside initial 15-min window and there's no expired snooze to re-alert, skip
+          const hasExpiredSnooze = doseLogsRef.current.some((l) => {
+            if ((l.patientId ?? null) !== targetPatientId) return false;
+            if (!l.isSnoozed || !l.snoozeUntil) return false;
+            const matchesMed =
+              l.reminderId === r.id ||
+              (Boolean(l.medicineName) &&
+                Boolean(r.medicineName) &&
+                l.medicineName.toLowerCase().trim() === r.medicineName.toLowerCase().trim());
+            if (!matchesMed) return false;
+            const logDate = new Date(l.scheduledTime || l.actionTime);
+            if (!isSameDay(logDate, now)) return false;
+            const logMin = logDate.getHours() * 60 + logDate.getMinutes();
+            return Math.abs(logMin - slotTotalMin) <= 15 && new Date(l.snoozeUntil).getTime() <= now.getTime();
+          });
+          if (diffMinutes > 15 && !hasExpiredSnooze) continue;
+
+          const alertKeySuffix = hasExpiredSnooze ? `${timeStr}_snoozed` : timeStr;
+          const sessionKey = `dawa_inapp_alert_${r.id}_${now.toDateString()}_${alertKeySuffix}`;
           if (sessionStorage.getItem(sessionKey)) {
             continue;
           }
+          if (activeSnoozeUntilMs !== null) continue;
           sessionStorage.setItem(sessionKey, "1");
 
           const isOwner = !r.patientId;
@@ -129,7 +146,7 @@ export const NotificationHandler = () => {
             try {
               new Notification(title, {
                 body: description,
-                icon: "/icon-192.png",
+                icon: "/assets/icons/icon-192.webp",
                 tag: sessionKey,
               });
             } catch {

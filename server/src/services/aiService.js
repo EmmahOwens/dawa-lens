@@ -34,53 +34,22 @@ const sanitizeGroqModel = (model) => {
   const m = model.trim();
   const lower = m.toLowerCase();
 
-  // Active production Groq models (official current recommendations)
-  if (lower.includes('gpt-oss') || lower.includes('qwen3.8')) {
-    return m;
-  }
-
-  // Deprecated qwen3.6 (shut down Sep 14, 2026) -> direct successor qwen3.8
+  // Only rewrite models explicitly shut down upstream (qwen3.6 sunset Sep 2026);
+  // allow operators to configure stable Llama/Qwen/GPT-OSS models directly via env.
   if (lower.includes('qwen3.6')) {
     return 'qwen/qwen3.8-27b';
   }
-
-  // Deprecated Groq models mapped to active recommended replacements:
-  // - Llama-3.1-8B, Gemma, Light/Instant models -> openai/gpt-oss-20b
-  if (lower.includes('8b') || lower.includes('light') || lower.includes('instant') || lower.includes('gemma')) {
-    return 'openai/gpt-oss-20b';
-  }
-
-  // - Llama-3.3-70B, Llama-4, Kimi, Mixtral, Qwen3-32B -> openai/gpt-oss-120b
-  if (lower.includes('llama') || lower.includes('70b') || lower.includes('qwen') || lower.includes('mixtral') || lower.includes('kimi')) {
-    return 'openai/gpt-oss-120b';
-  }
-
   return m;
 };
 
 const sanitizeCerebrasModel = (model) => {
   if (!model || typeof model !== 'string') return 'gpt-oss-120b';
-  const m = model.trim();
-  const lower = m.toLowerCase();
-  if (lower.includes('llama-3.3-70b')) {
-    return 'gpt-oss-120b';
-  }
-  return m;
+  return model.trim();
 };
 
 const sanitizeGeminiModel = (model) => {
-  if (!model || typeof model !== 'string') return 'gemini-3.5-flash';
-  const m = model.trim();
-  const lower = m.toLowerCase();
-  if (
-    lower.includes('gemini-1.0') ||
-    lower.includes('gemini-1.5') ||
-    lower.includes('gemini-2.0') ||
-    lower.includes('gemini-2.5-flash')
-  ) {
-    return 'gemini-3.5-flash';
-  }
-  return m;
+  if (!model || typeof model !== 'string') return 'gemini-2.5-flash';
+  return model.trim();
 };
 
 const GROQ_MODEL = sanitizeGroqModel(process.env.GROQ_MODEL || 'openai/gpt-oss-120b');
@@ -289,7 +258,7 @@ const callGeminiChat = async (finalMessages, priority = 'high', maxTokens = 4096
       };
     }
 
-    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'].filter(Boolean)));
+    const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter(Boolean)));
     let response = null;
     let lastGeminiErr = null;
 
@@ -297,7 +266,7 @@ const callGeminiChat = async (finalMessages, priority = 'high', maxTokens = 4096
       for (const mId of candidateModels) {
         try {
           const modelGenConfig = { ...generationConfig };
-          if (mId.includes('2.') || mId.includes('flash')) {
+          if (mId.startsWith('gemini-2.5-') && !mId.includes('lite')) {
             modelGenConfig.thinkingConfig = { thinkingBudget: 0 };
           }
           const modelPayload = {
@@ -401,7 +370,7 @@ const callGeminiChatStream = async (finalMessages, priority = 'high', maxTokens 
   if (geminiKeys.length === 0) return null;
 
   const { contents, nativeSystemInstruction } = buildGeminiContentsAndInstruction(finalMessages, customSystemPrompt);
-  const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-3.5-flash', 'gemini-3.5-flash-lite'].filter(Boolean)));
+  const candidateModels = Array.from(new Set([GEMINI_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'].filter(Boolean)));
 
   for (const gKey of geminiKeys) {
     for (const mId of candidateModels) {
@@ -410,7 +379,7 @@ const callGeminiChatStream = async (finalMessages, priority = 'high', maxTokens 
           maxOutputTokens: Math.max(maxTokens, 4096),
           temperature
         };
-        if (mId.includes('2.') || mId.includes('flash')) {
+        if (mId.startsWith('gemini-2.5-') && !mId.includes('lite')) {
           generationConfig.thinkingConfig = { thinkingBudget: 0 };
         }
 
@@ -1830,15 +1799,10 @@ export const chatWithDawaGPT = async (params, priority = 'high') => {
         result.action = null;
       }
       if (!result.action) {
+        // Only infer deterministic actions from the USER's message — never from the LLM's own prose.
         let fallbackAction = extractDeterministicAction(lastUserMsg, medicines || [], reminders || [], patients || [], messages || []);
         if (fallbackAction && fallbackAction.type === "ADD_REMINDER" && !userRequestedReminder(lastUserMsg, messages)) {
           fallbackAction = null;
-        }
-        if (!fallbackAction && result.text) {
-          fallbackAction = extractDeterministicAction(result.text, medicines || [], reminders || [], patients || [], messages || []);
-          if (fallbackAction && fallbackAction.type === "ADD_REMINDER" && !userRequestedReminder(lastUserMsg, messages)) {
-            fallbackAction = null;
-          }
         }
         if (fallbackAction) {
           result.action = normalizeAIAction(fallbackAction);
@@ -2030,12 +1994,6 @@ function buildFakeDawaGptStream(jsonResp, ctx) {
         if (fallbackAction && fallbackAction.type === "ADD_REMINDER" && !userRequestedReminder(lastUserMsg, messages)) {
           fallbackAction = null;
         }
-        if (!fallbackAction && cleanText) {
-          fallbackAction = extractDeterministicAction(cleanText, medicines || [], reminders || [], patients || [], messages || []);
-          if (fallbackAction && fallbackAction.type === "ADD_REMINDER" && !userRequestedReminder(lastUserMsg, messages)) {
-            fallbackAction = null;
-          }
-        }
         if (fallbackAction) {
           candidateAction = normalizeAIAction(fallbackAction);
         }
@@ -2212,7 +2170,8 @@ export const streamChatWithDawaGPT = async (params, priority = 'high') => {
     });
 
     const chatMaxTokens = isComplex ? 8192 : 4096;
-    const lastUserMsgForRl = [{ role: 'user', content: lastUserMsg || 'hi' }];
+    // Track full prompt messages against provider TPM limits rather than only the last user turn.
+    const lastUserMsgForRl = finalMessages;
 
     // 1. Cerebras
     if (isComplex) {

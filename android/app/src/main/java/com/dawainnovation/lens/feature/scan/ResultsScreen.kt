@@ -257,32 +257,6 @@ fun ResultsScreen(
                                         color = palette.mutedForeground,
                                     ),
                                 )
-                                if (state.errorCode == "API_KEY_MISSING" || state.errorCode == "INVALID_API_KEY") {
-                                    Row(
-                                        modifier = Modifier
-                                            .clickable {
-                                                runCatching { uriHandler.openUri("https://aistudio.google.com/app/apikey") }
-                                            }
-                                            .padding(top = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = DawaIcons.Sparkles,
-                                            contentDescription = null,
-                                            tint = palette.primary,
-                                            modifier = Modifier.size(13.dp),
-                                        )
-                                        Text(
-                                            text = "Get Free Gemini API Key →",
-                                            style = typo.caption.copy(
-                                                fontSize = 13.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                color = palette.primary,
-                                            ),
-                                        )
-                                    }
-                                }
                             }
                         }
                         EditorialPillButton(text = "Scan Again", onClick = onBack)
@@ -365,8 +339,8 @@ fun ResultsScreen(
                             }
                             VerifiedMatchCard(
                                 match = match,
-                                isConfirmed = state.savedMedicineName == match.name,
-                                hasConfirmedAny = state.savedMedicineName != null,
+                                isConfirmed = state.savedMedicineNames.contains(match.name),
+                                hasConfirmedAny = state.savedMedicineNames.contains(match.name),
                                 hasReminder = existingReminder != null,
                                 onSaveCabinet = { viewModel.addScannedMedicineToCabinet(match) },
                                 onSetOrEditReminder = {

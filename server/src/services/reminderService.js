@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import AppError from '../utils/AppError.js';
+import { assertPatientOwnership } from '../utils/assertPatientOwnership.js';
 
 const remindersCol = db.collection('reminders');
 
@@ -39,6 +40,7 @@ export const getAllReminders = async (userId, patientId) => {
  */
 export const createReminder = async (data) => {
   const { id, _id, ...rest } = data;
+  await assertPatientOwnership(rest.userId, rest.patientId);
   rest.createdAt = rest.createdAt || new Date().toISOString();
   rest.updatedAt = rest.updatedAt || rest.createdAt;
   // Ensure reminders are enabled by default
@@ -77,6 +79,9 @@ export const updateReminder = async (id, data, requestingUserId) => {
     }
   }
 
+  if (requestingUserId && data.patientId !== undefined) {
+    await assertPatientOwnership(requestingUserId, data.patientId);
+  }
   data.updatedAt = new Date().toISOString();
   await remindersCol.doc(id).update(data);
 
@@ -106,8 +111,12 @@ export const deleteReminder = async (id, requestingUserId) => {
  * Delete all reminders belonging to a specific patient (used in cascade delete).
  * Uses batched deletes for atomicity.
  */
-export const deleteRemindersByPatient = async (patientId) => {
-  const snapshot = await remindersCol.where('patientId', '==', patientId).get();
+export const deleteRemindersByPatient = async (patientId, userId = null) => {
+  let query = remindersCol.where('patientId', '==', patientId);
+  if (userId) {
+    query = query.where('userId', '==', userId);
+  }
+  const snapshot = await query.get();
   if (snapshot.empty) return;
 
   const batchSize = 400;

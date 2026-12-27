@@ -47,11 +47,37 @@ export function parseReminderTimes(timeStr) {
     });
 }
 
+// Default offset: Uganda East Africa Time (UTC+3 = +180 min) instead of server UTC
+const DEFAULT_UTC_OFFSET_MINUTES = 180;
+
+/**
+ * Resolves wall-clock hours & minutes for a Date using an explicit localTime ("HH:mm")
+ * or UTC offset in minutes (positive east of UTC, e.g., +180 for EAT).
+ */
+function resolveLocalMinutes(dateOrStr, utcOffsetMinutes = DEFAULT_UTC_OFFSET_MINUTES, localTimeStr = null) {
+  if (localTimeStr && /^\d{1,2}:\d{2}$/.test(String(localTimeStr).trim())) {
+    return timeStrToMinutes(String(localTimeStr).trim());
+  }
+  const dateObj = typeof dateOrStr === 'string' ? new Date(dateOrStr) : dateOrStr;
+  if (!dateObj || isNaN(dateObj.getTime())) return 0;
+  const offset = typeof utcOffsetMinutes === 'number' && Number.isFinite(utcOffsetMinutes)
+    ? utcOffsetMinutes
+    : DEFAULT_UTC_OFFSET_MINUTES;
+  const shiftedMs = dateObj.getTime() + offset * 60 * 1000;
+  const shifted = new Date(shiftedMs);
+  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
+}
+
 /**
  * Finds the slot index that corresponds to the given scheduled datetime or time string.
  */
-export function findSlotIndexForTime(times, scheduledDateOrStr) {
+export function findSlotIndexForTime(times, scheduledDateOrStr, utcOffsetMinutes = DEFAULT_UTC_OFFSET_MINUTES) {
   if (!times || times.length === 0) return -1;
+  if (typeof scheduledDateOrStr === 'string' && /^\d{1,2}:\d{2}$/.test(scheduledDateOrStr.trim())) {
+    const hhmm = minutesToTimeStr(timeStrToMinutes(scheduledDateOrStr));
+    const exactIdx = times.indexOf(hhmm);
+    if (exactIdx !== -1) return exactIdx;
+  }
   const dateObj =
     typeof scheduledDateOrStr === 'string'
       ? new Date(scheduledDateOrStr)
@@ -59,15 +85,12 @@ export function findSlotIndexForTime(times, scheduledDateOrStr) {
 
   if (!dateObj || isNaN(dateObj.getTime())) return 0;
 
-  const targetHHmm = `${dateObj.getHours().toString().padStart(2, '0')}:${dateObj
-    .getMinutes()
-    .toString()
-    .padStart(2, '0')}`;
+  const targetMins = resolveLocalMinutes(dateObj, utcOffsetMinutes);
+  const targetHHmm = minutesToTimeStr(targetMins);
 
   const exactIdx = times.indexOf(targetHHmm);
   if (exactIdx !== -1) return exactIdx;
 
-  const targetMins = dateObj.getHours() * 60 + dateObj.getMinutes();
   let minDiff = Infinity;
   let bestIdx = 0;
 
@@ -88,9 +111,17 @@ export function findSlotIndexForTime(times, scheduledDateOrStr) {
  * Calculates new reminder times when a dose is taken at `actualTakeTime`
  * instead of its scheduled slot `slotIndex`.
  *
- * Preserves the equal spacing between all doses throughout the recurring daily schedule.
+ * Preserves the reminder's existing inter-slot deltas by shifting subsequent slots
+ * by `(actualMinutes - scheduledMinutes)`, clamped within [05:00, 23:30] to avoid
+ * pushing daytime regimens into 01:00 AM.
  */
-export function calculateDynamicSchedule(times, slotIndex, actualTakeTime) {
+export function calculateDynamicSchedule(
+  times,
+  slotIndex,
+  actualTakeTime,
+  utcOffsetMinutes = DEFAULT_UTC_OFFSET_MINUTES,
+  localTimeStr = null
+) {
   if (!times || times.length === 0 || slotIndex < 0 || slotIndex >= times.length) {
     return {
       newTimes: times || [],
@@ -100,9 +131,7 @@ export function calculateDynamicSchedule(times, slotIndex, actualTakeTime) {
     };
   }
 
-  const actualDate =
-    typeof actualTakeTime === 'string' ? new Date(actualTakeTime) : actualTakeTime;
-  const actualMinutes = actualDate.getHours() * 60 + actualDate.getMinutes();
+  const actualMinutes = resolveLocalMinutes(actualTakeTime, utcOffsetMinutes, localTimeStr);
   const N = times.length;
   const intervalMinutes = Math.round((24 * 60) / N);
 

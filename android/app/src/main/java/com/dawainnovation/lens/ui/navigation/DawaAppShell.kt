@@ -797,11 +797,9 @@ fun DawaAppShell(
                                     }
                                 },
                                 onContinueLocal = {
-                                    authViewModel.continueLocalOnly {
-                                        activeDockTab = "dashboard"
-                                        navController.navigate(MAIN_TABS_ROUTE) {
-                                            popUpTo("auth") { inclusive = true }
-                                        }
+                                    activeDockTab = "dashboard"
+                                    navController.navigate(MAIN_TABS_ROUTE) {
+                                        popUpTo("auth") { inclusive = true }
                                     }
                                 },
                             )
@@ -852,7 +850,11 @@ fun DawaAppShell(
                         Box(modifier = Modifier.fillMaxSize().background(palette.background)) {
                             ResultsScreen(
                                 viewModel = scanViewModel,
-                                onBack = { navController.popBackStack() },
+                                onBack = {
+                                    navController.navigate("scan") {
+                                        popUpTo("results") { inclusive = true }
+                                    }
+                                },
                                 onCreateReminder = { medName, dosage ->
                                     val encName = Uri.encode(medName)
                                     val encDose = Uri.encode(dosage)
@@ -1040,11 +1042,13 @@ private fun ShellBottomDock(
     val todayFmt = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     val pendingReminderCount = remember(scopedReminders, allDoseLogs) {
         val todayPrefix = todayFmt.format(Date())
-        val loggedIds = allDoseLogs.asSequence()
-            .filter { it.actionTime.startsWith(todayPrefix) && it.action != "snoozed" }
-            .map { it.reminderId }
-            .toSet()
-        scopedReminders.count { it.enabled && it.id !in loggedIds }
+        scopedReminders.filter { it.enabled }.count { rem ->
+            val expectedSlots = ScheduleLogic.parseReminderTimes(rem.time).size.coerceAtLeast(1)
+            val loggedToday = allDoseLogs.count {
+                it.reminderId == rem.id && it.actionTime.startsWith(todayPrefix) && it.action != "snoozed"
+            }
+            loggedToday < expectedSlots
+        }
     }
 
     FloatingBottomDock(

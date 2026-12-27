@@ -203,13 +203,29 @@ mod android_jni {
     use jni::JNIEnv;
 
     fn jstring_to_rust(env: &mut JNIEnv, s: &JString) -> String {
-        env.get_string(s).map(|j| j.into()).unwrap_or_default()
+        match env.get_string(s) {
+            Ok(j) => j.into(),
+            Err(_) => {
+                let _ = env.exception_clear();
+                String::new()
+            }
+        }
     }
 
     fn rust_to_jstring(env: &mut JNIEnv, s: &str, fallback: &str) -> jstring {
-        env.new_string(s)
-            .unwrap_or_else(|_| env.new_string(fallback).expect("fallback JString"))
-            .into_raw()
+        match env.new_string(s) {
+            Ok(j) => j.into_raw(),
+            Err(_) => {
+                let _ = env.exception_clear();
+                match env.new_string(fallback) {
+                    Ok(j) => j.into_raw(),
+                    Err(_) => {
+                        let _ = env.exception_clear();
+                        std::ptr::null_mut()
+                    }
+                }
+            }
+        }
     }
 
     #[no_mangle]

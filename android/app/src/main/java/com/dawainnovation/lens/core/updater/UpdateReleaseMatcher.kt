@@ -87,7 +87,8 @@ object UpdateReleaseMatcher {
         for (abi in supportedAbis) {
             val needle = abi.trim()
             if (needle.isEmpty()) continue
-            val match = apks.firstOrNull { it.name.contains(needle, ignoreCase = true) }
+            val tokenRegex = Regex("(^|[-_.])" + Regex.escape(needle) + "([-_.]|\\.apk$)", RegexOption.IGNORE_CASE)
+            val match = apks.firstOrNull { tokenRegex.containsMatchIn(it.name) }
             if (match != null) return match
         }
 

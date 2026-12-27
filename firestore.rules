@@ -339,7 +339,11 @@ service cloud.firestore {
       request.resource.data.pharmacyName is string &&
       request.resource.data.pharmacyName.size() <= 200 &&
       request.resource.data.currentLat is number &&
+      request.resource.data.currentLat >= -90 &&
+      request.resource.data.currentLat <= 90 &&
       request.resource.data.currentLng is number &&
+      request.resource.data.currentLng >= -180 &&
+      request.resource.data.currentLng <= 180 &&
       request.resource.data.feedbackType in ['confirm_location', 'wrong_location', 'permanently_closed', 'update_contact'] &&
       isOptNumber('verifiedLat') &&
       isOptNumber('verifiedLng') &&
@@ -402,19 +406,19 @@ service cloud.firestore {
       allow update: if canUpdateData() && isValidPatientRef() && isValidScheduleAuditLog();
     }
 
-    // AI generated suggestions & care reports — validate patient reference & ownership
+    // AI generated suggestions & care reports — server-generated; clients may only read/dismiss/delete.
     match /suggestions/{suggestionId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef();
-      allow update: if canUpdateData() && isValidPatientRef();
+      allow create: if false;
+      allow update: if canUpdateData() &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'dismissedAt', 'updatedAt']);
     }
 
     match /careReports/{reportId} {
       allow read: if canReadData();
       allow delete: if canDeleteData();
-      allow create: if canCreateData() && isValidPatientRef();
-      allow update: if canUpdateData() && isValidPatientRef();
+      allow create, update: if false;
     }
 
     // Family members or professional clients

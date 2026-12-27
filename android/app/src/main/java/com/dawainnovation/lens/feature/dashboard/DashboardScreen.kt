@@ -501,7 +501,7 @@ fun DashboardScreen(
         } else if (expectedDosesToday > 0) {
             ((takenToday * 100.0) / expectedDosesToday).toInt().coerceIn(0, 100)
         } else {
-            100
+            0
         }
     }
 

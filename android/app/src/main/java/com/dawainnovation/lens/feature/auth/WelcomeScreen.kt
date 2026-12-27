@@ -84,7 +84,7 @@ private val ONBOARDING_STEPS = listOf(
         subtitle = "A personal pharmacist in your pocket — built for patients and families across East Africa.",
         assetPath = "images/onboarding/step-1-welcome.webp",
         icon = DawaIcons.Sparkles,
-        meta = "Offline-first · EN / LG / SW",
+        meta = "Offline-first · Luganda & Swahili in DawaGPT",
     ),
     WelcomeStepSpec(
         index = "02",

@@ -44,6 +44,81 @@ class NativeActionReceiver : BroadcastReceiver() {
         const val ACTION_SKIP = "com.dawainnovation.lens.ACTION_SKIP"
         const val ACTION_SNOOZE = "com.dawainnovation.lens.ACTION_SNOOZE"
         const val ACTION_DISMISS_GUARDIAN = AdherenceGuardianService.ACTION_DISMISS
+        private const val DP_PENDING_PREFS = "dawa_dp_pending_actions"
+        private const val KEY_PENDING_JSON = "pending_actions_json"
+        private val recentActionDedupe = mutableMapOf<String, Long>()
+
+        private fun dpPrefs(context: Context): android.content.SharedPreferences {
+            val dpCtx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                context.createDeviceProtectedStorageContext()
+            } else context
+            return dpCtx.getSharedPreferences(DP_PENDING_PREFS, Context.MODE_PRIVATE)
+        }
+
+        private fun enqueuePendingDirectBootAction(
+            context: Context,
+            action: String,
+            reminderId: String,
+            medicineName: String,
+            dose: String,
+            scheduledIso: String,
+            actionIso: String,
+            patientId: String?,
+        ) {
+            val prefs = dpPrefs(context)
+            val arr = runCatching { org.json.JSONArray(prefs.getString(KEY_PENDING_JSON, "[]") ?: "[]") }
+                .getOrElse { org.json.JSONArray() }
+            arr.put(org.json.JSONObject().apply {
+                put("action", action)
+                put("reminderId", reminderId)
+                put("medicineName", medicineName)
+                put("dose", dose)
+                put("scheduledIso", scheduledIso)
+                put("actionIso", actionIso)
+                if (patientId != null) put("patientId", patientId)
+            })
+            prefs.edit().putString(KEY_PENDING_JSON, arr.toString()).apply()
+        }
+
+        suspend fun replayPendingDirectBootActions(context: Context) {
+            val prefs = dpPrefs(context)
+            val raw = prefs.getString(KEY_PENDING_JSON, null) ?: return
+            prefs.edit().remove(KEY_PENDING_JSON).apply()
+            val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return
+            val db = runCatching { DawaDatabase.getInstance(context) }.getOrNull() ?: return
+            val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: "local"
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val act = obj.optString("action")
+                val doseAction = when (act) {
+                    ACTION_TAKE -> "taken"
+                    ACTION_SKIP -> "skipped"
+                    else -> continue
+                }
+                val remId = obj.optString("reminderId")
+                val medName = obj.optString("medicineName", "Medication")
+                val dose = obj.optString("dose", "")
+                val schedIso = obj.optString("scheduledIso")
+                val actIso = obj.optString("actionIso")
+                val patId = obj.optString("patientId").takeIf { it.isNotEmpty() && !obj.isNull("patientId") }
+                val logId = "dblog-${remId.hashCode()}-${actIso.hashCode()}"
+                db.doseLogDao().upsert(
+                    DoseLogEntity(
+                        id = logId,
+                        reminderId = remId,
+                        medicineId = db.reminderDao().getById(remId)?.medicineId,
+                        medicineName = medName,
+                        dose = dose,
+                        scheduledTime = schedIso,
+                        actionTime = actIso,
+                        action = doseAction,
+                        patientId = patId,
+                        userId = uid,
+                        idempotencyKey = logId,
+                    )
+                )
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -100,7 +175,25 @@ class NativeActionReceiver : BroadcastReceiver() {
             scheduleSnoozeAlarm(context, reminderId, medicineName, dose, now + 15 * 60_000L, scheduledIso, patientId, extraStr)
         }
 
-        if (!unlocked) return
+        if (!unlocked) {
+            // Buffer locked-boot Take/Skip actions in Device-Protected storage for replay on USER_UNLOCKED.
+            if (action == ACTION_TAKE || action == ACTION_SKIP) {
+                enqueuePendingDirectBootAction(context, action, reminderId, medicineName, dose, scheduledIso, nowIso, patientId)
+            }
+            return
+        }
+
+        // Deduplicate rapid double-taps for the same reminder slot within a 10-second window.
+        val dedupeKey = "${action}:${reminderId}:${scheduledIso}"
+        val nowCheck = System.currentTimeMillis()
+        synchronized(recentActionDedupe) {
+            val prev = recentActionDedupe[dedupeKey]
+            if (prev != null && nowCheck - prev < 10_000L) return
+            recentActionDedupe[dedupeKey] = nowCheck
+            if (recentActionDedupe.size > 64) {
+                recentActionDedupe.entries.removeAll { nowCheck - it.value > 30_000L }
+            }
+        }
 
         val db = runCatching { DawaDatabase.getInstance(context) }.getOrNull() ?: return
         val rem = if (reminderId.isNotEmpty()) db.reminderDao().getById(reminderId) else null

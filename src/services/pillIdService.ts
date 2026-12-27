@@ -48,9 +48,11 @@ function isTransientScanError(err: any): boolean {
 }
 
 function isNetworkError(err: any): boolean {
+  const statusCode = err?.statusCode as number | undefined;
+  if (statusCode === 408) return true;
   return (
     err instanceof TypeError ||
-    /failed to fetch|networkerror|load failed|internet connection|network request failed/i.test(
+    /failed to fetch|networkerror|load failed|internet connection|network request failed|timed out/i.test(
       err?.message || ""
     )
   );

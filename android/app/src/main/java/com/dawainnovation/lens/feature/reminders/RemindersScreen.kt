@@ -161,7 +161,12 @@ fun RemindersScreen(
     val missedToday = remember(doseLogs, reminderIds, todayPrefix) {
         doseLogs.count { reminderIds.contains(it.reminderId) && it.action == "missed" && isSameLocalDay(it.actionTime, todayPrefix) }
     }
-    val isComplete = takenToday > 0 && enabledCount > 0 && takenToday >= enabledCount
+    val expectedSlotsToday = remember(reminders) {
+        reminders.filter { it.enabled }.sumOf { r ->
+            ScheduleLogic.parseReminderTimes(r.time).size.coerceAtLeast(1)
+        }
+    }
+    val isComplete = takenToday > 0 && expectedSlotsToday > 0 && takenToday >= expectedSlotsToday
 
     val filtered = remember(reminders, doseLogs, searchQuery, statusFilter, todayPrefix) {
         reminders

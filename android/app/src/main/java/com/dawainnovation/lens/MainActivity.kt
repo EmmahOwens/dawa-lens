@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
         }
 
         pendingNotificationExtra = intent?.getStringExtra("notification_extra")
+        applyLockScreenFlagsForAlarm(intent)
 
         setContent {
             val prefs by appPreferences.prefsFlow.collectAsState(initial = UserPrefsSnapshot())
@@ -199,6 +200,26 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra("notification_extra")?.let { extra ->
             pendingNotificationExtra = extra
+        }
+        applyLockScreenFlagsForAlarm(intent)
+    }
+
+    private fun applyLockScreenFlagsForAlarm(intent: Intent?) {
+        val extra = intent?.getStringExtra("notification_extra") ?: return
+        val isAlarmLaunch = extra.contains("\"reminder\"") ||
+            extra.contains("\"missed_alert\"") ||
+            extra.contains("\"test_alarm\"")
+        if (isAlarmLaunch) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
         }
     }
 }

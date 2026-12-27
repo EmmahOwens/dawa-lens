@@ -197,7 +197,7 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Ibuprofen", "5640"),
     ("Brufen", "5640"),
     ("Aspirin", "1191"),
-    ("Diclofenac", "3407"),
+    ("Diclofenac", "3355"),
     ("Naproxen", "7258"),
     ("Meloxicam", "41493"),
     ("Celecoxib", "140587"),
@@ -237,12 +237,12 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Chloroquine", "2468"),
     ("Quinine", "9071"),
     ("Primaquine", "8522"),
-    ("Mefloquine", "41493"),
+    ("Mefloquine", "6694"),
     ("Atovaquone-Proguanil", ""),
     // ── Antifungals ──────────────────────────────────────────────────────────
     ("Fluconazole", "4450"),
     ("Ketoconazole", "6133"),
-    ("Nystatin", "7454"),
+    ("Nystatin", "7597"),
     ("Griseofulvin", "4731"),
     ("Clotrimazole", "2592"),
     ("Miconazole", "6931"),
@@ -255,7 +255,7 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Lopinavir-Ritonavir", ""),
     ("Abacavir", "190521"),
     ("Dolutegravir", ""),
-    ("Acyclovir", "2551"),
+    ("Acyclovir", "281"),
     ("Oseltamivir", ""),
     // ── Cardiovascular & Antihypertensives ───────────────────────────────────
     ("Amlodipine", "17767"),
@@ -296,13 +296,13 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Pioglitazone", ""),
     ("Sitagliptin", ""),
     // ── Respiratory & Allergy ────────────────────────────────────────────────
-    ("Salbutamol", "9180"),
+    ("Salbutamol", "435"),
     ("Albuterol", "435"),
     ("Budesonide", "28029"),
     ("Prednisolone", "8638"),
     ("Prednisone", "8640"),
     ("Dexamethasone", "3264"),
-    ("Beclomethasone", "1223"),
+    ("Beclomethasone", "1347"),
     ("Theophylline", "10509"),
     ("Ipratropium", "5691"),
     ("Montelukast", ""),
@@ -329,7 +329,7 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Diazepam", "3322"),
     ("Lorazepam", "6260"),
     ("Amitriptyline", "704"),
-    ("Fluoxetine", "41493"),
+    ("Fluoxetine", "4493"),
     ("Sertraline", "36437"),
     ("Escitalopram", "321988"),
     ("Citalopram", "2556"),
@@ -399,3 +399,48 @@ static DRUG_INDEX: &[(&str, &str)] = &[
     ("Colchicine", "2683"),
     ("Hydroxychloroquine", "5113"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+
+    #[test]
+    fn test_no_conflicting_rxcuis_across_distinct_drugs() {
+        // Intentional brand/generic aliases sharing the same active ingredient RxCUI.
+        let alias_groups: &[&[&str]] = &[
+            &["Paracetamol", "Acetaminophen", "Panadol"],
+            &["Ibuprofen", "Brufen"],
+            &["Metronidazole", "Flagyl"],
+            &["Salbutamol", "Albuterol"],
+        ];
+        let same_group = |a: &str, b: &str| {
+            alias_groups
+                .iter()
+                .any(|g| g.contains(&a) && g.contains(&b))
+        };
+
+        let mut seen: HashMap<&str, Vec<&str>> = HashMap::new();
+        let mut conflicts = Vec::new();
+        let mut unique_names = HashSet::new();
+        for &(name, rxcui) in DRUG_INDEX {
+            assert!(unique_names.insert(name), "Duplicate DRUG_INDEX name: {name}");
+            if rxcui.is_empty() {
+                continue;
+            }
+            if let Some(prev) = seen.get(rxcui) {
+                for &other in prev {
+                    if !same_group(name, other) {
+                        conflicts.push(format!("{rxcui}: {other} vs {name}"));
+                    }
+                }
+            }
+            seen.entry(rxcui).or_default().push(name);
+        }
+        assert!(
+            conflicts.is_empty(),
+            "Conflicting RxCUIs in DRUG_INDEX: {:?}",
+            conflicts
+        );
+    }
+}

@@ -9,21 +9,11 @@ dotenv.config();
 
 // ── API Config ───────────────────────────────────────────────────────────────
 const sanitizeGeminiScanModel = (model) => {
-  if (!model || typeof model !== 'string') return 'gemini-3.5-flash';
-  const m = model.trim();
-  const lower = m.toLowerCase();
-  if (
-    lower.includes('gemini-1.0') ||
-    lower.includes('gemini-1.5') ||
-    lower.includes('gemini-2.0') ||
-    lower.includes('gemini-2.5-flash')
-  ) {
-    return 'gemini-3.5-flash';
-  }
-  return m;
+  if (!model || typeof model !== 'string') return 'gemini-2.5-flash';
+  return model.trim();
 };
 
-const GEMINI_FLASH_MODEL = sanitizeGeminiScanModel(process.env.GEMINI_SCAN_MODEL || 'gemini-3.5-flash');
+const GEMINI_FLASH_MODEL = sanitizeGeminiScanModel(process.env.GEMINI_SCAN_MODEL || 'gemini-2.5-flash');
 
 const getGeminiApiKeyForScan = () => {
   const key = process.env.GEMINI_API_KEY_2 || process.env.GEMINI_API_KEY;
@@ -107,7 +97,7 @@ const PILL_ID_SCHEMA = {
   properties: {
     matches: {
       type: 'ARRAY',
-      minItems: 5,
+      minItems: 1,
       maxItems: 5,
       items: {
         type: 'OBJECT',
@@ -137,12 +127,15 @@ const PILL_ID_SCHEMA = {
  */
 const toInlineImagePart = (imageBase64) => {
   if (!imageBase64 || typeof imageBase64 !== 'string') return null;
-  const data = imageBase64.replace(/^data:image\/\w+;base64,/, '').replace(/\s+/g, '').trim();
+  const mimeMatch = imageBase64.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,/i);
+  const rawMime = mimeMatch ? mimeMatch[1].toLowerCase() : 'image/jpeg';
+  const mimeType = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  const data = imageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '').replace(/\s+/g, '').trim();
   // ~8MB of base64 ≈ 6MB binary — well above the client's 800px/75% JPEG output
   if (data.length < 100 || data.length > 8 * 1024 * 1024 || !/^[A-Za-z0-9+/=]+$/.test(data)) {
     return null;
   }
-  return { inline_data: { mime_type: 'image/jpeg', data } };
+  return { inline_data: { mime_type: mimeType, data } };
 };
 
 /**
@@ -301,8 +294,8 @@ const identifyWithGemini = async (ocrText, patientAge, imageBase64) => {
 
   const candidateModels = Array.from(new Set([
     GEMINI_FLASH_MODEL,
-    'gemini-3.5-flash',
-    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
   ].filter(Boolean)));
 
   let response;
@@ -317,7 +310,8 @@ const identifyWithGemini = async (ocrText, patientAge, imageBase64) => {
       responseMimeType: 'application/json',
       responseSchema: PILL_ID_SCHEMA,
     };
-    if (model.includes('2.') || model.includes('2.5') || model.includes('flash')) {
+    // Only attach thinkingBudget on Gemini 2.5 non-lite thinking models
+    if (model.startsWith('gemini-2.5-') && !model.includes('lite')) {
       modelGenConfig.thinkingConfig = { thinkingBudget: 0 };
     }
 

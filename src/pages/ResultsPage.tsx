@@ -80,14 +80,15 @@ export default function ResultsPage() {
         const code = err.code;
         const errorMessages: Record<string, string> = {
           API_KEY_MISSING:
-            "Gemini API key is not configured. Add GEMINI_API_KEY to your Render environment.",
+            "Cloud scan identification is temporarily unavailable. Please try again later or enter the medicine name manually.",
           GEMINI_KEY_MISSING:
-            "Gemini API key is not configured. Add GEMINI_API_KEY to your Render environment.",
+            "Cloud scan identification is temporarily unavailable. Please try again later or enter the medicine name manually.",
           GEMINI_KEY_2_MISSING:
-            "Gemini API key is not configured. Add GEMINI_API_KEY to your Render environment.",
+            "Cloud scan identification is temporarily unavailable. Please try again later or enter the medicine name manually.",
           INVALID_API_KEY:
-            "The Gemini API key is invalid or expired. Check your Render environment.",
-          BILLING_DISABLED: "Google Cloud billing is not enabled on this GCP project.",
+            "Cloud scan identification is temporarily unavailable. Please try again later or enter the medicine name manually.",
+          BILLING_DISABLED:
+            "Cloud scan identification is temporarily unavailable. Please try again later or enter the medicine name manually.",
           RATE_LIMITED: "AI rate limit reached. Please wait a moment and try again.",
           SAFETY_BLOCKED:
             "The image was blocked by safety filters. Please try a clearer photo.",
@@ -243,7 +244,7 @@ export default function ResultsPage() {
                 scanError.code === "INVALID_API_KEY" ||
                 scanError.code === "GEMINI_KEY_MISSING" ||
                 scanError.code === "GEMINI_KEY_2_MISSING"
-                  ? "API Key Not Configured"
+                  ? "Service Temporarily Unavailable"
                   : scanError.code === "RATE_LIMITED"
                     ? "Rate Limit Reached"
                     : scanError.code === "SAFETY_BLOCKED"
@@ -253,22 +254,11 @@ export default function ResultsPage() {
               <p className="text-[13.5px] text-muted-foreground leading-relaxed">
                 {scanError.message}
               </p>
-              {(scanError.code === "API_KEY_MISSING" ||
-                scanError.code === "INVALID_API_KEY" ||
-                scanError.code === "GEMINI_KEY_MISSING" ||
-                scanError.code === "GEMINI_KEY_2_MISSING") && (
-                <a
-                  href="https://aistudio.google.com/app/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 pt-1 text-[13px] font-medium text-primary hover:underline"
-                >
-                  <Sparkles size={13} /> Get Free Gemini API Key →
-                </a>
-              )}
               {scanError.fixUrl &&
                 scanError.code !== "API_KEY_MISSING" &&
-                scanError.code !== "INVALID_API_KEY" && (
+                scanError.code !== "INVALID_API_KEY" &&
+                scanError.code !== "GEMINI_KEY_MISSING" &&
+                scanError.code !== "GEMINI_KEY_2_MISSING" && (
                   <a
                     href={scanError.fixUrl}
                     target="_blank"

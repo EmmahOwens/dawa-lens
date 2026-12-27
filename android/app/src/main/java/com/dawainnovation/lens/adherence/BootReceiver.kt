@@ -29,6 +29,8 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_LOCKED_BOOT_COMPLETED,
             Intent.ACTION_USER_UNLOCKED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             "com.transsion.intent.action.BOOT_COMPLETED",
             "com.transsion.powercenter.POWER_ON",
@@ -58,17 +60,21 @@ class BootReceiver : BroadcastReceiver() {
 
         if (unlocked) {
             runCatching {
+                NativeActionReceiver.replayPendingDirectBootActions(context)
+            }
+            runCatching {
                 val db = DawaDatabase.getInstance(context)
                 val json = Json { ignoreUnknownKeys = true }
                 val activeReminders = db.reminderDao().getAll().filter { it.enabled }.map { e ->
                     val days = e.repeatDaysJson?.let { runCatching { json.decodeFromString<List<Int>>(it) }.getOrNull() }
+                    val parsedCreatedAt = com.dawainnovation.lens.core.data.repository.ScheduleLogic.parseIsoToDate(e.createdAt)?.time ?: now
                     NativeRecurrenceStore.StoredReminder(
                         id = e.id,
                         time = e.time,
                         repeatSchedule = e.repeatSchedule,
                         repeatDays = days,
                         enabled = true,
-                        createdAt = now,
+                        createdAt = parsedCreatedAt,
                         genericTitle = if (!e.patientName.isNullOrBlank()) "Time for ${e.patientName}'s ${e.medicineName}" else "Time for your ${e.medicineName}",
                         genericBody = if (e.dose.isNotBlank()) "Dose: ${e.dose}" else "You have a scheduled medication dose.",
                         patientId = e.patientId,
@@ -93,6 +99,9 @@ class BootReceiver : BroadcastReceiver() {
                 put("type", "reminder")
                 put("reminderId", r.id)
                 put("scheduledTime", next.toString())
+                put("medicineName", r.medicineName)
+                put("dose", r.dose)
+                if (r.patientName != null) put("patientName", r.patientName)
                 if (r.patientId != null) put("patientId", r.patientId)
             }.toString()
             val intent = Intent(context, AlarmReceiver::class.java).apply {
@@ -111,14 +120,13 @@ class BootReceiver : BroadcastReceiver() {
             NativeRecurrenceStore.updateReminderNextTrigger(context, r.id, next)
         }
 
-        NativeAlarmManager(context).scheduleEngagementNotifications(
-            hasActiveReminders = stored.any { it.enabled }
-        )
-
-        if (stored.any { it.enabled }) {
-            NativeAlarmManager(context).startGuardianService()
+        // Android 15/16 policy: do NOT launch AdherenceGuardianService directly from BOOT_COMPLETED /
+        // LOCKED_BOOT_COMPLETED (triggers ForegroundServiceStartNotAllowedException). Alarms wake it.
+        if (unlocked) {
+            NativeAlarmManager(context).scheduleEngagementNotifications(
+                hasActiveReminders = stored.any { it.enabled }
+            )
+            MissedDoseWorker.enqueuePeriodic(context)
         }
-
-        MissedDoseWorker.enqueuePeriodic(context)
     }
 }

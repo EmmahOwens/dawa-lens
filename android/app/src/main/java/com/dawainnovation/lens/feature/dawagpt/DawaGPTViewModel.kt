@@ -635,8 +635,17 @@ class DawaGPTViewModel @Inject constructor(
             }
 
             "SNOOZE_REMINDER" -> {
-                val mins = payload.int("snoozeMinutes") ?: 15
-                _actionStatusBanner.value = confirmMessage ?: "Reminder snoozed for $mins minutes."
+                val mins = (payload.int("snoozeMinutes") ?: 15).coerceIn(1, 240)
+                val targetId = payload.str("id")
+                val targetName = payload.str("medicineName") ?: payload.str("name")
+                val rem = if (targetId != null || targetName != null) {
+                    findReminder(targetId, targetName)
+                } else {
+                    repository.scopedReminders.value.firstOrNull { it.enabled }
+                        ?: repository.reminders.value.firstOrNull { it.enabled }
+                } ?: throw IllegalArgumentException("Could not find an active reminder to snooze.")
+                repository.snoozeReminder(rem, mins)
+                _actionStatusBanner.value = confirmMessage ?: "${rem.medicineName} snoozed for $mins minutes."
                 return true
             }
 
@@ -1212,7 +1221,7 @@ class DawaGPTViewModel @Inject constructor(
 
         private fun containsEmergencyRedFlag(text: String): Boolean =
             Regex(
-                "\\b(chest pain|trouble breathing|can't breathe|shortness of breath|overdose|took too many|seizure|unconscious|fainted|severe bleeding|throat swelling|anaphylaxis|suicid|kill myself|end my life|self[- ]harm)\\b",
+                "\\b(chest pain|trouble breathing|can't breathe|shortness of breath|overdose|took too many|seizure|unconscious|fainted|severe bleeding|throat swelling|anaphylaxis|suicid|kill myself|end my life|self[- ]harm|omusaayi|okussa|okuzirika|damu|kupumua|kuzimia)\\b",
                 RegexOption.IGNORE_CASE,
             ).containsMatchIn(text)
 

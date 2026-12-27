@@ -126,10 +126,19 @@ export function enqueueOp(
       return newOp;
     }
   } else if (op.type.startsWith("update-")) {
-    // Keep only the latest update op for the same docId
-    filtered = queue.filter(
-      (existing) => !(existing.docId === op.docId && existing.type === op.type)
+    // Deep-merge partial updates for the same docId/collection/userId so earlier offline field edits aren't lost
+    const existingIdx = filtered.findIndex(
+      (existing) =>
+        existing.docId === op.docId &&
+        existing.collection === op.collection &&
+        existing.type === op.type &&
+        existing.userId === op.userId
     );
+    if (existingIdx !== -1) {
+      const prev = filtered[existingIdx];
+      newOp.data = { ...(prev.data || {}), ...(op.data || {}) };
+      filtered.splice(existingIdx, 1);
+    }
   }
 
   filtered.push(newOp);

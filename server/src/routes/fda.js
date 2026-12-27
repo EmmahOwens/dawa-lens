@@ -200,44 +200,62 @@ router.post('/check-safety', protect, fdaLimiter, async (req, res, next) => {
     const allergenAlerts = [];
     const recalls = [];
 
-    // Evaluate each medication
-    for (const med of medications) {
-      const medName = med.name || med.genericName;
-      if (!medName || typeof medName !== 'string') continue;
-      const sanitizedName = medName.trim().slice(0, 100);
+    // Evaluate each medication with bounded concurrency (batches of 4)
+    const validMeds = medications
+      .map((med) => {
+        const medName = med.name || med.genericName;
+        if (!medName || typeof medName !== 'string') return null;
+        return medName.trim().slice(0, 100);
+      })
+      .filter(Boolean);
 
-      const label = await openFdaService.fetchDrugLabel(sanitizedName);
-      if (label) {
-        if (label.boxedWarning) {
-          boxedWarnings.push({
-            drugName: sanitizedName,
-            warning: label.boxedWarning,
-          });
+    const BATCH_SIZE = 4;
+    for (let i = 0; i < validMeds.length; i += BATCH_SIZE) {
+      const batch = validMeds.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(async (sanitizedName) => {
+          const [label, medRecalls] = await Promise.all([
+            openFdaService.fetchDrugLabel(sanitizedName),
+            openFdaService.fetchDrugRecalls(sanitizedName),
+          ]);
+          return { sanitizedName, label, medRecalls };
+        })
+      );
+
+      for (const settled of results) {
+        if (settled.status !== 'fulfilled') continue;
+        const { sanitizedName, label, medRecalls } = settled.value;
+        if (label) {
+          if (label.boxedWarning) {
+            boxedWarnings.push({
+              drugName: sanitizedName,
+              warning: label.boxedWarning,
+            });
+          }
+
+          const medAllergens = openFdaService.checkAllergenConflicts(label, patientContext.allergies || []);
+          if (medAllergens.length > 0) {
+            allergenAlerts.push({
+              drugName: sanitizedName,
+              conflicts: medAllergens,
+            });
+          }
+
+          const medContras = openFdaService.checkContraindicationConflicts(label, patientContext.conditions || []);
+          if (medContras.length > 0) {
+            contraindicationAlerts.push({
+              drugName: sanitizedName,
+              conflicts: medContras,
+            });
+          }
         }
 
-        const medAllergens = openFdaService.checkAllergenConflicts(label, patientContext.allergies || []);
-        if (medAllergens.length > 0) {
-          allergenAlerts.push({
+        if (medRecalls?.hasActiveRecalls) {
+          recalls.push({
             drugName: sanitizedName,
-            conflicts: medAllergens,
+            recalls: medRecalls.recalls,
           });
         }
-
-        const medContras = openFdaService.checkContraindicationConflicts(label, patientContext.conditions || []);
-        if (medContras.length > 0) {
-          contraindicationAlerts.push({
-            drugName: sanitizedName,
-            conflicts: medContras,
-          });
-        }
-      }
-
-      const medRecalls = await openFdaService.fetchDrugRecalls(sanitizedName);
-      if (medRecalls?.hasActiveRecalls) {
-        recalls.push({
-          drugName: sanitizedName,
-          recalls: medRecalls.recalls,
-        });
       }
     }
 

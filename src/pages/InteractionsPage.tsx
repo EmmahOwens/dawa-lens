@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { useApp } from "@/contexts/AppContext";
+import { usePatientScope } from "@/hooks/usePatientScope";
 import { checkInteractions, getRxCUI, getSpellingSuggestions } from "@/services/interactionChecker";
 import { HolisticInteraction, ParsedInteraction } from "@/types/interactions";
 import { isSameDrugSubstance, deduplicateMedicationList } from "@/services/clinicalInteractionsData";
@@ -46,13 +47,9 @@ const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
 
 export default function InteractionsPage() {
   const { medicines, userProfile, patients, selectedPatientId, openDawaGPTWithPrompt } = useApp();
+  const { scopedMedicines: activeMeds } = usePatientScope();
   const [activeTab, setActiveTab] = useState<"cabinet" | "sandbox">("cabinet");
   const { t } = useTranslation();
-
-  // Active medications filtered by selected patient context
-  const activeMeds = selectedPatientId
-    ? medicines.filter(m => m.patientId === selectedPatientId)
-    : medicines;
 
   // Deduplicate active medications so duplicates like Ibuprofen + Ibuprofen are neglected
   const { distinctMedications, neglectedDuplicatesCount } = deduplicateMedicationList(activeMeds);
@@ -289,9 +286,7 @@ Please provide concise, patient-friendly guidance:
   useEffect(() => {
     let isMounted = true;
     const fetchInteractions = async () => {
-      const currentActiveMeds = selectedPatientId
-        ? medicines.filter(m => m.patientId === selectedPatientId)
-        : medicines;
+      const currentActiveMeds = activeMeds;
 
       const { distinctMedications: distinctMeds, neglectedDuplicatesCount: negCount } = deduplicateMedicationList(currentActiveMeds);
       setNeglectedCount(negCount);

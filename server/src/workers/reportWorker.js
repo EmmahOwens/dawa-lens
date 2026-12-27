@@ -54,11 +54,20 @@ export const runWeeklyReports = async () => {
           const medicines = await medicineService.getAllMedicines(userId);
           if (medicines.length === 0) continue;
 
-          const doseLogs = await doseLogService.getDoseLogs(userId, null, 100);
-          const wellnessLogs = await wellnessService.getWellnessLogs(userId, null, 50);
+          const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+          const rawDoseLogs = await doseLogService.getDoseLogs(userId, null, 200);
+          const doseLogs = rawDoseLogs.filter((l) => {
+            const ts = Date.parse(l.actionTime || l.createdAt || '');
+            return Number.isNaN(ts) || ts >= sevenDaysAgoMs;
+          });
+          const rawWellnessLogs = await wellnessService.getWellnessLogs(userId, null);
+          const wellnessLogs = rawWellnessLogs.filter((l) => {
+            const ts = Date.parse(l.timestamp || l.createdAt || '');
+            return Number.isNaN(ts) || ts >= sevenDaysAgoMs;
+          });
 
-          // 2. Generate Insight via AI
-          const insight = await aiService.getWellnessInsight(doseLogs, wellnessLogs, medicines, 'low');
+          // 2. Generate Insight via AI (4th arg = patientContext, 5th arg = priority)
+          const insight = await aiService.getWellnessInsight(doseLogs, wellnessLogs, medicines, null, 'low');
 
           if (insight) {
             // 3. Save to Firestore
@@ -69,13 +78,13 @@ export const runWeeklyReports = async () => {
               type: 'weekly_summary'
             };
 
-            await db.collection('careReports').add(reportData);
+            const reportRef = await db.collection('careReports').add(reportData);
 
             // 4. Notify User
             await sendPushNotification(userId, {
               title: 'Weekly Care Report Ready',
-              body: `Your adherence score was ${insight.correlationScore || 100}%. Tap to see your full clinical summary.`,
-              data: { type: 'report', reportId: userId }
+              body: `Your adherence score was ${insight.correlationScore || 0}%. Tap to see your full clinical summary.`,
+              data: { type: 'report', reportId: reportRef.id }
             });
 
             console.log(`✅ Weekly report generated for user ${userId}`);

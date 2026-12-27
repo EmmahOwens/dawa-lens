@@ -584,9 +584,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             prefs.setRememberMe(remember)
             _bannerMessage.value = if (remember) {
-                "Session persistence enabled."
+                "Account preference saved."
             } else {
-                "Session will sign out when closed."
+                "Remember Account disabled (re-auth preference saved)."
             }
         }
     }
@@ -1047,6 +1047,31 @@ fun SettingsScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                             }
+                        }
+                    }
+
+                    // Full-Screen Alarm Permission (Android 14+ / API 34+)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val canFsi = viewModel.alarmManager.canUseFullScreenIntent()
+                        OutlinedButton(
+                            onClick = { viewModel.alarmManager.openFullScreenIntentSettings() },
+                            shape = DawaShapes.pill,
+                            border = BorderStroke(
+                                1.dp,
+                                if (canFsi) tones.sage.copy(alpha = 0.4f) else tones.ochre.copy(alpha = 0.45f),
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp),
+                        ) {
+                            Text(
+                                text = if (canFsi) "Full-Screen Alerts: Allowed" else "Allow Full-Screen Lock-Screen Alerts",
+                                style = typo.labelMedium,
+                                color = if (canFsi) tones.sage else tones.ochre,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 

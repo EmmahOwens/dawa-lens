@@ -50,26 +50,40 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
             priority = Thread.MAX_PRIORITY
             start()
         }
-        Thread(
-            {
-                runCatching { EngagementQuotesCatalog.loadOtaOverrides(this@DawaLensApplication) }
-                runCatching { WellnessPulseQuoteStore.loadOtaOverrides(this@DawaLensApplication) }
-                runCatching { SpecialDayResolver.loadOtaOverrides(this@DawaLensApplication) }
-                runCatching { DawaGPTContextualSuggestions.loadOtaOverrides(this@DawaLensApplication) }
-                runCatching { EastAfricanDosageParser.loadOtaOverrides(this@DawaLensApplication) }
-            },
-            "dawa-ota-preload",
-        ).start()
+        val um = getSystemService(USER_SERVICE) as? android.os.UserManager
+        val isUnlocked = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+            um?.isUserUnlocked ?: true
+        } else true
+
+        if (isUnlocked) {
+            Thread(
+                {
+                    runCatching { EngagementQuotesCatalog.loadOtaOverrides(this@DawaLensApplication) }
+                    runCatching { WellnessPulseQuoteStore.loadOtaOverrides(this@DawaLensApplication) }
+                    runCatching { SpecialDayResolver.loadOtaOverrides(this@DawaLensApplication) }
+                    runCatching { DawaGPTContextualSuggestions.loadOtaOverrides(this@DawaLensApplication) }
+                    runCatching { EastAfricanDosageParser.loadOtaOverrides(this@DawaLensApplication) }
+                },
+                "dawa-ota-preload",
+            ).start()
+            AlarmReceiver.ensureChannels(this)
+            Thread(
+                {
+                    runCatching {
+                        val hasStoredActive = NativeRecurrenceStore.getReminders(this@DawaLensApplication).any { it.enabled }
+                        NativeAlarmManager(this@DawaLensApplication).scheduleEngagementNotificationsIfStale(
+                            hasActiveReminders = hasStoredActive,
+                            minIntervalMs = 3_600_000L,
+                        )
+                    }
+                },
+                "dawa-alarm-bootstrap",
+            ).start()
+            MissedDoseWorker.enqueuePeriodic(this)
+            CloudSyncWorker.enqueuePeriodic(this)
+            OtaSyncWorker.enqueuePeriodic(this)
+            OtaSyncWorker.enqueueImmediate(this)
+        }
         DawaTelemetry.initialize()
-        AlarmReceiver.ensureChannels(this)
-        val hasStoredActive = NativeRecurrenceStore.getReminders(this).any { it.enabled }
-        NativeAlarmManager(this).scheduleEngagementNotificationsIfStale(
-            hasActiveReminders = hasStoredActive,
-            minIntervalMs = 3_600_000L,
-        )
-        MissedDoseWorker.enqueuePeriodic(this)
-        CloudSyncWorker.enqueuePeriodic(this)
-        OtaSyncWorker.enqueuePeriodic(this)
-        OtaSyncWorker.enqueueImmediate(this)
     }
 }

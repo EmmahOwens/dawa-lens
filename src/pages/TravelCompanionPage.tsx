@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useApp } from "@/contexts/AppContext";
+import { usePatientScope } from "@/hooks/usePatientScope";
 import { 
   Plane, Globe, MapPin, Loader2, Sparkles, AlertCircle, 
   ShieldAlert, Pill, Phone, Activity, Search,
@@ -39,7 +40,8 @@ const container = { hidden: {}, show: { transition: { staggerChildren: 0.1 } } }
 const item = { hidden: { opacity: 0, y: 15 }, show: { opacity: 1, y: 0 } };
 
 export default function TravelCompanionPage() {
-  const { medicines, userProfile } = useApp();
+  const { scopedMedicines: medicines, resolvedPatient } = usePatientScope();
+  const { userProfile } = useApp();
   const { t } = useTranslation();
   const { toast } = useToast();
   const { location: userLocation, status: geoStatus, requestLocation } = useGeolocation();
@@ -333,7 +335,7 @@ export default function TravelCompanionPage() {
                     <div>
                       <p className="editorial-mono text-[9.5px] text-white/50 mb-1">Passenger</p>
                       <h4 className="text-[19px] font-medium tracking-[-0.02em] text-white">
-                        {userProfile?.name || "Member"}
+                        {resolvedPatient?.name || userProfile?.name || "Member"}
                       </h4>
                     </div>
                     <span className="editorial-glass-dark px-3 py-1 rounded-full editorial-mono text-[9.5px] text-emerald-300">

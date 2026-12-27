@@ -54,13 +54,9 @@ object NativeRecurrenceEngine {
 
             when (scheduleType) {
                 "once" -> {
-                    val createdCal = Calendar.getInstance().apply {
-                        timeInMillis = if (reminder.createdAt > 0L) reminder.createdAt else fromMillis
-                    }
-                    val sameDay = dayCal.get(Calendar.ERA) == createdCal.get(Calendar.ERA) &&
-                        dayCal.get(Calendar.YEAR) == createdCal.get(Calendar.YEAR) &&
-                        dayCal.get(Calendar.DAY_OF_YEAR) == createdCal.get(Calendar.DAY_OF_YEAR)
-                    if (!sameDay && dayOffset > 0) continue
+                    // Allow one-time reminders created for later today OR tomorrow morning (dayOffset 0 or 1).
+                    // Reject dates older than yesterday to avoid resurrecting stale historical one-time alarms.
+                    if (dayOffset > 1) continue
                 }
                 "weekly" -> {
                     val targetDays = if (!reminder.repeatDays.isNullOrEmpty()) {

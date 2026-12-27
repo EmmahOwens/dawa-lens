@@ -13,7 +13,7 @@ const router = express.Router();
  * Permitted only in development/test or for authenticated administrators.
  */
 const restrictToAdminOrDev = (req, res, next) => {
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
     return next();
   }
   if (req.user && (req.user.role === 'admin' || req.user.isAdmin === true)) {

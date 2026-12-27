@@ -27,7 +27,7 @@ import javax.crypto.spec.GCMParameterSpec
         UserProfileEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class DawaDatabase : RoomDatabase() {
     abstract fun medicineDao(): MedicineDao
@@ -87,6 +87,9 @@ abstract class DawaDatabase : RoomDatabase() {
             return keyGen.generateKey()
         }
 
+        class KeystoreDecryptionException(message: String, cause: Throwable? = null) :
+            RuntimeException(message, cause)
+
         private fun getOrCreatePassphrase(context: Context): ByteArray {
             val prefs = context.getSharedPreferences(KEY_PREFS, Context.MODE_PRIVATE)
             val wrappedB64 = prefs.getString(PREF_CIPHERTEXT, null)
@@ -94,15 +97,27 @@ abstract class DawaDatabase : RoomDatabase() {
             val key = getOrCreateWrapKey()
 
             if (wrappedB64 != null && ivB64 != null) {
-                runCatching {
-                    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                    cipher.init(
-                        Cipher.DECRYPT_MODE,
-                        key,
-                        GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)),
-                    )
-                    return cipher.doFinal(Base64.decode(wrappedB64, Base64.NO_WRAP))
+                var lastError: Throwable? = null
+                // Retry once on transient AndroidKeyStore daemon hiccups; NEVER overwrite an existing
+                // wrapped passphrase, or the encrypted SQLCipher database becomes permanently unreadable.
+                repeat(2) { attempt ->
+                    val decoded = runCatching {
+                        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                        cipher.init(
+                            Cipher.DECRYPT_MODE,
+                            key,
+                            GCMParameterSpec(128, Base64.decode(ivB64, Base64.NO_WRAP)),
+                        )
+                        cipher.doFinal(Base64.decode(wrappedB64, Base64.NO_WRAP))
+                    }
+                    if (decoded.isSuccess) return decoded.getOrThrow()
+                    lastError = decoded.exceptionOrNull()
+                    if (attempt == 0) Thread.sleep(120L)
                 }
+                throw KeystoreDecryptionException(
+                    "Unable to unwrap SQLCipher passphrase from AndroidKeyStore without risking data loss.",
+                    lastError,
+                )
             }
 
             val rawPassphrase = ByteArray(32).also { SecureRandom().nextBytes(it) }
@@ -112,7 +127,7 @@ abstract class DawaDatabase : RoomDatabase() {
             prefs.edit()
                 .putString(PREF_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP))
                 .putString(PREF_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-                .apply()
+                .commit()
             return rawPassphrase
         }
     }

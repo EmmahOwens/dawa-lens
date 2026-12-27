@@ -951,6 +951,7 @@ fun BatteryOptimizationGateCard(
                                 .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     when {
+                                        !info.notificationsEnabled -> alarmManager.openNotificationSettings()
                                         !info.canExactAlarms -> alarmManager.openExactAlarmSettings()
                                         else -> alarmManager.requestBatteryOptimizationExemption()
                                     }

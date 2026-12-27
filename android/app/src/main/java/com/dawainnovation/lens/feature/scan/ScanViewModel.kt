@@ -77,6 +77,7 @@ data class ScanUiState(
     val errorMessage: String? = null,
     val errorCode: String? = null,
     val savedMedicineName: String? = null,
+    val savedMedicineNames: Set<String> = emptySet(),
     val showSavedToast: Boolean = false,
     val edgeHtrResult: EdgeHtrResult? = null,
 )
@@ -117,7 +118,42 @@ class ScanViewModel @Inject constructor(
         viewModelScope.launch {
             val bmp = withContext(Dispatchers.IO) {
                 runCatching {
-                    appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    // 1. Probe dimensions only (zero pixel allocation) and compute power-of-2 inSampleSize <= 1600px
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    appContext.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, bounds)
+                    }
+                    var sample = 1
+                    val maxDim = max(bounds.outWidth, bounds.outHeight)
+                    while (maxDim / sample > 1600) {
+                        sample *= 2
+                    }
+                    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    val decoded = appContext.contentResolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    } ?: return@runCatching null
+
+                    // 2. Apply EXIF orientation rotation so portrait gallery photos aren't fed sideways to OCR/HTR
+                    val rotationDeg = runCatching {
+                        appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                            val exif = android.media.ExifInterface(stream)
+                            when (exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)) {
+                                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                                else -> 0f
+                            }
+                        } ?: 0f
+                    }.getOrDefault(0f)
+
+                    if (rotationDeg != 0f) {
+                        val m = android.graphics.Matrix().apply { postRotate(rotationDeg) }
+                        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true)
+                        if (rotated !== decoded) decoded.recycle()
+                        rotated
+                    } else {
+                        decoded
+                    }
                 }.getOrNull()
             } ?: return@launch
             _uiState.value = ScanUiState(capturedBitmap = bmp, loading = true)
@@ -423,6 +459,7 @@ class ScanViewModel @Inject constructor(
         }
         val bos = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, quality, bos)
+        if (scaled !== src) scaled.recycle()
         return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -439,7 +476,11 @@ class ScanViewModel @Inject constructor(
                 )
             )
             _uiState.update {
-                it.copy(savedMedicineName = match.name, showSavedToast = true)
+                it.copy(
+                    savedMedicineName = match.name,
+                    savedMedicineNames = it.savedMedicineNames + match.name,
+                    showSavedToast = true,
+                )
             }
             delay(2500L)
             _uiState.update { it.copy(showSavedToast = false) }

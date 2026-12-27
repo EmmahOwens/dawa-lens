@@ -210,12 +210,42 @@ class DawaRepository @Inject constructor(
         _smartScheduleSuggestion.value = null
     }
 
+    suspend fun snoozeReminder(reminder: Reminder, minutes: Int = 15) {
+        val safeMins = minutes.coerceIn(1, 240)
+        alarmManager.scheduleSnoozeReminder(reminder, safeMins)
+        val nowIso = ScheduleLogic.nowIso()
+        val snoozeUntilIso = utcIsoFormat().format(Date(System.currentTimeMillis() + safeMins * 60_000L))
+        val uid = activeCloudUid() ?: "local"
+        val logId = "nlog-snz-${reminder.id.hashCode()}-${System.currentTimeMillis()}"
+        doseLogDao.upsert(
+            DoseLogEntity(
+                id = logId,
+                reminderId = reminder.id,
+                medicineId = reminder.medicineId,
+                medicineName = reminder.medicineName,
+                dose = reminder.dose,
+                scheduledTime = nowIso,
+                actionTime = nowIso,
+                action = "snoozed",
+                isSnoozed = true,
+                snoozeUntil = snoozeUntilIso,
+                patientId = reminder.patientId,
+                userId = uid,
+                idempotencyKey = logId,
+            )
+        )
+    }
+
     fun dismissStreakCelebration() {
         _streakCelebration.value = null
     }
 
     fun activeCloudUid(): String? =
-        _currentUserId.value ?: auth.currentUser?.takeIf { it.isEmailVerified }?.uid
+        if (prefsFlow.value.storageMode == StorageMode.CLOUD) {
+            _currentUserId.value ?: auth.currentUser?.takeIf { it.isEmailVerified }?.uid
+        } else {
+            null
+        }
 
     suspend fun hasPendingOfflineOps(): Boolean = offlineOpDao.getAll().isNotEmpty()
 
@@ -1914,19 +1944,29 @@ class DawaRepository @Inject constructor(
     }
 
     private fun evaluateStreakMilestone(patientId: String?) {
-        val activeRems = reminders.value.filter { it.enabled && (it.patientId ?: "") == (patientId ?: "") }
+        val activeRems = reminders.value.filter { it.enabled && matchesPatientScope(it.patientId, patientId) }
         if (activeRems.isEmpty()) return
 
         val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val cal = java.util.Calendar.getInstance()
-        val scopedLogs = doseLogs.value.filter { (it.patientId ?: "") == (patientId ?: "") && it.action == "taken" }
+        val scopedLogs = doseLogs.value.filter { matchesPatientScope(it.patientId, patientId) && it.action == "taken" }
+        val logDatesByRem = scopedLogs.groupBy({ it.reminderId }, { log ->
+            ScheduleLogic.parseIsoToDate(log.actionTime)?.let { dayFmt.format(it) } ?: log.actionTime.take(10)
+        })
 
         var streak = 0
         for (offset in 0 until 365) {
             val c = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -offset) }
-            val dayKey = dayFmt.format(c.time)
-            val allTakenOnDay = activeRems.all { rem ->
-                scopedLogs.any { log -> log.reminderId == rem.id && log.actionTime.startsWith(dayKey) }
+            val dayDate = c.time
+            val dayKey = dayFmt.format(dayDate)
+            val scheduledToday = activeRems.filter {
+                ScheduleLogic.isReminderScheduledOnDate(it, dayDate, scopedLogs)
+            }
+            if (scheduledToday.isEmpty()) {
+                if (offset == 0) continue else continue
+            }
+            val allTakenOnDay = scheduledToday.all { rem ->
+                logDatesByRem[rem.id]?.contains(dayKey) == true
             }
             if (allTakenOnDay) {
                 streak++
@@ -1968,8 +2008,8 @@ class DawaRepository @Inject constructor(
      * (matching `AppContext.tsx` `syncLocalToCloud`), preserving patient ID remapping and
      * marking duplicate medication conflicts (`isConflict = true`).
      */
-    suspend fun syncLocalToCloud(): Int {
-        val uid = activeCloudUid() ?: return 0
+    suspend fun syncLocalToCloud(): Int = syncMutex.withLock {
+        val uid = activeCloudUid() ?: return@withLock 0
         var syncedCount = 0
         val localPats = patientDao.getAll().filter { it.managedBy == "local" }.map { it.toModel(json) }
         val patientIdMap = mutableMapOf<String, String>()
@@ -1985,15 +2025,24 @@ class DawaRepository @Inject constructor(
             syncedCount++
         }
 
+        // Remap selectedPatientId if the active local patient received a new cloud ID.
+        prefsFlow.value.selectedPatientId?.let { sel ->
+            patientIdMap[sel]?.let { remapped -> prefs.setSelectedPatientId(remapped) }
+        }
+
         val allMeds = medicineDao.getAll().map { it.toModel() }
-        val cloudNames = allMeds.filter { it.userId == uid }.map { it.name.lowercase() }.toMutableSet()
+        val cloudKeys = allMeds
+            .filter { it.userId == uid }
+            .map { "${it.patientId ?: "self"}::${it.name.lowercase()}" }
+            .toMutableSet()
         for (med in allMeds.filter { it.userId == "local" }) {
-            if (cloudNames.contains(med.name.lowercase())) {
-                medicineDao.upsert(MedicineEntity.fromModel(med.copy(isConflict = true, userId = uid)))
+            val mappedPat = normalizePatientId(med.patientId?.let { patientIdMap[it] ?: it })
+            val scopeKey = "${mappedPat ?: "self"}::${med.name.lowercase()}"
+            if (cloudKeys.contains(scopeKey)) {
+                medicineDao.upsert(MedicineEntity.fromModel(med.copy(isConflict = true, userId = uid, patientId = mappedPat)))
                 continue
             }
-            cloudNames += med.name.lowercase()
-            val mappedPat = normalizePatientId(med.patientId?.let { patientIdMap[it] ?: it })
+            cloudKeys += scopeKey
             val migrated = med.copy(userId = uid, patientId = mappedPat)
             medicineDao.upsert(MedicineEntity.fromModel(migrated))
             val map = medicineToFirestoreMap(migrated, uid)
@@ -2112,7 +2161,18 @@ class DawaRepository @Inject constructor(
 
     suspend fun logout() {
         detachFirestoreListeners()
+        // Cancel persisted alarms from Room DB (not only the in-memory StateFlow snapshot).
+        runCatching {
+            reminderDao.getAll().forEach { alarmManager.cancelReminderAlarm(it.id) }
+        }
         reminders.value.forEach { alarmManager.cancelReminderAlarm(it.id) }
+        runCatching {
+            context.stopService(android.content.Intent(context, com.dawainnovation.lens.adherence.AdherenceGuardianService::class.java))
+        }
+        runCatching {
+            context.getSharedPreferences("dawa_refill_notif_dedupe", Context.MODE_PRIVATE).edit().clear().apply()
+            context.getSharedPreferences("dawa_streak_dedupe", Context.MODE_PRIVATE).edit().clear().apply()
+        }
         NativeRecurrenceStore.clearAll(context)
         medicineDao.deleteAll()
         reminderDao.deleteAll()

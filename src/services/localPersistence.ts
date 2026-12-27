@@ -25,7 +25,13 @@ export async function initLocalPersistence(): Promise<void> {
 export const localPersistence = {
   medicines: {
     getAll: async (): Promise<Medicine[]> => {
-      return storage.getItem<Medicine[]>(LOCAL_MEDS_KEY, []);
+      const partKey = getPartitionKey(LOCAL_MEDS_KEY);
+      const partitioned = await storage.getItem<Medicine[]>(partKey, []);
+      if (partitioned && partitioned.length > 0) return partitioned;
+      if (partKey !== LOCAL_MEDS_KEY) {
+        return storage.getItem<Medicine[]>(LOCAL_MEDS_KEY, []);
+      }
+      return [];
     },
     create: async (
       data: Omit<Medicine, "id" | "addedAt"> & { id?: string; addedAt?: string }
@@ -34,16 +40,26 @@ export const localPersistence = {
         data.id ||
         `local-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
       const addedAt = data.addedAt || new Date().toISOString();
-      const all = await storage.getItem<Medicine[]>(LOCAL_MEDS_KEY, []);
+      const key = getPartitionKey(LOCAL_MEDS_KEY);
+      const all = await storage.getItem<Medicine[]>(key, []);
       const newItem: Medicine = { ...data, id, addedAt };
       all.push(newItem);
-      await storage.setItem(LOCAL_MEDS_KEY, all);
+      await storage.setItem(key, all);
       return newItem;
     },
     update: async (id: string, updates: Partial<Medicine>): Promise<void> => {
       const key = getPartitionKey(LOCAL_MEDS_KEY);
-      const all = await storage.getItem<Medicine[]>(key, []);
-      const idx = all.findIndex((m) => m.id === id);
+      let all = await storage.getItem<Medicine[]>(key, []);
+      let idx = all.findIndex((m) => m.id === id);
+      if (idx === -1 && key !== LOCAL_MEDS_KEY) {
+        // One-time read-through migration from legacy unpartitioned key
+        const legacy = await storage.getItem<Medicine[]>(LOCAL_MEDS_KEY, []);
+        const legacyIdx = legacy.findIndex((m) => m.id === id);
+        if (legacyIdx !== -1) {
+          all = legacy;
+          idx = legacyIdx;
+        }
+      }
       if (idx !== -1) {
         all[idx] = { ...all[idx], ...updates, updatedAt: new Date().toISOString() };
         await storage.setItem(key, all);
@@ -59,29 +75,44 @@ export const localPersistence = {
       }
     },
     replaceAll: async (items: Medicine[]): Promise<void> => {
-      await storage.setItem(LOCAL_MEDS_KEY, items);
+      await storage.setItem(getPartitionKey(LOCAL_MEDS_KEY), items);
     },
   },
 
   reminders: {
     getAll: async (): Promise<Reminder[]> => {
-      return storage.getItem<Reminder[]>(LOCAL_REMS_KEY, []);
+      const partKey = getPartitionKey(LOCAL_REMS_KEY);
+      const partitioned = await storage.getItem<Reminder[]>(partKey, []);
+      if (partitioned && partitioned.length > 0) return partitioned;
+      if (partKey !== LOCAL_REMS_KEY) {
+        return storage.getItem<Reminder[]>(LOCAL_REMS_KEY, []);
+      }
+      return [];
     },
     create: async (
       data: Omit<Reminder, "id" | "createdAt"> & { id?: string; createdAt?: string }
     ): Promise<Reminder> => {
       const id = data.id || `lrem-${Date.now()}`;
       const createdAt = data.createdAt || new Date().toISOString();
-      const all = await storage.getItem<Reminder[]>(LOCAL_REMS_KEY, []);
+      const key = getPartitionKey(LOCAL_REMS_KEY);
+      const all = await storage.getItem<Reminder[]>(key, []);
       const newItem: Reminder = { ...data, id, createdAt };
       all.push(newItem);
-      await storage.setItem(LOCAL_REMS_KEY, all);
+      await storage.setItem(key, all);
       return newItem;
     },
     update: async (id: string, updates: Partial<Reminder>): Promise<void> => {
       const key = getPartitionKey(LOCAL_REMS_KEY);
-      const all = await storage.getItem<Reminder[]>(key, []);
-      const idx = all.findIndex((r) => r.id === id);
+      let all = await storage.getItem<Reminder[]>(key, []);
+      let idx = all.findIndex((r) => r.id === id);
+      if (idx === -1 && key !== LOCAL_REMS_KEY) {
+        const legacy = await storage.getItem<Reminder[]>(LOCAL_REMS_KEY, []);
+        const legacyIdx = legacy.findIndex((r) => r.id === id);
+        if (legacyIdx !== -1) {
+          all = legacy;
+          idx = legacyIdx;
+        }
+      }
       if (idx !== -1) {
         all[idx] = { ...all[idx], ...updates };
         await storage.setItem(key, all);
@@ -97,7 +128,7 @@ export const localPersistence = {
       }
     },
     replaceAll: async (items: Reminder[]): Promise<void> => {
-      await storage.setItem(LOCAL_REMS_KEY, items);
+      await storage.setItem(getPartitionKey(LOCAL_REMS_KEY), items);
     },
   },
 

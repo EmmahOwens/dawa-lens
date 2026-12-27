@@ -76,7 +76,12 @@ fun OnboardingScreen(
     var showDateModal by remember { mutableStateOf(false) }
 
     if (showDateModal) {
-        val pickerState = rememberDatePickerState()
+        val todayMs = System.currentTimeMillis()
+        val pickerState = rememberDatePickerState(
+            selectableDates = object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean = utcTimeMillis <= todayMs
+            }
+        )
         DatePickerDialog(
             onDismissRequest = { showDateModal = false },
             confirmButton = {

@@ -210,12 +210,15 @@ class NativeAppUpdater @Inject constructor(
         }
 
         val expectedSha = release.sha256?.trim()
-        if (!expectedSha.isNullOrEmpty()) {
-            val actualSha = runCatching { computeFileSha256(file) }.getOrNull()
-            if (actualSha == null || !actualSha.equals(expectedSha, ignoreCase = true)) {
-                file.delete()
-                return@withContext null
-            }
+        if (expectedSha.isNullOrEmpty()) {
+            // Fail-closed: never reuse an unverified cached APK without a published SHA-256 digest.
+            file.delete()
+            return@withContext null
+        }
+        val actualSha = runCatching { computeFileSha256(file) }.getOrNull()
+        if (actualSha == null || !actualSha.equals(expectedSha, ignoreCase = true)) {
+            file.delete()
+            return@withContext null
         }
 
         file
@@ -302,12 +305,14 @@ class NativeAppUpdater @Inject constructor(
                 emit(AppUpdateProgress.Verifying)
 
                 val expectedSha = release.sha256?.trim()
-                if (!expectedSha.isNullOrEmpty()) {
-                    val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
-                    if (!actualHex.equals(expectedSha, ignoreCase = true)) {
-                        emit(AppUpdateProgress.Error("Update integrity check (SHA-256) failed. Please retry."))
-                        return@flow
-                    }
+                if (expectedSha.isNullOrEmpty()) {
+                    emit(AppUpdateProgress.Error("Update integrity digest (SHA-256) is missing. Install aborted for security."))
+                    return@flow
+                }
+                val actualHex = digest.digest().joinToString("") { "%02x".format(it) }
+                if (!actualHex.equals(expectedSha, ignoreCase = true)) {
+                    emit(AppUpdateProgress.Error("Update integrity check (SHA-256) failed. Please retry."))
+                    return@flow
                 }
 
                 if (finalFile.exists()) finalFile.delete()

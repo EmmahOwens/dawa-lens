@@ -253,60 +253,8 @@ interface NormalizedMed {
     // Non-fatal
   }
 
-  // 4. OPTIONAL NLM / EXTERNAL API FALLBACK
-  // Only attempt if device is online and distinct items have numeric RxCUIs
-  const isOnline = typeof navigator === "undefined" || navigator.onLine;
-  const validRxcuis = distinctMedications
-    .map((m) => m.rxcui)
-    .filter((id): id is string => !!id && /^\d+$/.test(id.trim()));
-
-  if (isOnline && validRxcuis.length >= 2) {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3500);
-    try {
-      const query = validRxcuis.join("+");
-      const response = await fetch(
-        `${NLM_API_BASE}/interaction/list.json?rxcuis=${query}`,
-        { signal: controller.signal }
-      );
-      clearTimeout(timeoutId);
-      if (response.ok) {
-        const data: InteractionListResponse = await response.json();
-        const groups = data.fullInteractionTypeGroup;
-        if (groups) {
-          for (const group of groups) {
-            for (const type of group.fullInteractionType) {
-              for (const pair of type.interactionPair) {
-                const concept1 = pair.interactionConcept[0]?.minConceptItem;
-                const concept2 = pair.interactionConcept[1]?.minConceptItem;
-
-                if (concept1 && concept2) {
-                  // Neglect self-interactions
-                  if (isSameDrugSubstance(concept1.name, concept2.name)) {
-                    continue;
-                  }
-
-                  const pairKey = [concept1.name.toLowerCase(), concept2.name.toLowerCase()].sort().join("::");
-                  if (!seenPairs.has(pairKey)) {
-                    seenPairs.add(pairKey);
-                    interactions.push({
-                      drug1: concept1.name,
-                      drug2: concept2.name,
-                      severity: pair.severity === "high" ? "high" : "warning",
-                      description: pair.description,
-                    });
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    } catch {
-      clearTimeout(timeoutId);
-      // Offline or API endpoint unavailable — local clinical engine already provided findings
-    }
-  }
+  // Note: NLM permanently discontinued the RxNav Drug Interaction API (/REST/interaction/list.json)
+  // on January 2, 2024. Offline Rust/TS clinical rules + openFDA safety checks serve as authoritative sources.
 
   return interactions;
 }

@@ -51,7 +51,9 @@ object NativeRecurrenceStore {
         return dpContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    fun saveReminders(context: Context, reminders: List<StoredReminder>) {
+    private val lock = Any()
+
+    fun saveReminders(context: Context, reminders: List<StoredReminder>) = synchronized(lock) {
         val prefs = getDeviceProtectedPrefs(context)
         val array = JSONArray()
         for (r in reminders) {
@@ -78,7 +80,7 @@ object NativeRecurrenceStore {
             .apply()
     }
 
-    fun getReminders(context: Context): List<StoredReminder> {
+    fun getReminders(context: Context): List<StoredReminder> = synchronized(lock) {
         val prefs = getDeviceProtectedPrefs(context)
         val jsonStr = prefs.getString(KEY_RECURRENCE_DATA, null) ?: return emptyList()
         val list = mutableListOf<StoredReminder>()
@@ -114,18 +116,18 @@ object NativeRecurrenceStore {
         return list
     }
 
-    fun updateReminderNextTrigger(context: Context, reminderId: String, nextTriggerAtMillis: Long) {
+    fun updateReminderNextTrigger(context: Context, reminderId: String, nextTriggerAtMillis: Long) = synchronized(lock) {
         val updated = getReminders(context).map { r ->
             if (r.id == reminderId) r.copy(lastScheduledTrigger = nextTriggerAtMillis) else r
         }
         saveReminders(context, updated)
     }
 
-    fun removeReminder(context: Context, reminderId: String) {
+    fun removeReminder(context: Context, reminderId: String) = synchronized(lock) {
         saveReminders(context, getReminders(context).filter { it.id != reminderId })
     }
 
-    fun clearAll(context: Context) {
+    fun clearAll(context: Context) = synchronized(lock) {
         getDeviceProtectedPrefs(context).edit().clear().apply()
     }
 }

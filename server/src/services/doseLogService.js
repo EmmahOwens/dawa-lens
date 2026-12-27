@@ -2,6 +2,7 @@ import { db } from '../db.js';
 import AppError from '../utils/AppError.js';
 import { sendPushNotification } from './notificationService.js';
 import * as autonomousService from './autonomousService.js';
+import { assertPatientOwnership } from '../utils/assertPatientOwnership.js';
 import {
   parseReminderTimes,
   findSlotIndexForTime,
@@ -64,6 +65,7 @@ export const createDoseLog = async (data) => {
   ) {
     cleanData.patientId = null;
   }
+  await assertPatientOwnership(cleanData.userId, cleanData.patientId);
 
   // Check idempotency to prevent double logging or duplicate stock decrements
   if (cleanData.idempotencyKey) {
@@ -166,10 +168,20 @@ export const createDoseLog = async (data) => {
 
         if (Math.abs(diffMinutes) >= 1) {
           const times = parseReminderTimes(reminder.time);
-          const slotIndex = findSlotIndexForTime(times, scheduledDate);
+          // Convert JS getTimezoneOffset() (negative east of UTC) or explicit utcOffsetMinutes (positive east of UTC)
+          const utcOffsetMinutes = typeof cleanData.utcOffsetMinutes === 'number'
+            ? cleanData.utcOffsetMinutes
+            : (typeof cleanData.timezoneOffsetMinutes === 'number' ? -cleanData.timezoneOffsetMinutes : 180);
+          const slotIndex = findSlotIndexForTime(times, scheduledDate, utcOffsetMinutes);
 
           if (slotIndex !== -1 && times.length > 0) {
-            const { newTimeStr, hasChanges } = calculateDynamicSchedule(times, slotIndex, actualDate);
+            const { newTimeStr, hasChanges } = calculateDynamicSchedule(
+              times,
+              slotIndex,
+              actualDate,
+              utcOffsetMinutes,
+              cleanData.localTime || null
+            );
 
             if (hasChanges) {
               const originalTime = reminder.time;
@@ -273,8 +285,12 @@ export const deleteDoseLog = async (id, requestingUserId) => {
  * Delete all dose logs belonging to a specific patient (used in cascade delete).
  * Uses batched deletes for atomicity (Firestore batch limit = 500).
  */
-export const deleteDoseLogsByPatient = async (patientId) => {
-  const snapshot = await doseLogsCol.where('patientId', '==', patientId).get();
+export const deleteDoseLogsByPatient = async (patientId, userId = null) => {
+  let query = doseLogsCol.where('patientId', '==', patientId);
+  if (userId) {
+    query = query.where('userId', '==', userId);
+  }
+  const snapshot = await query.get();
   if (snapshot.empty) return;
 
   const batchSize = 400;

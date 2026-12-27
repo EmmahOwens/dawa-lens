@@ -1,6 +1,7 @@
 import { db } from '../db.js';
 import * as autonomousService from './autonomousService.js';
 import AppError from '../utils/AppError.js';
+import { assertPatientOwnership } from '../utils/assertPatientOwnership.js';
 
 const wellnessCol = db.collection('wellnessLogs');
 
@@ -28,6 +29,7 @@ export const getWellnessLogs = async (userId, patientId) => {
 
 export const createWellnessLog = async (data) => {
   const { id, _id, ...rest } = data;
+  await assertPatientOwnership(rest.userId, rest.patientId);
   if (!rest.timestamp) {
     rest.timestamp = new Date().toISOString();
   }

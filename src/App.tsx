@@ -8,7 +8,6 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppProvider, useApp } from "@/contexts/AppContext";
 import { checkMissedDoses } from "@/services/reminderService";
 import AppShell from "@/components/AppShell";
-import { preloadOCRModel } from "@/services/visionService";
 import { deferToIdle } from "@/lib/idleCallback";
 import { initLifecycle, hasNetwork } from "@/lib/appLifecycle";
 import { ThemeProvider } from "@/components/ThemeProvider";
@@ -75,7 +74,6 @@ function OnboardingRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-import { usePatientScope } from "@/hooks/usePatientScope";
 import { useMoodTheme } from "@/hooks/useMoodTheme";
 import { useNativeExperience } from "@/hooks/useNativeExperience";
 
@@ -94,16 +92,18 @@ function DawaGPTRoot() {
 
 const AppContent = () => {
   const {
+    reminders,
+    doseLogs,
     logDose,
     isInitializing,
   } = useApp();
-  const { scopedReminders, scopedDoseLogs } = usePatientScope();
   useMoodTheme();
   useNativeExperience();
   const lastMissedCheckRef = useRef<number>(0);
 
   const runMissedDoseReconciliation = useCallback(() => {
-    if (!scopedReminders.some((r) => r.enabled)) {
+    // Reconcile missed doses across ALL family profiles, not only the currently selected profile
+    if (!reminders.some((r) => r.enabled)) {
       return;
     }
     const now = Date.now();
@@ -112,8 +112,8 @@ const AppContent = () => {
       return;
     }
     lastMissedCheckRef.current = now;
-    checkMissedDoses(scopedReminders, scopedDoseLogs, logDose);
-  }, [scopedReminders, scopedDoseLogs, logDose]);
+    checkMissedDoses(reminders, doseLogs, logDose);
+  }, [reminders, doseLogs, logDose]);
 
   useEffect(() => {
     if (isInitializing) return;
@@ -136,7 +136,7 @@ const AppContent = () => {
       window.removeEventListener("focus", handleVisibilityChange);
       clearInterval(intervalId);
     };
-  }, [scopedReminders, scopedDoseLogs, logDose, isInitializing, runMissedDoseReconciliation]);
+  }, [reminders, doseLogs, logDose, isInitializing, runMissedDoseReconciliation]);
 
   return null;
 };
@@ -152,7 +152,7 @@ const App = () => {
   }, []);
 
   useEffect(() => {
-    deferToIdle(preloadOCRModel);
+    // Do NOT preload ~45MB ONNX/Tesseract ML bundles on startup; ScanPage loads them lazily on entry.
     deferToIdle(() => {
       if (hasNetwork()) {
         warmUpApi();

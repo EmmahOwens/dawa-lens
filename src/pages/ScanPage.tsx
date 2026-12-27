@@ -13,6 +13,8 @@ import { useTranslation } from "react-i18next";
 import PermissionRequest from "@/components/PermissionRequest";
 import { NativeService } from "@/services/nativeService";
 import { EDITORIAL_EASE } from "@/components/editorial/EditorialPrimitives";
+import { preloadOCRModel } from "@/services/visionService";
+import { deferToIdle } from "@/lib/idleCallback";
 
 export default function ScanPage() {
   const navigate = useNavigate();
@@ -24,8 +26,14 @@ export default function ScanPage() {
   const [capturing, setCapturing] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const [flashlightOn, setFlashlightOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
   const [showPermissionModal, setShowPermissionModal] = useState(false);
   const hasFiredRef = useRef(false);
+
+  // Lazy-load OCR/HTR models only when the user actually opens ScanPage
+  useEffect(() => {
+    deferToIdle(preloadOCRModel);
+  }, []);
 
   const scanMode = "text" as const;
 
@@ -80,6 +88,10 @@ export default function ScanPage() {
         video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
       });
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      const caps = track?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+      setTorchSupported(Boolean(caps?.torch));
+      setFlashlightOn(false);
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
@@ -93,6 +105,8 @@ export default function ScanPage() {
 
   const switchCamera = useCallback(() => {
     setStreaming(false);
+    setFlashlightOn(false);
+    setTorchSupported(false);
     setFacingMode((m) => (m === "environment" ? "user" : "environment"));
   }, []);
 
@@ -134,9 +148,11 @@ export default function ScanPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const rawDataUrl = reader.result as string;
+      const dataUrl = await downscaleImage(rawDataUrl);
       navigate("/results", {
-        state: { imageUrl: reader.result as string, mode: scanMode },
+        state: { imageUrl: dataUrl, mode: scanMode },
       });
     };
     reader.readAsDataURL(file);
@@ -167,11 +183,20 @@ export default function ScanPage() {
           <button
             type="button"
             onClick={toggleFlashlight}
-            aria-label={flashlightOn ? "Turn off flashlight" : "Turn on flashlight"}
-            className={`flex items-center justify-center w-11 h-11 rounded-full transition-all active:scale-95 ${
-              flashlightOn
-                ? "bg-white text-[#060709] shadow-[0_0_24px_rgba(255,255,255,0.45)]"
-                : "editorial-glass-dark text-white hover:bg-white/10"
+            disabled={!torchSupported}
+            aria-label={
+              !torchSupported
+                ? "Flashlight unavailable on this camera"
+                : flashlightOn
+                  ? "Turn off flashlight"
+                  : "Turn on flashlight"
+            }
+            className={`flex items-center justify-center w-11 h-11 rounded-full transition-all ${
+              !torchSupported
+                ? "editorial-glass-dark text-white/30 cursor-not-allowed"
+                : flashlightOn
+                  ? "bg-white text-[#060709] shadow-[0_0_24px_rgba(255,255,255,0.45)] active:scale-95"
+                  : "editorial-glass-dark text-white hover:bg-white/10 active:scale-95"
             }`}
           >
             <Zap size={18} set={flashlightOn ? "bold" : "light"} />

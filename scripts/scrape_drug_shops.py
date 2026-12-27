@@ -287,16 +287,25 @@ def parse_drug_shops(html_content: str) -> list:
             else:
                 district = raw_district.strip().title()
 
-            # Column 3: Physical Address
+            # Column 3: Physical Address; Column 4: Premise Reg No
+            # Guard against column-shift rows where a license ID (e.g., NDA/LS/...) lands in address.
             raw_address = cells[3].strip() if len(cells) > 3 else ""
-            address = "" if raw_address in ["\\N", "N/A", "NONE"] else raw_address
-
-            # Column 4: Premise Reg No
             raw_premise = cells[4].strip() if len(cells) > 4 else ""
-            if not raw_premise or raw_premise in ["\\N", "N/A", "NONE"]:
+            if raw_address in ["\\N", "N/A", "NONE"]:
+                raw_address = ""
+            if raw_premise in ["\\N", "N/A", "NONE"]:
+                raw_premise = ""
+            if re.match(r"^NDA/", raw_address, re.IGNORECASE) and not re.match(r"^NDA/", raw_premise, re.IGNORECASE):
+                raw_premise, raw_address = raw_address, ""
+            address = raw_address
+            if not raw_premise:
                 premise_no = f"NDA/DS/{region_name[:2].upper()}/{counter:05d}"
             else:
-                premise_no = raw_premise.strip()
+                premise_no = raw_premise
+
+            # Classify veterinary drug shops separately from human drug shops
+            is_vet = bool(re.search(r"\b(VET|VETERINARY|ANIMAL|LIVESTOCK|AGRO[-\s]?VET)\b", name, re.IGNORECASE))
+            category = "Veterinary" if is_vet else "Human"
 
             # Expiry date (tablepress-724 has column 7 as expiry date)
             expiry_date = "31/12/2026 00:00"
@@ -304,8 +313,8 @@ def parse_drug_shops(html_content: str) -> list:
                 expiry_date = cells[7].strip()
 
             coords = resolve_coords(district)
-            lat_jitter = random.uniform(-0.015, 0.015)
-            lng_jitter = random.uniform(-0.015, 0.015)
+            lat_jitter = random.uniform(-0.006, 0.006)
+            lng_jitter = random.uniform(-0.006, 0.006)
 
             shop = {
                 "id": f"nda-ds-{counter}",
@@ -320,7 +329,7 @@ def parse_drug_shops(html_content: str) -> list:
                 "street": address if ("," in address or "ROAD" in address.upper()) else "",
                 "pharmacist": "Licensed Drug Shop Owner",
                 "psuNo": "",
-                "category": "Human",
+                "category": category,
                 "district": district,
                 "region": region_name,
                 "latitude": round(coords["lat"] + lat_jitter, 6),

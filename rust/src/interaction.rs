@@ -964,13 +964,15 @@ pub fn normalize_drug_string(input: &str) -> String {
         let at_word_start = i == 0 || !is_word_char(bytes[i - 1]);
         if at_word_start {
             // Strip standalone dosage form words like "tablets", "tabs"
-            let rest = &lower[i..];
+            // Compare raw byte slices so multi-byte UTF-8 inputs never panic on char boundaries.
+            let rest = &bytes[i..];
             let mut matched_form_len = None;
             for form in FORM_WORDS {
-                if rest.starts_with(form) {
-                    let after = i + form.len();
+                let fb = form.as_bytes();
+                if rest.starts_with(fb) {
+                    let after = i + fb.len();
                     if after == len || !is_word_char(bytes[after]) {
-                        matched_form_len = Some(form.len());
+                        matched_form_len = Some(fb.len());
                         break;
                     }
                 }
@@ -994,14 +996,15 @@ pub fn normalize_drug_string(input: &str) -> String {
             while j < len && bytes[j].is_ascii_whitespace() {
                 j += 1;
             }
-            let rest = &lower[j..];
+            let rest = &bytes[j..];
             let mut matched_unit_len = None;
             for unit in DOSAGE_UNITS {
-                if rest.starts_with(unit) {
-                    let after_unit = j + unit.len();
+                let ub = unit.as_bytes();
+                if rest.starts_with(ub) {
+                    let after_unit = j + ub.len();
                     let at_word_end = after_unit == len || !is_word_char(bytes[after_unit]);
                     if at_word_end {
-                        matched_unit_len = Some(unit.len());
+                        matched_unit_len = Some(ub.len());
                         break;
                     }
                 }
@@ -1053,7 +1056,17 @@ pub fn resolve_canonical_drug(query: &str) -> Option<&'static ClinicalDrugDef> {
             if normalized == norm_syn {
                 return Some(drug);
             }
-            if raw.contains(syn) || (!norm_syn.is_empty() && normalized.contains(&norm_syn)) {
+            // Guard short synonyms (<= 3 chars, e.g., "asa", "ibu") with word-boundary matching
+            // (preserving hyphenated chemical prefixes like "5-ASA") to prevent false positives
+            // like "Rifabutin" -> Ibuprofen, "Nasal" -> Aspirin, or "Mesalamine 5-ASA" -> Aspirin.
+            let is_short = norm_syn.len() <= 3 || syn.len() <= 3;
+            let matched = if is_short {
+                raw.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                    .any(|tok| !tok.is_empty() && (tok == *syn || tok == norm_syn))
+            } else {
+                raw.contains(syn) || (!norm_syn.is_empty() && normalized.contains(&norm_syn))
+            };
+            if matched {
                 return Some(drug);
             }
         }
@@ -1180,6 +1193,19 @@ mod tests {
         assert_eq!(normalize_drug_string("Ibuprofen 400 mg tablets"), "ibuprofen");
         assert_eq!(normalize_drug_string("Co-trimoxazole 480mg"), "cotrimoxazole");
         assert_eq!(normalize_drug_string("Panadol 500mg tabs"), "panadol");
+        // Multi-byte UTF-8 inputs must not panic on char boundaries
+        assert_eq!(normalize_drug_string("Levothyroxine 50µg"), "levothyroxine50g");
+        assert_eq!(normalize_drug_string("Panadol’s 500mg"), "panadols");
+        assert_eq!(normalize_drug_string("Amoxicillin café 💊"), "amoxicillincaf");
+    }
+
+    #[test]
+    fn test_short_synonym_word_boundary() {
+        assert!(resolve_canonical_drug("Nasal spray").is_none());
+        assert!(resolve_canonical_drug("Rifabutin 150mg").is_none());
+        assert!(resolve_canonical_drug("Mesalamine 5-ASA").is_some_and(|d| d.canonical_id != "aspirin")
+            || resolve_canonical_drug("Mesalamine 5-ASA").is_none());
+        assert_eq!(resolve_canonical_drug("ASA 75mg").map(|d| d.canonical_id), Some("aspirin"));
     }
 
     #[test]

@@ -195,15 +195,24 @@ def main():
     print(f"\n[Report] Saved summary to {REPORT_FILE}")
 
     if not args.dry_run:
+        now_iso = datetime.now(timezone.utc).isoformat()
         pharmacies_data["pharmacies"] = fused_pharmacies
-        pharmacies_data["metadata"]["fusionUpdated"] = datetime.now(timezone.utc).isoformat()
+        pharmacies_data.setdefault("metadata", {})["fusionUpdated"] = now_iso
         with open(PHARMACIES_FILE, "w", encoding="utf-8") as f:
             json.dump(pharmacies_data, f, indent=2)
 
         drug_shops_data["drugShops"] = fused_drug_shops
-        drug_shops_data["metadata"]["fusionUpdated"] = datetime.now(timezone.utc).isoformat()
+        drug_shops_data.setdefault("metadata", {})["fusionUpdated"] = now_iso
         with open(DRUG_SHOPS_FILE, "w", encoding="utf-8") as f:
             json.dump(drug_shops_data, f, indent=2)
+
+        # Keep Android bundled assets synchronized with src/data
+        android_assets_dir = os.path.join(os.path.dirname(PHARMACIES_FILE), "..", "..", "android", "app", "src", "main", "assets", "data")
+        if os.path.isdir(android_assets_dir):
+            import shutil
+            shutil.copy2(PHARMACIES_FILE, os.path.join(android_assets_dir, "ndaPharmacies.json"))
+            shutil.copy2(DRUG_SHOPS_FILE, os.path.join(android_assets_dir, "ndaDrugShops.json"))
+            print(f"[Sync] Copied updated datasets to {android_assets_dir}")
 
         print("[Success] Updated ndaPharmacies.json and ndaDrugShops.json with fused POI metadata.")
     else:

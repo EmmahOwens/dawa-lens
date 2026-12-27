@@ -32,7 +32,12 @@ export const upsertUserProfile = async (uid, data) => {
     'conditions',
     'photoURL',
     'fcmToken',
+    'fcmTokens',
     'fcmUpdatedAt',
+    'age',
+    'displayName',
+    'preferences',
+    'lastLogin',
   ];
   for (const field of allowedFields) {
     if (data[field] !== undefined) {

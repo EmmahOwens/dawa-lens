@@ -131,9 +131,15 @@ class AuthViewModel @Inject constructor(
                         val snap = runCatching {
                             firestore.collection("users").document(user.uid).get().await()
                         }.getOrNull()
-                        val needsOnboarding = snap == null || !snap.exists() ||
-                            snap.getString("dateOfBirth").isNullOrBlank() ||
-                            snap.getString("gender").isNullOrBlank()
+                        val localProfile = repository.userProfile.value
+                        val hasLocalProfile = !localProfile?.dateOfBirth.isNullOrBlank() && !localProfile?.gender.isNullOrBlank()
+                        val needsOnboarding = if (snap == null) {
+                            !hasLocalProfile
+                        } else {
+                            !snap.exists() ||
+                                snap.getString("dateOfBirth").isNullOrBlank() ||
+                                snap.getString("gender").isNullOrBlank()
+                        }
                         _uiState.update { it.copy(loading = false) }
                         onAuthenticated(needsOnboarding)
                     }

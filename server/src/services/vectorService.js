@@ -120,15 +120,11 @@ export const retrieveMedicalKnowledge = async (query, limit = 3) => {
   
   try {
     // 1. Generate 768-dim embedding matching Firestore medical_knowledge index
-    let embedding = await generateGeminiEmbedding(query);
-
-    // If Gemini is not set or failed, try Voyage AI
-    if (!embedding || embedding.length === 0) {
-      embedding = await generateVoyageEmbedding(query);
-    }
+    // Do NOT cross-query a Gemini embedding index with a different vector space (e.g., Voyage).
+    const embedding = await generateGeminiEmbedding(query);
 
     if (!embedding || embedding.length === 0) {
-      console.warn('⚠️ No embedding provider available for query:', query);
+      console.warn('⚠️ Gemini embedding unavailable; skipping vector search to avoid space mismatch.');
       return [];
     }
 

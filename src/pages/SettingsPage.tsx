@@ -684,112 +684,117 @@ export default function SettingsPage() {
                 />
               </div>
 
-              {/* Battery Optimization */}
+              {/* Browser Notifications */}
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div
                     className={`ms-med-tile w-10 h-10 border shrink-0 flex items-center justify-center ${
-                      batteryExempt
+                      typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted"
                         ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400"
                         : "bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400"
                     }`}
                   >
-                    {batteryExempt ? <ShieldCheck size={17} /> : <ShieldAlert size={17} />}
+                    {typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" ? (
+                      <ShieldCheck size={17} />
+                    ) : (
+                      <ShieldAlert size={17} />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-[14px] font-medium text-foreground">Battery Optimization</p>
-                      {batteryExempt !== null && (
-                        <span
-                          className={`text-[9.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
-                            batteryExempt
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                              : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
-                          }`}
-                        >
-                          {batteryExempt ? "Exempt" : "Action Required"}
-                        </span>
-                      )}
+                      <p className="text-[14px] font-medium text-foreground">Browser Notifications</p>
+                      <span
+                        className={`text-[9.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                          typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted"
+                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
+                            : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
+                        }`}
+                      >
+                        {typeof window === "undefined" || !("Notification" in window)
+                          ? "Unsupported"
+                          : Notification.permission === "granted"
+                            ? "Enabled"
+                            : Notification.permission === "denied"
+                              ? "Blocked"
+                              : "Not Enabled"}
+                      </span>
                     </div>
                     <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                      {batteryExempt
-                        ? "Unrestricted · Background alarms & reminders protected"
-                        : "Recommended for reliable delivery during deep sleep"}
+                      Receive dose reminders while this browser tab is open.
                     </p>
                   </div>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isCheckingBattery}
-                  className={`rounded-full h-9 px-4 text-[11.5px] font-medium shrink-0 transition-colors ${
-                    batteryExempt
-                      ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
-                      : "border-amber-500/35 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
-                  }`}
-                  onClick={handleConfigureBattery}
-                >
-                  {isCheckingBattery ? (
-                    <span className="flex items-center gap-1.5">
-                      <RefreshCw size={12} className="animate-spin" />
-                      Checking…
-                    </span>
-                  ) : batteryExempt ? (
-                    "Manage"
-                  ) : (
-                    "Configure"
-                  )}
-                </Button>
+                {typeof window !== "undefined" && "Notification" in window && Notification.permission !== "granted" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="rounded-full h-9 px-4 text-[11.5px] font-medium shrink-0 border-primary/30 text-primary hover:bg-primary/10"
+                    onClick={async () => {
+                      try {
+                        const result = await Notification.requestPermission();
+                        toast({
+                          title: result === "granted" ? "Notifications Enabled" : "Notifications Not Enabled",
+                          description:
+                            result === "granted"
+                              ? "Browser alerts are now active for open tabs."
+                              : "Enable notifications in your browser site settings.",
+                        });
+                      } catch {
+                        // ignore unsupported browser error
+                      }
+                    }}
+                  >
+                    Enable
+                  </Button>
+                )}
               </div>
             </div>
           </div>
         </motion.section>
 
-        {/* 03 / Notification Reliability & Daily Wellness Touchpoints */}
+        {/* 03 / Web Notifications & Offline Status */}
         <motion.section variants={itemVariants} className="ms-med-card p-6 sm:p-7">
           <div className="relative z-[2] space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
                 <EditorialEyebrow
                   index="03"
-                  label="Reliability Telemetry"
+                  label="Web Platform Status"
                   dotColor="bg-primary"
                 />
                 <h2 className="editorial-display text-[22px] font-medium text-foreground">
-                  Notification &amp; Reliability Center
+                  Notifications &amp; Offline Status
                 </h2>
                 <p className="text-[13px] text-muted-foreground">
-                  Keep alarms punctual when the app is closed, locked, or offline.
+                  Browser alerts run while Dawa Lens is open. For lock-screen exact alarms when closed, use the Dawa Lens Android app.
                 </p>
               </div>
-
-              {oemInfo && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary/60 border border-border/70 text-foreground editorial-mono text-[9.5px] shrink-0">
-                  <Smartphone size={11} className="text-primary" />
-                  {oemInfo.isTranssion
-                    ? "Infinix / Tecno"
-                    : oemInfo.isXiaomi
-                    ? "Xiaomi / Redmi"
-                    : oemInfo.isSamsung
-                    ? "Samsung"
-                    : oemInfo.brand || "Android"}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary/60 border border-border/70 text-foreground editorial-mono text-[9.5px] shrink-0">
+                <Smartphone size={11} className="text-primary" />
+                Web App
+              </span>
             </div>
 
-            {/* Calm 4-Column Tabular Telemetry Strip */}
-            <div className="rounded-2xl bg-secondary/35 border border-border/60 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/50 overflow-hidden">
+            <div className="rounded-2xl bg-secondary/35 border border-border/60 grid grid-cols-2 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-border/50 overflow-hidden">
               <div className="p-3.5 sm:p-4">
                 <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      exactAlarmsAllowed ? "bg-emerald-500" : "bg-amber-500"
+                      typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted"
+                        ? "bg-emerald-500"
+                        : "bg-amber-500"
                     }`}
                   />
-                  Exact Alarms
+                  Browser Alerts
                 </span>
-                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
-                  {exactAlarmsAllowed ? "Exact Timing" : "Approximate"}
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block">
+                  {typeof window === "undefined" || !("Notification" in window)
+                    ? "Unavailable"
+                    : Notification.permission === "granted"
+                      ? "Granted"
+                      : Notification.permission === "denied"
+                        ? "Denied"
+                        : "Default"}
                 </span>
               </div>
 
@@ -797,220 +802,63 @@ export default function SettingsPage() {
                 <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      batteryExempt ? "bg-teal-500" : "bg-amber-500"
+                      typeof navigator !== "undefined" && navigator.onLine ? "bg-emerald-500" : "bg-amber-500"
                     }`}
                   />
-                  Battery Doze
+                  Connection
                 </span>
-                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
-                  {batteryExempt ? "Unrestricted" : "Optimized"}
-                </span>
-              </div>
-
-              <div className="p-3.5 sm:p-4">
-                <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                  Guardian Mode
-                </span>
-                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
-                  {guardianActive ? "Active" : "Always On"}
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block">
+                  {typeof navigator !== "undefined" && navigator.onLine ? "Online" : "Offline"}
                 </span>
               </div>
 
               <div className="p-3.5 sm:p-4">
                 <span className="editorial-mono text-[9px] text-muted-foreground flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-                  Offline Engine
+                  Local Cache
                 </span>
-                <span className="text-[13.5px] font-medium text-foreground mt-1 block tabular-nums">
-                  Authoritative
+                <span className="text-[13.5px] font-medium text-foreground mt-1 block">
+                  IndexedDB Active
                 </span>
               </div>
             </div>
 
-            {/* Device Setup Guide Dropdown + Actions */}
-            <div className="rounded-2xl bg-secondary/30 border border-border/60 p-4 space-y-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <div className="flex-1 min-w-0">
-                  <Select
-                    value={selectedOemGuide}
-                    onValueChange={(val) => {
-                      setSelectedOemGuide(val as OemGuideKey);
-                      setShowOemGuidance(true);
-                    }}
-                  >
-                    <SelectTrigger
-                      aria-label="Select device setup guide"
-                      className="h-9 rounded-full bg-background/90 border-border/75 text-[12px] font-medium px-3.5"
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        <Smartphone size={13} className="text-primary shrink-0" />
-                        <SelectValue placeholder="Choose device guide" />
-                      </div>
-                    </SelectTrigger>
-                    <SelectContent className="rounded-2xl">
-                      {(Object.keys(OEM_GUIDE_OPTIONS) as OemGuideKey[]).map((key) => (
-                        <SelectItem key={key} value={key} className="text-[12px] rounded-xl">
-                          {OEM_GUIDE_OPTIONS[key].label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleConfigureAutostart}
-                    className="rounded-full h-9 px-3.5 text-[11.5px] font-medium border-border/80 bg-background/80 hover:bg-background"
-                  >
-                    <ExternalLink size={12} className="mr-1.5 text-amber-600 dark:text-amber-400" />
-                    Auto-Start
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowOemGuidance((prev) => !prev)}
-                    className="rounded-full h-9 px-3 text-[11.5px] font-medium text-muted-foreground hover:text-foreground"
-                  >
-                    <span>{showOemGuidance ? "Hide Guide" : "Show Guide"}</span>
-                    <ChevronDown
-                      size={14}
-                      className={`ml-1 transition-transform duration-200 ${
-                        showOemGuidance ? "rotate-180" : ""
-                      }`}
-                    />
-                  </Button>
-                </div>
-              </div>
-
-              <AnimatePresence initial={false}>
-                {showOemGuidance && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    transition={{ duration: 0.22, ease: EDITORIAL_EASE }}
-                    className="pt-3 border-t border-border/50 space-y-2 overflow-hidden"
-                  >
-                    <p className="text-[12px] font-medium text-foreground">
-                      {activeOemGuide.intro}
-                    </p>
-                    <ol className="list-decimal pl-4 space-y-1.5 text-[11.5px] text-muted-foreground leading-relaxed">
-                      {activeOemGuide.steps.map((step) => (
-                        <li key={step}>{step}</li>
-                      ))}
-                    </ol>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Daily Wellness Touchpoints — Dropdown Previewer */}
-            <div className="rounded-2xl bg-secondary/30 border border-border/60 p-4 space-y-3.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Heart size={15} className="text-rose-500 shrink-0" />
-                  <h3 className="text-[13.5px] font-medium text-foreground truncate">
-                    Active Daily Wellness Reminders
-                  </h3>
-                </div>
-                <span className="editorial-mono text-[9px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
-                  7 Touchpoints
-                </span>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                <div className="flex-1 min-w-0">
-                  <Select
-                    value={selectedTouchpoint}
-                    onValueChange={(val) => setSelectedTouchpoint(val as WellnessTouchpointKey)}
-                  >
-                    <SelectTrigger
-                      aria-label="Select daily wellness reminder"
-                      className="h-9 rounded-full bg-background/90 border-border/75 text-[12px] font-medium px-3.5"
-                    >
-                      <SelectValue placeholder="Choose touchpoint" />
-                    </SelectTrigger>
-                    <SelectContent className="rounded-2xl">
-                      {WELLNESS_TOUCHPOINTS.map((tp) => (
-                        <SelectItem key={tp.key} value={tp.key} className="text-[12px] rounded-xl">
-                          <span className="font-mono text-[10.5px] text-muted-foreground mr-2">
-                            {tp.window}
-                          </span>
-                          <span className="font-medium">{tp.label}</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handlePreviewSelectedTouchpoint}
-                  className="h-9 px-4 text-[11.5px] font-medium rounded-full border-border/80 bg-background/90 hover:bg-background shrink-0"
-                >
-                  <Play size={11} className="mr-1.5 fill-current text-primary" />
-                  Preview Sample
-                </Button>
-              </div>
-
-              <div className="flex items-start gap-2.5 pt-2.5 border-t border-border/50">
-                <div
-                  className={`w-7 h-7 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 ${activeTouchpoint.accentClass}`}
-                >
-                  <ActiveTouchpointIcon size={13} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[12px] font-medium text-foreground">
-                    {activeTouchpoint.window} · {activeTouchpoint.label}
-                  </p>
-                  <p className="text-[11.5px] text-muted-foreground leading-relaxed">
-                    {activeTouchpoint.benefit}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* 10-Second Diagnostic Test Alarm */}
             <div className="p-4 rounded-2xl bg-primary/[0.06] border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <Clock size={14} className="text-primary shrink-0" />
-                  <p className="text-[13.5px] font-medium text-foreground">Alarm Diagnostic Tool</p>
+                  <p className="text-[13.5px] font-medium text-foreground">Test Browser Notification</p>
                 </div>
                 <p className="text-[11.5px] text-muted-foreground mt-0.5">
-                  {testCountdown !== null
-                    ? `Test alarm will ring in ${testCountdown}s — lock your device now.`
-                    : "Schedule a native alarm for 10 seconds, then lock your device to verify delivery."}
+                  Send a sample alert to verify sound and browser permission on this device.
                 </p>
               </div>
-              {testCountdown !== null ? (
-                <span className="inline-flex items-center justify-center rounded-full h-10 px-5 text-[12px] font-semibold bg-amber-500 text-white shrink-0 animate-pulse tabular-nums">
-                  Ringing in {testCountdown}s
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleTestAlarm}
-                  className="ms-roll-pill h-10 pl-5 pr-1.5 rounded-full bg-primary text-primary-foreground text-[12.5px] font-medium gap-3 shrink-0 self-start sm:self-center shadow-sm shadow-primary/20 cursor-pointer"
-                >
-                  <span className="ms-roll-pill__window">
-                    <span className="ms-roll-pill__track">
-                      <span>Test (10s)</span>
-                      <span>Test (10s)</span>
-                    </span>
-                  </span>
-                  <span className="ms-roll-pill__chip bg-white text-primary">
-                    <ArrowRight size={13} />
-                  </span>
-                </button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full h-9 px-4 text-[12px] font-medium border-primary/30 text-primary hover:bg-primary/10 shrink-0"
+                onClick={async () => {
+                  soundService.tryPlayForCategory("medication");
+                  if (typeof window !== "undefined" && "Notification" in window) {
+                    const perm =
+                      Notification.permission === "default"
+                        ? await Notification.requestPermission()
+                        : Notification.permission;
+                    if (perm === "granted") {
+                      new Notification("Dawa Lens Test Alert", {
+                        body: "Browser notifications are working for this tab.",
+                        icon: "/assets/icons/icon-192.webp",
+                      });
+                    }
+                  }
+                  sonnerToast.info("Dawa Lens Test Alert", {
+                    description: "In-app alert chime and toast triggered successfully.",
+                  });
+                }}
+              >
+                Send Test Alert
+              </Button>
             </div>
           </div>
         </motion.section>

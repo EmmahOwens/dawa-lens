@@ -1,6 +1,7 @@
 import express from 'express';
 import * as userService from '../services/userService.js';
 import { protect, restrictToOwner } from '../middleware/authMiddleware.js';
+import { authLimiter } from '../middleware/rateLimiter.js';
 import { validate } from '../middleware/validateMiddleware.js';
 import { getUserSchema, upsertUserSchema } from '../validations/userValidation.js';
 import AppError from '../utils/AppError.js';
@@ -8,7 +9,7 @@ import AppError from '../utils/AppError.js';
 const router = express.Router();
 
 // GET user profile
-router.get('/:uid', protect, validate(getUserSchema), restrictToOwner, async (req, res, next) => {
+router.get('/:uid', protect, authLimiter, validate(getUserSchema), restrictToOwner, async (req, res, next) => {
   try {
     const profile = await userService.getUserProfile(req.params.uid);
     if (!profile) {
@@ -21,7 +22,7 @@ router.get('/:uid', protect, validate(getUserSchema), restrictToOwner, async (re
 });
 
 // POST update/create user profile
-router.post('/', protect, validate(upsertUserSchema), restrictToOwner, async (req, res, next) => {
+router.post('/', protect, authLimiter, validate(upsertUserSchema), restrictToOwner, async (req, res, next) => {
   try {
     const { uid } = req.body;
     const profile = await userService.upsertUserProfile(uid, req.body);

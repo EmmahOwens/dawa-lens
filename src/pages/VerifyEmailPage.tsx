@@ -21,7 +21,7 @@ export default function VerifyEmailPage() {
 
     const verify = async () => {
       try {
-        const res = await fetch(`http://localhost:5000/api/v1/auth/verify/${token}`);
+        const res = await fetch(`${import.meta.env.VITE_API_URL || "https://dawa-lens.onrender.com/api/v1"}/auth/verify/${encodeURIComponent(token)}`);
         const data = await res.json();
         if (res.ok) {
           setStatus("success");

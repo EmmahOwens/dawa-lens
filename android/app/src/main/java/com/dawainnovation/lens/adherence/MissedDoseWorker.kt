@@ -98,7 +98,8 @@ class MissedDoseWorker @AssistedInject constructor(
             val linkedMed = remModel.medicineId?.takeIf { it.isNotBlank() }?.let { medId ->
                 medicines.find { it.id == medId }
             } ?: medicines.find {
-                it.name.trim().equals(remModel.medicineName.trim(), ignoreCase = true)
+                it.name.trim().equals(remModel.medicineName.trim(), ignoreCase = true) &&
+                    it.patientId == remModel.patientId
             }
             if (linkedMed?.currentQuantity != null && linkedMed.currentQuantity <= 0.0) {
                 continue
@@ -111,7 +112,10 @@ class MissedDoseWorker @AssistedInject constructor(
                 ?.takeIf { it.isNotBlank() && it != "null" && it != "undefined" && it != "host" }
 
             for (slot in slots) {
-                val (h, m) = slot.split(":").map { it.toInt() }
+                val parts = slot.split(":")
+                val h = parts.getOrNull(0)?.toIntOrNull() ?: continue
+                val m = parts.getOrNull(1)?.toIntOrNull() ?: continue
+                if (h !in 0..23 || m !in 0..59) continue
                 for (dayOffset in listOf(-1, 0)) {
                     val cal = Calendar.getInstance().apply {
                         add(Calendar.DAY_OF_YEAR, dayOffset)
@@ -227,7 +231,7 @@ class MissedDoseWorker @AssistedInject constructor(
                             .setPriority(NotificationCompat.PRIORITY_HIGH)
                             .setAutoCancel(true)
                             .build()
-                        nm.notify(abs(missedId.hashCode()), notif)
+                        nm.notify(missedId.hashCode() and 0x7FFFFFFF, notif)
                     }
                 }
             }

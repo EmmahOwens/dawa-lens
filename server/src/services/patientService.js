@@ -86,11 +86,13 @@ export const deletePatient = async (id, requestingUserId) => {
     }
   }
 
-  // Run cascade deletions in parallel
+  // Run cascade deletions in parallel (scoped to requestingUserId when present)
   await Promise.all([
-    deleteRemindersByPatient(id),
-    deleteMedicinesByPatient(id),
-    deleteDoseLogsByPatient(id),
+    deleteRemindersByPatient(id, requestingUserId),
+    deleteMedicinesByPatient(id, requestingUserId),
+    deleteDoseLogsByPatient(id, requestingUserId),
+    deleteCollectionByPatient('wellnessLogs', id, requestingUserId),
+    deleteCollectionByPatient('scheduleAuditLogs', id, requestingUserId),
   ]);
 
   // Delete the patient profile itself
@@ -99,11 +101,14 @@ export const deletePatient = async (id, requestingUserId) => {
 };
 
 /**
- * Delete all medicines belonging to a specific patient.
- * Uses batched deletes for atomicity.
+ * Delete all docs in a collection belonging to a specific patient & optional owner.
  */
-async function deleteMedicinesByPatient(patientId) {
-  const snapshot = await medicinesCol.where('patientId', '==', patientId).get();
+async function deleteCollectionByPatient(collectionName, patientId, userId = null) {
+  let query = db.collection(collectionName).where('patientId', '==', patientId);
+  if (userId) {
+    query = query.where('userId', '==', userId);
+  }
+  const snapshot = await query.get();
   if (snapshot.empty) return;
 
   const batchSize = 400;
@@ -122,4 +127,12 @@ async function deleteMedicinesByPatient(patientId) {
   if (count % batchSize !== 0) {
     await batch.commit();
   }
+}
+
+/**
+ * Delete all medicines belonging to a specific patient.
+ * Uses batched deletes for atomicity.
+ */
+async function deleteMedicinesByPatient(patientId, userId = null) {
+  return deleteCollectionByPatient('medicines', patientId, userId);
 }

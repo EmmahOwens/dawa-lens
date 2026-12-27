@@ -231,7 +231,7 @@ export const fetchDrugLabel = async (drugName) => {
   }
 
   for (const term of searchTerms) {
-    const searchQuery = `openfda.brand_name:"${term}"+openfda.generic_name:"${term}"+openfda.substance_name:"${term}"`;
+    const searchQuery = `openfda.brand_name:"${term}" openfda.generic_name:"${term}" openfda.substance_name:"${term}"`;
     const data = await makeOpenFdaRequest('/drug/label.json', { search: searchQuery, limit: 1 });
     if (data?.results?.[0]) {
       return mapFdaLabelResult(data.results[0], concept, drugName, term);
@@ -241,7 +241,7 @@ export const fetchDrugLabel = async (drugName) => {
   try {
     const fallbackTerm = concept?.canonicalName || drugName;
     const fallbackData = await makeOpenFdaRequest('/drug/label.json', {
-      search: `"${encodeURIComponent(fallbackTerm)}"`,
+      search: `"${fallbackTerm}"`,
       limit: 1,
     });
     if (fallbackData?.results?.[0]) {
@@ -261,7 +261,7 @@ export const fetchNdcData = async (drugName) => {
 
   for (const term of searchTerms) {
     const data = await makeOpenFdaRequest('/drug/ndc.json', {
-      search: `brand_name:"${term}"+generic_name:"${term}"+active_ingredients.name:"${term}"`,
+      search: `brand_name:"${term}" generic_name:"${term}" active_ingredients.name:"${term}"`,
       limit: 5,
     });
 
@@ -303,9 +303,9 @@ export const fetchAdverseEvents = async (drugName, options = {}) => {
   const { concept, searchTerms } = await getEnrichedSearchTerms(drugName);
   const primaryTerm = concept?.canonicalName || searchTerms[0] || drugName;
 
-  let searchFilter = `patient.drug.medicinalproduct:"${primaryTerm}"+patient.drug.openfda.generic_name:"${primaryTerm}"`;
-  if (ageGroup) searchFilter += `+AND+patient.patientagegroup:${ageGroup}`;
-  if (sex) searchFilter += `+AND+patient.patientsex:${sex}`;
+  let searchFilter = `(patient.drug.medicinalproduct:"${primaryTerm}" patient.drug.openfda.generic_name:"${primaryTerm}")`;
+  if (ageGroup) searchFilter += ` AND patient.patientagegroup:${ageGroup}`;
+  if (sex) searchFilter += ` AND patient.patientsex:${sex}`;
 
   const data = await makeOpenFdaRequest('/drug/event.json', {
     search: searchFilter,
@@ -314,20 +314,21 @@ export const fetchAdverseEvents = async (drugName, options = {}) => {
   });
 
   if (data?.results?.length > 0) {
-    const totalReports = data.results.reduce((sum, item) => sum + (item.count || 0), 0);
+    const top10Total = data.results.reduce((sum, item) => sum + (item.count || 0), 0);
     const topReactions = data.results.slice(0, 8).map((item) => ({
       reaction: item.term,
       count: item.count,
-      percentage: totalReports > 0 ? Math.round((item.count / totalReports) * 100) : 0,
+      // Share among top 10 reported reaction terms (not total adverse events overall)
+      shareOfTopReactionsPct: top10Total > 0 ? Math.round((item.count / top10Total) * 100) : 0,
     }));
 
     return {
       drugName,
       canonicalName: primaryTerm,
-      totalSampleReports: totalReports,
+      totalSampleReports: top10Total,
       topReactions,
       disclaimer:
-        'Adverse event reporting is voluntary and unverified. These signals represent reported experiences, not established causal proof.',
+        'Adverse event reporting is voluntary and unverified. Shares reflect proportions among the top 10 reported reaction terms, not incidence rates.',
     };
   }
 
@@ -341,7 +342,7 @@ export const fetchDrugRecalls = async (drugName) => {
 
   for (const term of searchTerms) {
     const data = await makeOpenFdaRequest('/drug/enforcement.json', {
-      search: `openfda.generic_name:"${term}"+openfda.brand_name:"${term}"+product_description:"${term}"`,
+      search: `openfda.generic_name:"${term}" openfda.brand_name:"${term}" product_description:"${term}"`,
       limit: 5,
     });
 
@@ -373,7 +374,7 @@ const fetchDrugApprovals = async (drugName) => {
 
   for (const term of searchTerms) {
     const data = await makeOpenFdaRequest('/drug/drugsfda.json', {
-      search: `openfda.generic_name:"${term}"+openfda.brand_name:"${term}"+products.brand_name:"${term}"`,
+      search: `openfda.generic_name:"${term}" openfda.brand_name:"${term}" products.brand_name:"${term}"`,
       limit: 3,
     });
 
@@ -424,6 +425,29 @@ const ALLERGY_EXCIPIENT_RULES = [
   }
 ];
 
+const NEGATION_PATTERN = /\b(?:free|without|no|not\s+(?:indicated|associated|contraindicated)|absent)\b/i;
+
+function hasUnnegatedMatch(text, term) {
+  if (!text || !term) return false;
+  let idx = text.indexOf(term);
+  while (idx !== -1) {
+    const start = Math.max(0, idx - 25);
+    const end = Math.min(text.length, idx + term.length + 25);
+    const prefix = text.slice(start, idx);
+    const suffix = text.slice(idx + term.length, end);
+    const isNegatedSuffix = /^\s*[-–]?\s*free\b/i.test(suffix) || /^\s*(?:not\s+(?:indicated|associated|contraindicated)|absent)\b/i.test(suffix);
+    const hasExplicitNegation = /\bnot\s+(?:indicated|associated|contraindicated)\b/i.test(prefix);
+    const isNegatedPrefix = hasExplicitNegation || (
+      NEGATION_PATTERN.test(prefix) && !/\b(?:warnings?|caution|avoid|contraindicated)\b/i.test(prefix)
+    );
+    if (!isNegatedPrefix && !isNegatedSuffix) {
+      return true;
+    }
+    idx = text.indexOf(term, idx + term.length);
+  }
+  return false;
+}
+
 export const checkAllergenConflicts = (label, patientAllergies = []) => {
   if (!patientAllergies?.length || !label) return [];
 
@@ -435,7 +459,7 @@ export const checkAllergenConflicts = (label, patientAllergies = []) => {
     const cleanAllergy = allergy.trim().toLowerCase();
     if (!cleanAllergy) continue;
 
-    if (fullText.includes(cleanAllergy)) {
+    if (hasUnnegatedMatch(fullText, cleanAllergy)) {
       conflicts.push({
         allergy,
         severity: 'high',
@@ -445,7 +469,7 @@ export const checkAllergenConflicts = (label, patientAllergies = []) => {
     }
 
     const rule = ALLERGY_EXCIPIENT_RULES.find(
-      (r) => cleanAllergy === r.key && r.triggers.some((t) => fullText.includes(t))
+      (r) => cleanAllergy === r.key && r.triggers.some((t) => hasUnnegatedMatch(fullText, t))
     );
     if (rule) {
       conflicts.push({ allergy, severity: rule.severity, detail: rule.detail });
@@ -488,7 +512,7 @@ export const checkContraindicationConflicts = (label, patientConditions = []) =>
     const cleanCond = cond.trim().toLowerCase();
     if (!cleanCond) continue;
 
-    if (contraText.includes(cleanCond)) {
+    if (hasUnnegatedMatch(contraText, cleanCond)) {
       conflicts.push({
         condition: cond,
         severity: 'critical',
@@ -498,7 +522,7 @@ export const checkContraindicationConflicts = (label, patientConditions = []) =>
     }
 
     const rule = CONTRAINDICATION_RULES.find(
-      (r) => r.condTriggers.some((ct) => cleanCond.includes(ct)) && r.labelTriggers.some((lt) => contraText.includes(lt))
+      (r) => r.condTriggers.some((ct) => cleanCond.includes(ct)) && r.labelTriggers.some((lt) => hasUnnegatedMatch(contraText, lt))
     );
     if (rule) {
       conflicts.push({ condition: cond, severity: 'high', detail: rule.detail });

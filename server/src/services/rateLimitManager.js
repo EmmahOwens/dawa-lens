@@ -412,6 +412,17 @@ class RateLimitManager {
       const isReasoning = typeof modelKey === 'string' && (modelKey.includes('120b') || modelKey.includes('70b') || modelKey.includes('scout') || modelKey.includes('qwen') || modelKey.includes('8b'));
       const estimatedTokens = this.estimateTokens(messages, isReasoning);
 
+      // Fail immediately if a single request can never fit inside the provider's TPM budget
+      // (prevents requests from hanging in queue forever when failFast=false).
+      const cfg = this.configs[modelKey];
+      if (cfg && estimatedTokens > cfg.tpm) {
+        const err = new Error(`Estimated tokens (${estimatedTokens}) exceed TPM limit (${cfg.tpm}) for ${modelKey}`);
+        err.status = 413;
+        err.code = 'TOKENS_EXCEED_PROVIDER_LIMIT';
+        err.isRateLimit = true;
+        return reject(err);
+      }
+
       if (failFast) {
         const decision = this.canMakeRequest(modelKey, estimatedTokens);
         if (!decision.allowed) {

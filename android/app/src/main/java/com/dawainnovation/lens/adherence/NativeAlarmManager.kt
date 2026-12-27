@@ -165,6 +165,21 @@ class NativeAlarmManager @Inject constructor(
         runCatching { context.startActivity(intent) }
     }
 
+    fun openNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:${context.packageName}")
+            }
+        }.apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     fun getReliabilityInfo(): OemReliabilityInfo {
         val brand = Build.BRAND.orEmpty()
         val mfg = Build.MANUFACTURER.orEmpty()
@@ -203,7 +218,10 @@ class NativeAlarmManager @Inject constructor(
         if (medicines.isEmpty()) return false
         val med = rem.medicineId?.takeIf { it.isNotBlank() }?.let { id ->
             medicines.find { it.id == id }
-        } ?: medicines.find { it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true) }
+        } ?: medicines.find {
+            it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true) &&
+                it.patientId == rem.patientId
+        }
         return med?.currentQuantity != null && med.currentQuantity <= 0.0
     }
 
@@ -758,6 +776,31 @@ class NativeAlarmManager @Inject constructor(
             body = body,
             extra = extra,
             highPriority = true,
+        )
+    }
+
+    fun scheduleSnoozeReminder(rem: Reminder, minutes: Int = 15) {
+        val am = alarmManager ?: return
+        val safeMins = minutes.coerceIn(1, 240)
+        val triggerAt = System.currentTimeMillis() + safeMins * 60_000L
+        val id = safeNotificationId("snooze_${rem.id}", fallback = 880_456)
+        val extra = JSONObject().apply {
+            put("type", "reminder")
+            put("reminderId", rem.id)
+            put("medicineName", rem.medicineName)
+            put("dose", rem.dose)
+            put("scheduledTime", triggerAt.toString())
+            if (rem.patientId != null) put("patientId", rem.patientId)
+            if (!rem.patientName.isNullOrBlank()) put("patientName", rem.patientName)
+        }.toString()
+        scheduleAlarmInternal(
+            am = am,
+            id = id,
+            triggerAtMillis = triggerAt,
+            title = "Snoozed Reminder: ${rem.medicineName}",
+            body = if (rem.dose.isNotBlank()) "Dose: ${rem.dose} (snoozed ${safeMins}m)" else "Time for your snoozed dose.",
+            extra = extra,
+            canExact = canScheduleExactAlarms(),
         )
     }
 

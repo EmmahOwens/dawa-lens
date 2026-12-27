@@ -180,7 +180,8 @@ class AlarmReceiver : BroadcastReceiver() {
                             runCatching { db.medicineDao().getById(medId) }.getOrNull()
                         } ?: runCatching {
                             db.medicineDao().getAll().find {
-                                it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true)
+                                it.name.trim().equals(rem.medicineName.trim(), ignoreCase = true) &&
+                                    it.patientId == rem.patientId
                             }
                         }.getOrNull()
                         med?.currentQuantity != null && med.currentQuantity <= 0.0
@@ -266,9 +267,10 @@ class AlarmReceiver : BroadcastReceiver() {
                     if (patientId != null) putExtra("patientId", patientId)
                     putExtra("extra", extraStr)
                 }
+                val safeReqCode = ((notificationId and 0x0FFFFFFF) % 100_000_000) * 10 + reqOffset
                 return PendingIntent.getBroadcast(
                     context,
-                    notificationId * 10 + reqOffset,
+                    safeReqCode,
                     ai,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )

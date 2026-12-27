@@ -44,11 +44,14 @@ class OtaSyncManager @Inject constructor(
 ) {
     private val syncMutex = Mutex()
 
-    // Dedicated client without FirebaseAuthInterceptor so public OTA requests stay isolated.
+    // Dedicated client without FirebaseAuthInterceptor; disable automatic redirects so
+    // redirect destinations are validated against OtaPolicy.isAllowedAssetUrl().
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .build()
 
     private val prefs by lazy {
@@ -67,6 +70,21 @@ class OtaSyncManager @Inject constructor(
                 return@withContext OtaSyncResult.SkippedCooldown
             }
 
+            // Clear stale OTA overrides whenever the APK VERSION_CODE upgrades so newer bundled
+            // assets aren't shadowed by an older OTA download.
+            val lastVersionCode = prefs.getInt("last_app_version_code", -1)
+            if (lastVersionCode != BuildConfig.VERSION_CODE) {
+                runCatching {
+                    val otaDir = java.io.File(context.filesDir, "ota_assets")
+                    if (otaDir.exists()) otaDir.deleteRecursively()
+                }
+                context.getSharedPreferences("dawa_ota_assets_v1", Context.MODE_PRIVATE).edit().clear().apply()
+                prefs.edit()
+                    .putInt("last_app_version_code", BuildConfig.VERSION_CODE)
+                    .remove(KEY_MANIFEST_ETAG)
+                    .apply()
+            }
+
             val manifestUrl = "${BuildConfig.API_BASE_URL.trimEnd('/')}/ota/manifest"
             val reqBuilder = Request.Builder().url(manifestUrl).get()
             if (!force) {
@@ -75,6 +93,7 @@ class OtaSyncManager @Inject constructor(
                 }
             }
 
+            var candidateEtag: String? = null
             val manifest = httpClient.newCall(reqBuilder.build()).execute().use { response ->
                 when {
                     response.code == 304 -> {
@@ -87,14 +106,8 @@ class OtaSyncManager @Inject constructor(
                     else -> {
                         val body = response.body?.string().orEmpty()
                         val decoded = json.decodeFromString<OtaManifest>(body)
-                        val newEtag = response.header("ETag")
+                        candidateEtag = response.header("ETag")
                             ?: decoded.manifestHash.takeIf { it.isNotBlank() }?.let { "\"$it\"" }
-                        prefs.edit()
-                            .putLong(KEY_LAST_CHECKED_MS, now)
-                            .apply {
-                                if (!newEtag.isNullOrBlank()) putString(KEY_MANIFEST_ETAG, newEtag)
-                            }
-                            .apply()
                         decoded
                     }
                 }
@@ -104,6 +117,7 @@ class OtaSyncManager @Inject constructor(
             val updatedKeys = mutableListOf<String>()
             val wifiOnlyForModels = manifest.config.features.otaModelAutoDownloadOnWifiOnly
             val unmetered = isUnmeteredNetwork()
+            var allEligibleSucceeded = true
 
             for (asset in manifest.assets) {
                 if (!OtaPolicy.isCompatibleWithAppVersion(asset.minAppVersion, BuildConfig.VERSION_NAME)) {
@@ -120,14 +134,28 @@ class OtaSyncManager @Inject constructor(
                     continue
                 }
                 if (asset.wifiOnly && !allowMeteredForModels && wifiOnlyForModels && !unmetered) {
+                    allEligibleSucceeded = false
                     continue
                 }
 
                 val committed = downloadAndCommit(asset)
                 if (committed) {
                     updatedKeys += asset.key
+                } else {
+                    allEligibleSucceeded = false
                 }
             }
+
+            // Persist manifest ETag ONLY when all eligible assets succeeded so skipped/failed
+            // assets (e.g., wifiOnly on cellular) are retried on the next sync.
+            prefs.edit()
+                .putLong(KEY_LAST_CHECKED_MS, now)
+                .apply {
+                    if (allEligibleSucceeded && !candidateEtag.isNullOrBlank()) {
+                        putString(KEY_MANIFEST_ETAG, candidateEtag)
+                    }
+                }
+                .apply()
 
             invalidateUpdatedCaches(updatedKeys)
 
@@ -146,12 +174,26 @@ class OtaSyncManager @Inject constructor(
 
     private fun downloadAndCommit(asset: OtaAssetDescriptor): Boolean {
         return runCatching {
-            val request = Request.Builder().url(asset.url).get().build()
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@use false
-                val stream = response.body?.byteStream() ?: return@use false
-                OtaAssetStore.stageAndCommitAsset(context, asset, stream)
+            var currentUrl = asset.url
+            var redirects = 0
+            while (redirects < 5) {
+                if (!OtaPolicy.isAllowedAssetUrl(currentUrl, BuildConfig.API_BASE_URL, BuildConfig.DEBUG)) {
+                    return@runCatching false
+                }
+                val request = Request.Builder().url(currentUrl).get().build()
+                httpClient.newCall(request).execute().use { response ->
+                    if (response.code in 301..308) {
+                        val location = response.header("Location") ?: return@runCatching false
+                        currentUrl = response.request.url.resolve(location)?.toString() ?: return@runCatching false
+                        redirects++
+                    } else {
+                        if (!response.isSuccessful) return@runCatching false
+                        val stream = response.body?.byteStream() ?: return@runCatching false
+                        return@runCatching OtaAssetStore.stageAndCommitAsset(context, asset, stream)
+                    }
+                }
             }
+            false
         }.onFailure { err ->
             DawaTelemetry.recordNonFatal("ota_asset_download_${asset.key}", err)
         }.getOrDefault(false)

@@ -89,6 +89,7 @@ class CapacitorUpgradeMigrator @Inject constructor(
 
         // 2. Migrate legacy `NativeSqlitePlugin` database (`dawa_lens.db`) into encrypted SQLCipher
         val legacyDbFile = context.getDatabasePath(LEGACY_DB_NAME)
+        var sqliteMigrationSucceeded = !legacyDbFile.exists()
         if (legacyDbFile.exists()) {
             runCatching {
                 SQLiteDatabase.openDatabase(
@@ -134,10 +135,13 @@ class CapacitorUpgradeMigrator @Inject constructor(
 
                 // Securely remove unencrypted legacy SQLite files now that data lives in SQLCipher
                 SQLiteDatabase.deleteDatabase(legacyDbFile)
+                sqliteMigrationSucceeded = true
             }.onFailure { DawaTelemetry.recordNonFatal("capacitor_sqlite_migration", it) }
         }
 
-        migPrefs.edit().putBoolean(KEY_CAPACITOR_MIGRATED, true).apply()
+        if (sqliteMigrationSucceeded) {
+            migPrefs.edit().putBoolean(KEY_CAPACITOR_MIGRATED, true).apply()
+        }
         if (migratedItems > 0) {
             DawaTelemetry.logBreadcrumb("Migrated $migratedItems Capacitor records to SQLCipher")
         }

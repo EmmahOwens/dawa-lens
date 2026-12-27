@@ -19,7 +19,7 @@ import syncRouter from './routes/sync.js';
 import otaRouter from './routes/ota.js';
 
 import errorMiddleware from './middleware/errorMiddleware.js';
-import { globalLimiter, aiLimiter, authLimiter, visionLimiter } from './middleware/rateLimiter.js';
+import { globalLimiter } from './middleware/rateLimiter.js';
 import AppError from './utils/AppError.js';
 import { initScheduler } from './scheduler.js';
 
@@ -87,15 +87,15 @@ app.use(express.json({ limit: '10mb' })); // 10mb to allow base64 image uploads
 // API Routes (v1)
 const v1Router = express.Router();
 
-v1Router.use('/users', authLimiter, usersRouter);
+v1Router.use('/users', usersRouter);
 v1Router.use('/medicines', medicinesRouter);
 v1Router.use('/reminders', remindersRouter);
 v1Router.use('/doselogs', doseLogsRouter);
-v1Router.use('/vision', visionLimiter, visionRouter);
-v1Router.use('/ai', aiLimiter, aiRouter);
+v1Router.use('/vision', visionRouter);
+v1Router.use('/ai', aiRouter);
 v1Router.use('/patients', patientsRouter);
 v1Router.use('/wellness', wellnessRouter);
-v1Router.use('/fda', aiLimiter, fdaRouter);
+v1Router.use('/fda', fdaRouter);
 v1Router.use('/sync', syncRouter);
 v1Router.use('/ota', otaRouter);
 

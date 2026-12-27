@@ -235,33 +235,64 @@ class TablePressParser(HTMLParser):
             self.current_cell.append(data)
 
 
+# Sub-city zones strictly scoped to their parent district so street names like
+# "Hoima Road", "Jinja Road", "Arua Park Plaza", "Entebbe Road", or "Kabalega Close"
+# in Kampala never geocode to upcountry districts.
+KAMPALA_SUBZONES = {
+    "Kampala Central", "Nakawa", "Kawempe", "Makindye", "Rubaga", "Kiwatule",
+    "Ntinda", "Kololo", "Bugolobi", "Wandegeya", "Kamwokya", "Bwaise",
+    "Kansanga", "Kabalagala", "Nsambya", "Muyenga", "Ggaba", "Kiswa",
+    "Kyambogo", "Kisaasi", "Kulambiro", "Naalya", "Namuwongo",
+}
+WAKISO_SUBZONES = {
+    "Entebbe", "Kira", "Nansana", "Kasangati", "Gayaza", "Matugga",
+    "Bulindo", "Kyanja", "Kajjansi", "Bunamwaya", "Zana", "Seguku",
+    "Namugongo", "Kyengera", "Nalumunye",
+}
+
+
 def resolve_coordinates(district, address, street, name, index):
     """
-    Assigns realistic, high-precision coordinates within Uganda using address
-    text matching and district boundaries with consistent deterministic jitter.
+    Assigns deterministic coordinates within Uganda by resolving the record's
+    official district first, then refining ONLY via sub-zones belonging to that
+    district using whole-word boundary matching.
     """
-    combined_text = f"{name} {address} {street}".lower()
-
-    # Check for sub-city or neighborhood hotspots
-    for zone, coords in DISTRICT_COORDS.items():
-        if zone.lower() in combined_text:
-            jitter_lat = ((index * 7919) % 1000 - 500) * 0.000015
-            jitter_lng = ((index * 6271) % 1000 - 500) * 0.000015
-            return [round(coords[0] + jitter_lat, 6), round(coords[1] + jitter_lng, 6)]
-
-    # Fallback to district centroid
+    combined_text = f"{address} {street} {name}".lower()
     clean_dist = district.replace("\\N", "").strip() if district else ""
-    if clean_dist and clean_dist in DISTRICT_COORDS:
-        base = DISTRICT_COORDS[clean_dist]
-        jitter_lat = ((index * 7919) % 1000 - 500) * 0.00004
-        jitter_lng = ((index * 6271) % 1000 - 500) * 0.00004
-        return [round(base[0] + jitter_lat, 6), round(base[1] + jitter_lng, 6)]
+
+    # Match case-insensitively against known district keys
+    district_lookup = {k.lower(): k for k in DISTRICT_COORDS}
+    canonical_dist = district_lookup.get(clean_dist.lower())
+
+    def jittered(coords, spread):
+        j_lat = ((index * 7919) % 1000 - 500) * spread
+        j_lng = ((index * 6271) % 1000 - 500) * spread
+        return [round(coords[0] + j_lat, 6), round(coords[1] + j_lng, 6)]
+
+    # 1. If district is Kampala or Wakiso, refine ONLY using its own sub-zones (word-boundary).
+    if canonical_dist == "Kampala":
+        for zone in KAMPALA_SUBZONES:
+            if zone in DISTRICT_COORDS and re.search(rf"\b{re.escape(zone.lower())}\b", combined_text):
+                return jittered(DISTRICT_COORDS[zone], 0.000015)
+        return jittered(DISTRICT_COORDS["Kampala"], 0.00004)
+
+    if canonical_dist == "Wakiso":
+        for zone in WAKISO_SUBZONES:
+            if zone in DISTRICT_COORDS and re.search(rf"\b{re.escape(zone.lower())}\b", combined_text):
+                return jittered(DISTRICT_COORDS[zone], 0.000015)
+        return jittered(DISTRICT_COORDS["Wakiso"], 0.00004)
+
+    # 2. Any other known official district centroid wins over street-name substrings.
+    if canonical_dist and canonical_dist in DISTRICT_COORDS:
+        return jittered(DISTRICT_COORDS[canonical_dist], 0.00004)
+
+    # 3. Only when district column itself is blank/unknown, fall back to whole-word matching.
+    for zone, coords in DISTRICT_COORDS.items():
+        if re.search(rf"\b{re.escape(zone.lower())}\b", combined_text):
+            return jittered(coords, 0.00003)
 
     # Default to Kampala center
-    base = DISTRICT_COORDS["Kampala"]
-    jitter_lat = ((index * 7919) % 1000 - 500) * 0.00005
-    jitter_lng = ((index * 6271) % 1000 - 500) * 0.00005
-    return [round(base[0] + jitter_lat, 6), round(base[1] + jitter_lng, 6)]
+    return jittered(DISTRICT_COORDS["Kampala"], 0.00005)
 
 
 def fetch_nda_html():

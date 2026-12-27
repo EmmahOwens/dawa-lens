@@ -108,6 +108,9 @@ object OtaAssetStore {
         val partFile = File(target.parentFile, "${target.name}.part")
 
         var totalBytes = 0L
+        val maxAllowedBytes = 64L * 1024L * 1024L // Hard 64 MB safety cap per OTA asset
+        val expectedSize = descriptor.sizeBytes.takeIf { it > 0L }
+        if (expectedSize != null && expectedSize > maxAllowedBytes) return false
         var firstNonWsByte: Int? = null
         val digest = MessageDigest.getInstance("SHA-256")
         val isJson = descriptor.relativePath.endsWith(".json", ignoreCase = true)
@@ -132,11 +135,15 @@ object OtaAssetStore {
                     digest.update(buf, 0, read)
                     out.write(buf, 0, read)
                     totalBytes += read
+                    if (totalBytes > maxAllowedBytes || (expectedSize != null && totalBytes > expectedSize)) {
+                        partFile.delete()
+                        return false
+                    }
                 }
                 out.fd.sync()
             }
 
-            if (totalBytes <= 0L) {
+            if (totalBytes <= 0L || (expectedSize != null && totalBytes != expectedSize)) {
                 partFile.delete()
                 return false
             }

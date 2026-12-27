@@ -712,8 +712,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setActiveUserScope(currentUserId);
     if (rememberMe && currentUserId) {
       storage.setItem("med_userId", currentUserId);
+      try {
+        localStorage.setItem("med_userId", JSON.stringify(currentUserId));
+      } catch {
+        // ignore storage quota errors
+      }
     } else if (!currentUserId) {
       storage.removeItem("med_userId");
+      try {
+        localStorage.removeItem("med_userId");
+      } catch {
+        // ignore
+      }
     }
   }, [currentUserId, rememberMe]);
 

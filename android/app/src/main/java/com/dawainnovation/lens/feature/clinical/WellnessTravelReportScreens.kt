@@ -576,16 +576,7 @@ fun WellnessScreen(
                 energy = eAvg,
             )
         }
-        val anyReal = rawBars.any { it.mood != null || it.energy != null }
-        if (!anyReal && rawBars.size == 7) {
-            rawBars.mapIndexed { idx, b ->
-                when (idx) {
-                    0 -> b.copy(mood = 4.2f, energy = 3.5f)
-                    1 -> b.copy(mood = 4.5f, energy = 4.0f)
-                    else -> b
-                }
-            }
-        } else rawBars
+        rawBars
     }
 
     val selectedDayBar = emotionWeek.find { it.dateKey == selectedDateKey } ?: emotionWeek.last()
@@ -2841,7 +2832,7 @@ fun TravelCompanionScreen(
         val staticDra = TravelDraRegistry.lookupDra(context, cleanDest) ?: spec?.dra
         val countryKey = spec?.key ?: TravelDraRegistry.normalizeCountryKey(context, cleanDest)
         val displayDest = spec?.displayName ?: cleanDest
-        val homeOffsetHrs = TimeZone.getDefault().rawOffset / 3_600_000.0
+        val homeOffsetHrs = TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 3_600_000.0
         val targetOffsetHrs = spec?.utcOffsetHours ?: homeOffsetHrs
         val diff = targetOffsetHrs - homeOffsetHrs
 
@@ -5284,7 +5275,19 @@ fun ReportScreen(
         patients.find { it.id == prefs.selectedPatientId }
     }
     val patientName = activePatient?.name ?: userProfile?.name?.takeIf { it.isNotBlank() } ?: "Primary Patient"
-    val patientAge = activePatient?.age?.let { "$it yrs" } ?: "Adult"
+    val patientAge = activePatient?.age?.let { "$it yrs" }
+        ?: userProfile?.dateOfBirth?.takeIf { it.length >= 10 }?.let { dobStr ->
+            runCatching {
+                val dobFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val dob = dobFmt.parse(dobStr.take(10)) ?: return@runCatching null
+                val birthCal = Calendar.getInstance().apply { time = dob }
+                val todayCal = Calendar.getInstance()
+                var years = todayCal.get(Calendar.YEAR) - birthCal.get(Calendar.YEAR)
+                if (todayCal.get(Calendar.DAY_OF_YEAR) < birthCal.get(Calendar.DAY_OF_YEAR)) years--
+                if (years >= 0) "$years yrs" else null
+            }.getOrNull()
+        }
+        ?: "Adult"
     val patientGender = (activePatient?.gender ?: userProfile?.gender)?.replaceFirstChar { it.uppercase() } ?: "N/A"
 
     val vitalityCacheKey = remember(prefs.selectedPatientId, doseLogs.size, wellnessLogs.size) {
@@ -5305,7 +5308,7 @@ fun ReportScreen(
     }
 
     val adherenceScore = remember(vitalityPoints) {
-        if (vitalityPoints.isEmpty()) 100 else vitalityPoints.map { it.adherence }.average().roundToInt()
+        if (vitalityPoints.isEmpty()) 0 else vitalityPoints.map { it.adherence }.average().roundToInt()
     }
     val isOptimal = adherenceScore >= 85
     val refCode = remember(patientName, adherenceScore, doseLogs.size) {
@@ -5487,7 +5490,6 @@ fun ReportScreen(
         val loggedNames = countsByMed.keys
         val medItems = medicines.filter { it.name.lowercase(Locale.US).trim() in loggedNames }
             .ifEmpty { medicines }
-            .take(6)
             .map { m ->
                 CareReportMedicationItem(
                     name = m.name,
@@ -5497,7 +5499,7 @@ fun ReportScreen(
                 )
             }
             .ifEmpty {
-                logsLast7.distinctBy { it.medicineName.lowercase(Locale.US).trim() }.take(6).map { l ->
+                logsLast7.distinctBy { it.medicineName.lowercase(Locale.US).trim() }.map { l ->
                     CareReportMedicationItem(
                         name = l.medicineName,
                         genericName = null,

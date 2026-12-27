@@ -78,15 +78,27 @@ export function usePatientScope() {
     [selectedPatientId, userProfile?.id]
   );
 
+  /** Computes exact age in whole years accounting for month and day of birth. */
+  const computeAgeYears = (dob?: string | null): number | undefined => {
+    if (!dob) return undefined;
+    const birth = new Date(dob);
+    if (Number.isNaN(birth.getTime())) return undefined;
+    const today = new Date();
+    let age = today.getFullYear() - birth.getFullYear();
+    const monthDiff = today.getMonth() - birth.getMonth();
+    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
+      age -= 1;
+    }
+    return age >= 0 ? age : undefined;
+  };
+
   /** Fully resolved profile for the active context (host or patient). */
   const resolvedPatient = useMemo<ResolvedPatient>(() => {
     if (selectedPatientId) {
       const p = patients.find((pt) => pt.id === selectedPatientId);
       if (p) {
         // Prefer dateOfBirth for an accurate age calculation; fall back to stored age
-        const age = p.dateOfBirth
-          ? new Date().getFullYear() - new Date(p.dateOfBirth).getFullYear()
-          : p.age;
+        const age = computeAgeYears(p.dateOfBirth) ?? p.age;
         return {
           id: p.id,
           name: p.name || "Patient",
@@ -105,9 +117,7 @@ export function usePatientScope() {
     }
 
     // Host / account owner
-    const ownerAge = userProfile?.dateOfBirth
-      ? new Date().getFullYear() - new Date(userProfile.dateOfBirth).getFullYear()
-      : undefined;
+    const ownerAge = computeAgeYears(userProfile?.dateOfBirth);
 
     return {
       id: null,
