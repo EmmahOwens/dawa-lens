@@ -67,7 +67,10 @@ vi.mock("maplibre-gl", () => {
 
 vi.mock("@/services/mapTileService", () => ({
   initPmtilesProtocol: vi.fn(),
+  registerCachedUgandaPmtiles: vi.fn().mockResolvedValue(false),
+  buildOfflineUgandaStyle: vi.fn().mockReturnValue({ version: 8, sources: {}, layers: [] }),
   COMPOSITE_PHARMACY_MAP_STYLE: "mapbox://styles/test",
+  OPENFREEMAP_STREETS_STYLE_URL: "https://tiles.openfreemap.org/styles/liberty",
   ESRI_SATELLITE_STYLE: "mapbox://styles/test-sat",
   OFFLINE_UGANDA_STYLE: { version: 8, sources: {}, layers: [] },
   checkMapConnectivity: vi.fn().mockResolvedValue(true),

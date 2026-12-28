@@ -181,26 +181,35 @@ internal fun extractUgandaDistricts(outlets: List<NdaPharmacy>): List<String> {
 }
 
 /**
- * Mode-aware Ugandan urban/peri-urban travel time estimator matching `pharmacyService.ts`:
- * - `boda_boda`: ~30 km/h weaving through traffic
- * - `driving`: ~20 km/h urban car traffic (never faster than boda-boda in town)
- * - `walking`: ~4.8 km/h pedestrian pace
+ * Mode-aware travel time estimator ensuring intuitive ordering (`driving` <= `boda_boda` <= `walking`):
+ * - `driving` (Car): OSRM driving duration when available, else ~40 km/h fallback
+ * - `boda_boda` (Boda): ~26 km/h motorcycle average (and >= 1.25x car route time, never faster than car)
+ * - `walking` (Walk): ~4.8 km/h pedestrian pace
  */
-private fun computeModeEtaMinutes(
+internal fun computeModeEtaMinutes(
     distanceKm: Double,
     mode: String,
     osrmDrivingSeconds: Double? = null,
 ): Int {
     if (distanceKm <= 0.03) return 1
+    val validDrivingSecs = osrmDrivingSeconds?.takeIf { it > 0.0 }
+    val carMins = validDrivingSecs
+        ?.let { (it / 60.0).roundToInt().coerceAtLeast(1) }
+        ?: ((distanceKm / 40.0) * 60.0).roundToInt().coerceAtLeast(1)
+    val walkMins = ((distanceKm / 4.8) * 60.0).roundToInt().coerceAtLeast(1)
+
     return when (mode) {
-        "walking" -> ((distanceKm / 4.8) * 60.0).roundToInt().coerceAtLeast(1)
-        "boda_boda" -> ((distanceKm / 30.0) * 60.0).roundToInt().coerceAtLeast(1)
-        else -> {
-            val bodaMins = ((distanceKm / 30.0) * 60.0).roundToInt().coerceAtLeast(1)
-            val urbanCarMins = ((distanceKm / 20.0) * 60.0).roundToInt().coerceAtLeast(2)
-            val osrmCarMins = osrmDrivingSeconds?.let { (it / 60.0).roundToInt() } ?: urbanCarMins
-            max(max(urbanCarMins, osrmCarMins), if (distanceKm >= 0.35) bodaMins + 1 else bodaMins)
+        "walking" -> max(walkMins, if (distanceKm >= 0.2) carMins + 2 else carMins)
+        "boda_boda" -> {
+            val speedBodaMins = ((distanceKm / 26.0) * 60.0).roundToInt().coerceAtLeast(1)
+            val scaledCarBodaMins = validDrivingSecs
+                ?.let { ((it / 60.0) * 1.25).roundToInt().coerceAtLeast(1) }
+                ?: speedBodaMins
+            val minAboveCar = if (distanceKm >= 0.35) carMins + 1 else carMins
+            val bodaMins = max(max(speedBodaMins, scaledCarBodaMins), minAboveCar)
+            if (walkMins > minAboveCar) bodaMins.coerceAtMost(walkMins - 1) else bodaMins
         }
+        else -> carMins
     }
 }
 
@@ -379,8 +388,9 @@ class NdaPharmacyService @Inject constructor(
                     if (ins.isBlank()) null else RouteStep(ins, dist.coerceAtLeast(0))
                 }.orEmpty()
                 val km = ((distMeters / 1000.0) * 100.0).roundToInt() / 100.0
-                val mins = computeModeEtaMinutes(km, mode, durSecs)
-                RouteGeometryResult(pts, km, mins, rawDrivingSeconds = durSecs, steps = parsedSteps)
+                val drivingSecs = if (profile == "driving") durSecs else null
+                val mins = computeModeEtaMinutes(km, mode, drivingSecs)
+                RouteGeometryResult(pts, km, mins, rawDrivingSeconds = drivingSecs, steps = parsedSteps)
             }
         }.getOrNull()
 
@@ -453,9 +463,6 @@ class NdaPharmacyService @Inject constructor(
         return FeedbackSubmitResult(success = true, queued = true)
     }
 }
-
-private fun buildPharmacyMapStyleJson(isDark: Boolean, localPmtilesPath: String? = null): String =
-    OfflineUgandaMapManager.buildMapStyleJson(isDark, localPmtilesPath)
 
 @Composable
 fun PharmacyFinderScreen(
@@ -1634,6 +1641,8 @@ private class PharmacyMapController(
     var map: MapLibreMap? = null
     var styleReady: Boolean = false
     var appliedDarkStyle: Boolean? = null
+    var fallbackToOfflineStyle: Boolean = false
+    var appliedFallbackStyle: Boolean? = null
     var lastCameraKey: String = ""
 }
 
@@ -1669,6 +1678,7 @@ private fun MapLibreRouteView(
     val currentOutlets by rememberUpdatedState(outlets)
     val currentOnSelect by rememberUpdatedState(onSelectOutlet)
     var layoutTick by remember { mutableIntStateOf(0) }
+    var fallbackTick by remember { mutableIntStateOf(0) }
 
     val controller = remember {
         val mv = MapView(context).apply { onCreate(null) }
@@ -1683,6 +1693,14 @@ private fun MapLibreRouteView(
 
     DisposableEffect(lifecycleOwner, controller) {
         var destroyed = false
+        val failListener = MapView.OnDidFailLoadingMapListener {
+            if (!controller.fallbackToOfflineStyle) {
+                controller.fallbackToOfflineStyle = true
+                controller.styleReady = false
+                fallbackTick++
+            }
+        }
+        controller.mapView.addOnDidFailLoadingMapListener(failListener)
         val observer = LifecycleEventObserver { _, event ->
             if (destroyed) return@LifecycleEventObserver
             when (event) {
@@ -1699,6 +1717,7 @@ private fun MapLibreRouteView(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            controller.mapView.removeOnDidFailLoadingMapListener(failListener)
             lifecycleOwner.lifecycle.removeObserver(observer)
             if (!destroyed) {
                 destroyed = true
@@ -1740,8 +1759,9 @@ private fun MapLibreRouteView(
         },
         modifier = Modifier.fillMaxSize(),
         update = { mv ->
-            // Read layoutTick so Compose re-runs update whenever the MapView resizes
+            // Read layoutTick and fallbackTick so Compose re-runs update on resize or offline fallback
             val resizeVersion = layoutTick
+            val fallbackVersion = fallbackTick
             mv.getMapAsync { map ->
                 fun fitRouteCentered() {
                     val viewW = mv.width
@@ -1811,19 +1831,32 @@ private fun MapLibreRouteView(
                     }
                 }
 
-                if (controller.appliedDarkStyle != isDark || !controller.styleReady) {
+                if (controller.appliedDarkStyle != null && controller.appliedDarkStyle != isDark) {
+                    controller.fallbackToOfflineStyle = false
+                }
+                if (controller.appliedDarkStyle != isDark || controller.appliedFallbackStyle != controller.fallbackToOfflineStyle || !controller.styleReady || fallbackVersion < 0) {
                     controller.appliedDarkStyle = isDark
+                    controller.appliedFallbackStyle = controller.fallbackToOfflineStyle
                     controller.styleReady = false
                     val localPmtilesPath = if (OfflineUgandaMapManager.isPackInstalled(context)) {
                         OfflineUgandaMapManager.getLocalPmtilesFile(context).absolutePath
                     } else null
-                    map.setStyle(Style.Builder().fromJson(buildPharmacyMapStyleJson(isDark, localPmtilesPath))) { style ->
+                    val useOfflineFill = controller.fallbackToOfflineStyle && localPmtilesPath.isNullOrBlank()
+                    val styleBuilder = when {
+                        !localPmtilesPath.isNullOrBlank() ->
+                            Style.Builder().fromJson(OfflineUgandaMapManager.buildMapStyleJson(isDark, localPmtilesPath))
+                        !controller.fallbackToOfflineStyle ->
+                            Style.Builder().fromUri(OfflineUgandaMapManager.resolveOnlineStyleUri(isDark))
+                        else ->
+                            Style.Builder().fromJson(OfflineUgandaMapManager.buildMapStyleJson(isDark, null))
+                    }
+                    map.setStyle(styleBuilder) { style ->
                         // Offline Uganda border layer so geography is clear even without internet
                         style.addSource(GeoJsonSource("uganda-src", ugandaGeoJson))
                         style.addLayer(
                             FillLayer("uganda-fill", "uganda-src").withProperties(
                                 PropertyFactory.fillColor(if (isDark) "#16243B" else "#E2E8F0"),
-                                PropertyFactory.fillOpacity(0.18f),
+                                PropertyFactory.fillOpacity(if (useOfflineFill) 0.85f else 0.18f),
                             )
                         )
                         style.addLayer(

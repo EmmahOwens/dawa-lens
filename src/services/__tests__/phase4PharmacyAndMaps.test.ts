@@ -4,7 +4,11 @@ import {
   resolveOsrmProfile,
   formatOsrmStepInstruction,
 } from "../pharmacyService";
-import { buildOfflineUgandaStyle } from "../mapTileService";
+import {
+  buildOfflineUgandaStyle,
+  COMPOSITE_PHARMACY_MAP_STYLE,
+  OPENFREEMAP_STREETS_STYLE_URL,
+} from "../mapTileService";
 import { submitPharmacyFeedback, getQueuedFeedback } from "../pharmacyFeedbackService";
 
 describe("Phase 4 — Offline Uganda Maps & NDA Reporting", () => {
@@ -52,6 +56,11 @@ describe("Phase 4 — Offline Uganda Maps & NDA Reporting", () => {
     const fallbackStyle = buildOfflineUgandaStyle(false);
     expect((fallbackStyle.sources as any)["uganda-pmtiles"]).toBeUndefined();
     expect((fallbackStyle.sources as any)["uganda-boundary"]).toBeDefined();
+  });
+
+  it("uses keyless OpenFreeMap and OSM basemaps without CARTO URLs", () => {
+    expect(OPENFREEMAP_STREETS_STYLE_URL).toContain("tiles.openfreemap.org");
+    expect(JSON.stringify(COMPOSITE_PHARMACY_MAP_STYLE)).not.toContain("basemaps.cartocdn.com");
   });
 
   it("queues suspected_counterfeit and unlicensed_outlet NDA reports when offline", async () => {

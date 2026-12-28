@@ -42,6 +42,7 @@ import {
   registerCachedUgandaPmtiles,
   buildOfflineUgandaStyle,
   COMPOSITE_PHARMACY_MAP_STYLE,
+  OPENFREEMAP_STREETS_STYLE_URL,
   OFFLINE_UGANDA_STYLE,
   checkMapConnectivity,
   subscribeToMapNetworkChanges,
@@ -190,7 +191,17 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
   const [mapMode, setMapMode] = useState<"streets" | "satellite">("streets");
   const mapModeRef = useRef<"streets" | "satellite">("streets");
   mapModeRef.current = mapMode;
+  const usedRasterFallbackRef = useRef<boolean>(false);
   const initialUserCoordsRef = useRef<[number, number]>(userCoords);
+
+  const getOnlineStyle = useCallback((mode: "streets" | "satellite") => {
+    if (mode === "satellite") {
+      return COMPOSITE_PHARMACY_MAP_STYLE;
+    }
+    return usedRasterFallbackRef.current
+      ? COMPOSITE_PHARMACY_MAP_STYLE
+      : (OPENFREEMAP_STREETS_STYLE_URL || COMPOSITE_PHARMACY_MAP_STYLE);
+  }, []);
 
   // ── Helper: Attach route source & styling layers ───────────────────────────
   const setupRouteLayers = useCallback((map: Map, isSatellite: boolean) => {
@@ -300,7 +311,7 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
         setIsOnline(!targetOffline);
         const targetStyle = targetOffline
           ? buildOfflineUgandaStyle(hasLocalPmtiles)
-          : COMPOSITE_PHARMACY_MAP_STYLE;
+          : getOnlineStyle(mapModeRef.current);
         if (typeof map.setStyle === "function") {
           map.setStyle(targetStyle, { diff: false });
         }
@@ -336,7 +347,9 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
 
       const isOfflineInitial = typeof navigator !== "undefined" && !navigator.onLine;
       isUsingOfflineStyleRef.current = isOfflineInitial;
-      const initialStyle = isOfflineInitial ? buildOfflineUgandaStyle(hasLocalPmtiles) : COMPOSITE_PHARMACY_MAP_STYLE;
+      const initialStyle = isOfflineInitial
+        ? buildOfflineUgandaStyle(hasLocalPmtiles)
+        : getOnlineStyle(mapModeRef.current);
 
       const map = new maplibregl.Map({
         container: mapContainerRef.current,
@@ -396,8 +409,13 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
               const reachable = typeof checkMapConnectivity === "function"
                 ? await checkMapConnectivity(2500)
                 : false;
-              if (!isDisposed && !reachable) {
-                applyMapStyle(map, true);
+              if (!isDisposed) {
+                if (reachable && !usedRasterFallbackRef.current && mapModeRef.current === "streets") {
+                  usedRasterFallbackRef.current = true;
+                  applyMapStyle(map, false);
+                } else if (!reachable) {
+                  applyMapStyle(map, true);
+                }
               }
             };
             checkAndFallback();
@@ -461,7 +479,7 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
     } catch (initErr) {
       console.error("[PharmacyRouteMap] Initialization failed:", initErr);
     }
-  }, [setupRouteLayers]);
+  }, [setupRouteLayers, getOnlineStyle]);
 
   // ── ResizeObserver to handle modal spring animations seamlessly ───────────
   useEffect(() => {
@@ -483,32 +501,38 @@ export const PharmacyRouteMap: React.FC<PharmacyRouteMapProps> = ({
     if (!map || !map.isStyleLoaded()) return;
 
     const nextMode = mapMode === "streets" ? "satellite" : "streets";
+    mapModeRef.current = nextMode;
     setMapMode(nextMode);
 
     try {
-      // Toggle raster basemap layer visibilities (ZERO setStyle calls!)
-      if (map.getLayer("streets-layer")) {
-        map.setLayoutProperty("streets-layer", "visibility", nextMode === "streets" ? "visible" : "none");
-      }
-      if (map.getLayer("satellite-layer")) {
-        map.setLayoutProperty("satellite-layer", "visibility", nextMode === "satellite" ? "visible" : "none");
-      }
-      if (map.getLayer("satellite-labels-layer")) {
-        map.setLayoutProperty("satellite-labels-layer", "visibility", nextMode === "satellite" ? "visible" : "none");
-      }
+      if (isUsingOfflineStyleRef.current) return;
 
-      // Adjust route colors for optimal contrast against satellite vs streets
-      if (map.getLayer("pharmacy-route-glow")) {
-        map.setPaintProperty("pharmacy-route-glow", "line-color", nextMode === "satellite" ? "#22d3ee" : "#0d9488");
-        map.setPaintProperty("pharmacy-route-glow", "line-opacity", nextMode === "satellite" ? 0.75 : 0.4);
-      }
-      if (map.getLayer("pharmacy-route-core")) {
-        map.setPaintProperty("pharmacy-route-core", "line-color", nextMode === "satellite" ? "#06b6d4" : "#0f766e");
+      const hasCompositeLayers = Boolean(
+        map.getLayer("streets-layer") && map.getLayer("satellite-layer")
+      );
+      if (hasCompositeLayers && usedRasterFallbackRef.current) {
+        // Toggle raster basemap layer visibilities (ZERO setStyle calls!)
+        map.setLayoutProperty("streets-layer", "visibility", nextMode === "streets" ? "visible" : "none");
+        map.setLayoutProperty("satellite-layer", "visibility", nextMode === "satellite" ? "visible" : "none");
+        if (map.getLayer("satellite-labels-layer")) {
+          map.setLayoutProperty("satellite-labels-layer", "visibility", nextMode === "satellite" ? "visible" : "none");
+        }
+
+        // Adjust route colors for optimal contrast against satellite vs streets
+        if (map.getLayer("pharmacy-route-glow")) {
+          map.setPaintProperty("pharmacy-route-glow", "line-color", nextMode === "satellite" ? "#22d3ee" : "#0d9488");
+          map.setPaintProperty("pharmacy-route-glow", "line-opacity", nextMode === "satellite" ? 0.75 : 0.4);
+        }
+        if (map.getLayer("pharmacy-route-core")) {
+          map.setPaintProperty("pharmacy-route-core", "line-color", nextMode === "satellite" ? "#06b6d4" : "#0f766e");
+        }
+      } else if (typeof map.setStyle === "function") {
+        map.setStyle(getOnlineStyle(nextMode), { diff: false });
       }
     } catch (err) {
       console.warn("[PharmacyRouteMap] Failed to toggle map mode:", err);
     }
-  }, [mapMode]);
+  }, [mapMode, getOnlineStyle]);
 
   // ── 2. Render User Marker ──────────────────────────────────────────────────
   useEffect(() => {

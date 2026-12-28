@@ -11,13 +11,19 @@ import java.io.FileOutputStream
 /**
  * Manages optional offline Uganda Protomaps (`.pmtiles`) vector map packs stored in internal app
  * storage and builds MapLibre Android 11.8+ styles (`pmtiles://file://...` when installed, or
- * CARTO CDN raster basemaps when online without a local pack).
+ * keyless OpenFreeMap vector styles when online without a local pack).
  */
 object OfflineUgandaMapManager {
+
+    const val OPENFREEMAP_LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+    const val OPENFREEMAP_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 
     private const val MAPS_DIR_NAME = "maps"
     private const val PMTILES_FILE_NAME = "uganda.pmtiles"
     private const val MIN_VALID_BYTES = 1024L
+
+    fun resolveOnlineStyleUri(isDark: Boolean): String =
+        if (isDark) OPENFREEMAP_DARK_STYLE_URL else OPENFREEMAP_LIGHT_STYLE_URL
 
     fun getLocalPmtilesFile(context: Context): File {
         val dir = File(context.filesDir, MAPS_DIR_NAME)
@@ -152,37 +158,15 @@ object OfflineUgandaMapManager {
             """.trimIndent()
         }
 
-        val cartoVariant = if (isDark) "dark_all" else "voyager"
         return """
         {
           "version": 8,
-          "sources": {
-            "carto": {
-              "type": "raster",
-              "tiles": [
-                "https://a.basemaps.cartocdn.com/rastertiles/$cartoVariant/{z}/{x}/{y}@2x.png",
-                "https://b.basemaps.cartocdn.com/rastertiles/$cartoVariant/{z}/{x}/{y}@2x.png",
-                "https://c.basemaps.cartocdn.com/rastertiles/$cartoVariant/{z}/{x}/{y}@2x.png"
-              ],
-              "tileSize": 256,
-              "attribution": "© OpenStreetMap contributors, © CARTO"
-            }
-          },
+          "sources": {},
           "layers": [
             {
               "id": "bg-layer",
               "type": "background",
               "paint": { "background-color": "$bgHex" }
-            },
-            {
-              "id": "carto-layer",
-              "type": "raster",
-              "source": "carto",
-              "minzoom": 0,
-              "maxzoom": 19,
-              "paint": {
-                "raster-opacity": ${if (isDark) "0.92" else "1.0"}
-              }
             }
           ]
         }

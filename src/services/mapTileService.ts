@@ -43,23 +43,18 @@ export const OFFLINE_UGANDA_STYLE: maplibregl.StyleSpecification = {
   ],
 };
 
-// Optional CARTO API key (CARTO requires an API key for unwatermarked basemaps)
-const CARTO_API_KEY =
-  (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_CARTO_API_KEY) ||
-  (typeof process !== "undefined" && process.env?.VITE_CARTO_API_KEY) ||
-  "";
-
-const cartoKeyParam = CARTO_API_KEY ? `?api_key=${encodeURIComponent(CARTO_API_KEY)}` : "";
+// Keyless OpenFreeMap vector styles (no API key or watermark required)
+export const OPENFREEMAP_STREETS_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+export const OPENFREEMAP_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark";
 
 /**
  * Unified multi-layer composite map style:
  * Contains:
  * 1. Embedded offline Uganda boundary base layers (instant zero-network fallback under raster tiles)
- * 2. Streets (CARTO Voyager / OpenStreetMap multi-mirror high-detail tiles)
+ * 2. Streets (keyless OpenStreetMap raster tiles fallback)
  * 3. Satellite (Esri maxzoom 17 + Hybrid labels)
  *
- * Switching between Offline, Streets, and Satellite is done via layer visibility toggling
- * or non-diff style application, avoiding destructive route polyline teardowns!
+ * Used for Satellite mode and as a raster fallback if OpenFreeMap vector tiles fail.
  */
 export const COMPOSITE_PHARMACY_MAP_STYLE: maplibregl.StyleSpecification = {
   version: 8,
@@ -70,13 +65,9 @@ export const COMPOSITE_PHARMACY_MAP_STYLE: maplibregl.StyleSpecification = {
     },
     "streets-source": {
       type: "raster",
-      tiles: [
-        `https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-        `https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-        `https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png${cartoKeyParam}`,
-      ],
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
-      attribution: "© OpenStreetMap contributors, © CARTO",
+      attribution: "© OpenStreetMap contributors",
       maxzoom: 19,
     },
     "satellite-source": {
@@ -90,15 +81,11 @@ export const COMPOSITE_PHARMACY_MAP_STYLE: maplibregl.StyleSpecification = {
     },
     "satellite-labels-source": {
       type: "raster",
-      tiles: CARTO_API_KEY
-        ? [`https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}@2x.png${cartoKeyParam}`]
-        : [
-            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-          ],
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+      ],
       tileSize: 256,
-      attribution: CARTO_API_KEY
-        ? "© OpenStreetMap contributors, © CARTO"
-        : "Esri, HERE, Garmin, (c) OpenStreetMap contributors",
+      attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
       maxzoom: 19,
     },
   },
@@ -178,7 +165,7 @@ export async function checkMapConnectivity(timeoutMs = 3500): Promise<boolean> {
   }
 
   const probeUrls = [
-    `https://a.basemaps.cartocdn.com/rastertiles/voyager/0/0/0.png${cartoKeyParam}`,
+    "https://tiles.openfreemap.org/styles/liberty",
     "https://tiles.openfreemap.org/styles/positron",
   ];
 

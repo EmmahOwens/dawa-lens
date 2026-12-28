@@ -71,6 +71,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         enableEdgeToEdge()
+        window.decorView.isVerticalScrollBarEnabled = false
+        window.decorView.isHorizontalScrollBarEnabled = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -90,6 +92,8 @@ class MainActivity : ComponentActivity() {
             val view = LocalView.current
             if (!view.isInEditMode) {
                 SideEffect {
+                    view.isVerticalScrollBarEnabled = false
+                    view.isHorizontalScrollBarEnabled = false
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = !isDark
                     controller.isAppearanceLightNavigationBars = !isDark

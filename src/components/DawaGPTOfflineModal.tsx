@@ -211,7 +211,7 @@ export function DawaGPTOfflineModal({ isOpen, onClose }: DawaGPTOfflineModalProp
           </div>
 
           {/* Quick Action Cards Grid (All 11 Features) */}
-          <div className="flex-1 overflow-y-auto pr-1 space-y-2 py-1 scrollbar-thin scrollbar-thumb-border">
+          <div className="flex-1 overflow-y-auto pr-1 space-y-2 py-1 no-scrollbar">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {ACTION_CARDS.map((card) => {
                 const Icon = card.icon;
