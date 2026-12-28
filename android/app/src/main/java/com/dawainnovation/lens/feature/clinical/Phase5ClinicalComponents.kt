@@ -24,7 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.icons.DawaIcons
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -301,48 +303,45 @@ fun CaregiverSharingCard(repository: DawaRepository) {
     }
 
     if (showJoinDialog) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { showJoinDialog = false },
-            title = { Text("Join Caregiver Circle") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Enter the 6-character invite code shared with you.", style = typo.bodySmall, color = palette.mutedForeground)
-                    OutlinedTextField(
-                        value = joinCode,
-                        onValueChange = { joinCode = it.uppercase(Locale.US).take(8) },
-                        label = { Text("Invite Code") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = joinRelation,
-                        onValueChange = { joinRelation = it },
-                        label = { Text("Relationship") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            tone = DawaDialogTone.APPROVAL,
+            eyebrow = "CAREGIVER CIRCLE",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Users,
+            title = "Join Caregiver Circle",
+            message = "Enter the 6-character invite code shared with you.",
+            confirmLabel = "Link Account",
+            confirmEnabled = joinCode.trim().length >= 6,
+            onConfirm = {
+                showJoinDialog = false
+                scope.launch {
+                    repository.claimCaregiverInvite(joinCode, joinRelation)
+                        .onSuccess { patName ->
+                            statusText = "Linked with $patName!"
+                            refreshLinks()
+                        }
+                        .onFailure { err ->
+                            statusText = err.message ?: "Failed to link invite code."
+                        }
                 }
             },
-            confirmButton = {
-                Button(
-                    enabled = joinCode.trim().length >= 6,
-                    onClick = {
-                        showJoinDialog = false
-                        scope.launch {
-                            repository.claimCaregiverInvite(joinCode, joinRelation)
-                                .onSuccess { patName ->
-                                    statusText = "Linked with $patName!"
-                                    refreshLinks()
-                                }
-                                .onFailure { err ->
-                                    statusText = err.message ?: "Failed to link invite code."
-                                }
-                        }
-                    },
-                ) { Text("Link Account", color = Color.White) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
+            dismissLabel = "Cancel",
+            bodyContent = {
+                OutlinedTextField(
+                    value = joinCode,
+                    onValueChange = { joinCode = it.uppercase(Locale.US).take(8) },
+                    label = { Text("Invite Code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = joinRelation,
+                    onValueChange = { joinRelation = it },
+                    label = { Text("Relationship") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
         )
     }
@@ -922,157 +921,154 @@ fun ProfileBackupAndDeleteSection(
     }
 
     if (showProfileDialog) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { showProfileDialog = false },
-            title = { Text("Edit Health Profile") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("Date of Birth (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("female" to "Female", "male" to "Male").forEach { (k, lbl) ->
-                            FilterChip(selected = gender == k, onClick = { gender = k }, label = { Text(lbl) })
-                        }
+            tone = DawaDialogTone.APPROVAL,
+            eyebrow = "HEALTH PROFILE",
+            eyebrowIndex = "01",
+            icon = DawaIcons.ShieldCheck,
+            title = "Edit Health Profile",
+            confirmLabel = "Save Profile",
+            onConfirm = {
+                showProfileDialog = false
+                scope.launch {
+                    repository.updateUserProfile(
+                        mapOf(
+                            "name" to name.trim().ifBlank { profile?.name ?: "User" },
+                            "dateOfBirth" to dob.trim().ifBlank { null },
+                            "gender" to gender.ifBlank { null },
+                            "conditions" to conditions,
+                            "allergies" to allergies,
+                        )
+                    )
+                }
+            },
+            dismissLabel = "Cancel",
+            bodyContent = {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("Date of Birth (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("female" to "Female", "male" to "Male").forEach { (k, lbl) ->
+                        FilterChip(selected = gender == k, onClick = { gender = k }, label = { Text(lbl) })
                     }
+                }
 
-                    Text("Medical Conditions", style = typo.labelSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(value = condInput, onValueChange = { condInput = it }, label = { Text("Add condition") }, singleLine = true, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            val clean = condInput.trim()
-                            if (clean.isNotEmpty() && conditions.none { it.equals(clean, true) }) conditions = conditions + clean
-                            condInput = ""
-                        }) { Text("+ Add") }
+                Text("Medical Conditions", style = typo.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = condInput, onValueChange = { condInput = it }, label = { Text("Add condition") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val clean = condInput.trim()
+                        if (clean.isNotEmpty() && conditions.none { it.equals(clean, true) }) conditions = conditions + clean
+                        condInput = ""
+                    }) { Text("+ Add") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    conditions.forEach { c ->
+                        FilterChip(selected = true, onClick = { conditions = conditions - c }, label = { Text("$c ×", fontSize = 11.sp) })
                     }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        conditions.forEach { c ->
-                            FilterChip(selected = true, onClick = { conditions = conditions - c }, label = { Text("$c ×", fontSize = 11.sp) })
-                        }
-                    }
+                }
 
-                    Text("Drug Allergies", style = typo.labelSmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(value = allergyInput, onValueChange = { allergyInput = it }, label = { Text("Add allergy") }, singleLine = true, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            val clean = allergyInput.trim()
-                            if (clean.isNotEmpty() && allergies.none { it.equals(clean, true) }) allergies = allergies + clean
-                            allergyInput = ""
-                        }) { Text("+ Add") }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        allergies.forEach { a ->
-                            FilterChip(selected = true, onClick = { allergies = allergies - a }, label = { Text("$a ×", fontSize = 11.sp) })
-                        }
+                Text("Drug Allergies", style = typo.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(value = allergyInput, onValueChange = { allergyInput = it }, label = { Text("Add allergy") }, singleLine = true, modifier = Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val clean = allergyInput.trim()
+                        if (clean.isNotEmpty() && allergies.none { it.equals(clean, true) }) allergies = allergies + clean
+                        allergyInput = ""
+                    }) { Text("+ Add") }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allergies.forEach { a ->
+                        FilterChip(selected = true, onClick = { allergies = allergies - a }, label = { Text("$a ×", fontSize = 11.sp) })
                     }
                 }
             },
-            confirmButton = {
-                Button(onClick = {
-                    showProfileDialog = false
-                    scope.launch {
-                        repository.updateUserProfile(
-                            mapOf(
-                                "name" to name.trim().ifBlank { profile?.name ?: "User" },
-                                "dateOfBirth" to dob.trim().ifBlank { null },
-                                "gender" to gender.ifBlank { null },
-                                "conditions" to conditions,
-                                "allergies" to allergies,
-                            )
-                        )
-                    }
-                }) { Text("Save Profile", color = Color.White) }
-            },
-            dismissButton = { TextButton(onClick = { showProfileDialog = false }) { Text("Cancel") } },
         )
     }
 
     if (showBackupDialog) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { showBackupDialog = false },
-            title = { Text("Encrypt Backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a passphrase (at least 6 characters). You will need it to decrypt this backup later.", style = typo.bodySmall)
-                    OutlinedTextField(
-                        value = backupPassphrase,
-                        onValueChange = { backupPassphrase = it },
-                        label = { Text("Passphrase") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            tone = DawaDialogTone.APPROVAL,
+            eyebrow = "ENCRYPTED BACKUP",
+            eyebrowIndex = "02",
+            icon = DawaIcons.Lock,
+            title = "Encrypt Backup",
+            message = "Choose a passphrase (at least 6 characters). You will need it to decrypt this backup later.",
+            confirmLabel = "Encrypt & Share",
+            confirmEnabled = backupPassphrase.length >= 6,
+            onConfirm = {
+                val pw = backupPassphrase
+                showBackupDialog = false
+                scope.launch {
+                    runCatching {
+                        val encrypted = withContext(Dispatchers.Default) {
+                            repository.exportEncryptedBackupJson(pw)
+                        }
+                        val dir = File(context.cacheDir, "reports").apply { mkdirs() }
+                        val file = File(dir, "dawa-lens-backup-${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.dawabackup.json")
+                        withContext(Dispatchers.IO) { file.writeText(encrypted) }
+                        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                    }.onSuccess { uri ->
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/json"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(Intent.createChooser(share, "Save Encrypted Backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        backupStatus = "Encrypted backup created & ready to save."
+                    }.onFailure { err ->
+                        backupStatus = err.message ?: "Backup failed."
+                    }
                 }
             },
-            confirmButton = {
-                Button(
-                    enabled = backupPassphrase.length >= 6,
-                    onClick = {
-                        val pw = backupPassphrase
-                        showBackupDialog = false
-                        scope.launch {
-                            runCatching {
-                                val encrypted = withContext(Dispatchers.Default) {
-                                    repository.exportEncryptedBackupJson(pw)
-                                }
-                                val dir = File(context.cacheDir, "reports").apply { mkdirs() }
-                                val file = File(dir, "dawa-lens-backup-${SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())}.dawabackup.json")
-                                withContext(Dispatchers.IO) { file.writeText(encrypted) }
-                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                            }.onSuccess { uri ->
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/json"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                context.startActivity(Intent.createChooser(share, "Save Encrypted Backup").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                                backupStatus = "Encrypted backup created & ready to save."
-                            }.onFailure { err ->
-                                backupStatus = err.message ?: "Backup failed."
-                            }
-                        }
-                    },
-                ) { Text("Encrypt & Share", color = Color.White) }
+            dismissLabel = "Cancel",
+            bodyContent = {
+                OutlinedTextField(
+                    value = backupPassphrase,
+                    onValueChange = { backupPassphrase = it },
+                    label = { Text("Passphrase") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
-            dismissButton = { TextButton(onClick = { showBackupDialog = false }) { Text("Cancel") } },
         )
     }
 
     if (showDeleteAccountDialog) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { if (!deletingAccount) showDeleteAccountDialog = false },
-            title = { Text("Delete Account Permanently?", color = palette.destructive) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This deletes your Firebase Auth account and all cloud/local health records. Type DELETE to confirm.", style = typo.bodySmall)
-                    OutlinedTextField(
-                        value = deleteConfirmText,
-                        onValueChange = { deleteConfirmText = it },
-                        label = { Text("Type DELETE") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+            tone = DawaDialogTone.ERROR,
+            eyebrow = "ACCOUNT DELETION",
+            eyebrowIndex = "SYS",
+            badgeText = "IRREVERSIBLE",
+            icon = DawaIcons.ShieldAlert,
+            title = "Delete Account Permanently?",
+            message = "This deletes your Firebase Auth account and all cloud/local health records. Type DELETE to confirm.",
+            confirmLabel = if (deletingAccount) "Deleting…" else "Delete Forever",
+            confirmEnabled = !deletingAccount && deleteConfirmText.trim().equals("DELETE", ignoreCase = true),
+            dismissEnabled = !deletingAccount,
+            dismissOnBackPress = !deletingAccount,
+            dismissOnClickOutside = !deletingAccount,
+            onConfirm = {
+                deletingAccount = true
+                scope.launch {
+                    repository.deleteAccountPermanently()
+                    deletingAccount = false
+                    showDeleteAccountDialog = false
+                    onAccountDeleted()
                 }
             },
-            confirmButton = {
-                Button(
-                    enabled = !deletingAccount && deleteConfirmText.trim().equals("DELETE", ignoreCase = true),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.destructive),
-                    onClick = {
-                        deletingAccount = true
-                        scope.launch {
-                            repository.deleteAccountPermanently()
-                            deletingAccount = false
-                            showDeleteAccountDialog = false
-                            onAccountDeleted()
-                        }
-                    },
-                ) { Text(if (deletingAccount) "Deleting…" else "Delete Forever", color = Color.White) }
-            },
-            dismissButton = {
-                TextButton(enabled = !deletingAccount, onClick = { showDeleteAccountDialog = false }) { Text("Cancel") }
+            dismissLabel = "Cancel",
+            bodyContent = {
+                OutlinedTextField(
+                    value = deleteConfirmText,
+                    onValueChange = { deleteConfirmText = it },
+                    label = { Text("Type DELETE") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             },
         )
     }

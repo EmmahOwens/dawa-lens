@@ -493,6 +493,11 @@ export default function MessageRenderer({ text, onNavigate, className }: Message
               {children}
             </blockquote>
           ),
+          pre: ({ children }) => (
+            <pre className="overflow-x-auto no-scrollbar my-3 rounded-xl bg-muted/60 p-3 border border-border/40">
+              {children}
+            </pre>
+          ),
           code: ({ children }) => (
             <code className="bg-muted/60 text-primary text-[12px] font-mono px-1.5 py-0.5 rounded border border-border/40">
               {children}
@@ -518,7 +523,7 @@ export default function MessageRenderer({ text, onNavigate, className }: Message
             return <span className="font-semibold text-foreground">{children}</span>;
           },
           table: ({ children }) => (
-            <div className="overflow-x-auto my-3.5 rounded-xl border border-border/30 bg-muted/15 dark:bg-white/[0.02] shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
+            <div className="overflow-x-auto no-scrollbar my-3.5 rounded-xl border border-border/30 bg-muted/15 dark:bg-white/[0.02] shadow-[0_1px_3px_rgba(0,0,0,0.04)]">
               <table className="w-full text-sm text-left border-collapse min-w-[280px]">
                 {children}
               </table>

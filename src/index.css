@@ -388,27 +388,6 @@
   }
 
   html,
-  body,
-  *,
-  *::before,
-  *::after {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  html::-webkit-scrollbar,
-  body::-webkit-scrollbar,
-  *::-webkit-scrollbar,
-  *::-webkit-scrollbar-track,
-  *::-webkit-scrollbar-thumb,
-  *::-webkit-scrollbar-corner {
-    display: none;
-    width: 0;
-    height: 0;
-    background: transparent;
-  }
-
-  html,
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-family: var(--font-sans);
@@ -670,16 +649,16 @@
 
   .no-scrollbar::-webkit-scrollbar,
   .scrollbar-hide::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
-    background: transparent;
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+    background: transparent !important;
   }
 
   .no-scrollbar,
   .scrollbar-hide {
-    -ms-overflow-style: none;
-    scrollbar-width: none;
+    -ms-overflow-style: none !important;
+    scrollbar-width: none !important;
   }
 
   .gpu-accel {
@@ -1327,7 +1306,9 @@
 
   @media (prefers-reduced-motion: reduce) {
     .care-dossier-bg-media,
-    .care-dossier-rise {
+    .care-dossier-rise,
+    .ms-dialog-rise,
+    .ms-dialog-stagger {
       animation: none !important;
       opacity: 1 !important;
       transform: none !important;
@@ -1338,6 +1319,166 @@
     .care-dossier-roll-chip {
       transition: none !important;
     }
+  }
+
+  /* ─── System Error, Approval & Confirmation Dialog Craft ────────────────── */
+  .ms-dialog-shell {
+    position: relative;
+    overflow: hidden;
+    border-radius: 26px;
+    border: 0;
+    background: hsl(var(--card));
+    color: hsl(var(--card-foreground));
+    box-shadow:
+      0 1px 2px rgba(15, 23, 42, 0.06),
+      0 24px 60px -16px rgba(15, 23, 42, 0.28);
+  }
+
+  .dark .ms-dialog-shell {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 28px 64px -16px rgba(0, 0, 0, 0.72);
+  }
+
+  .ms-dialog-shell::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.25px;
+    pointer-events: none;
+    z-index: 3;
+    background: linear-gradient(
+      180deg,
+      rgba(15, 23, 42, 0.14) 0%,
+      rgba(15, 23, 42, 0.04) 24%,
+      rgba(15, 23, 42, 0.02) 50%,
+      rgba(15, 23, 42, 0.05) 78%,
+      rgba(15, 23, 42, 0.14) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+
+  .dark .ms-dialog-shell::before {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.32) 0%,
+      rgba(255, 255, 255, 0.10) 24%,
+      rgba(255, 255, 255, 0.02) 50%,
+      rgba(255, 255, 255, 0.10) 78%,
+      rgba(255, 255, 255, 0.24) 100%
+    );
+  }
+
+  .ms-dialog-shell--error::before,
+  .dark .ms-dialog-shell--error::before {
+    background: linear-gradient(
+      180deg,
+      rgba(225, 29, 72, 0.48) 0%,
+      rgba(225, 29, 72, 0.14) 26%,
+      rgba(225, 29, 72, 0.08) 50%,
+      rgba(225, 29, 72, 0.16) 76%,
+      rgba(225, 29, 72, 0.42) 100%
+    );
+  }
+
+  .ms-dialog-shell--warning::before,
+  .dark .ms-dialog-shell--warning::before {
+    background: linear-gradient(
+      180deg,
+      rgba(217, 119, 6, 0.46) 0%,
+      rgba(217, 119, 6, 0.14) 26%,
+      rgba(217, 119, 6, 0.08) 50%,
+      rgba(217, 119, 6, 0.16) 76%,
+      rgba(217, 119, 6, 0.40) 100%
+    );
+  }
+
+  .ms-dialog-shell--approval::before {
+    background: linear-gradient(
+      180deg,
+      rgba(0, 102, 204, 0.44) 0%,
+      rgba(0, 102, 204, 0.12) 26%,
+      rgba(0, 102, 204, 0.06) 50%,
+      rgba(0, 102, 204, 0.14) 76%,
+      rgba(0, 102, 204, 0.36) 100%
+    );
+  }
+
+  .dark .ms-dialog-shell--approval::before {
+    background: linear-gradient(
+      180deg,
+      rgba(56, 189, 248, 0.42) 0%,
+      rgba(56, 189, 248, 0.12) 26%,
+      rgba(56, 189, 248, 0.06) 50%,
+      rgba(56, 189, 248, 0.14) 76%,
+      rgba(56, 189, 248, 0.36) 100%
+    );
+  }
+
+  .ms-dialog-shell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0.03;
+    background-size: 200px 200px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  .ms-dialog-band--error {
+    background:
+      radial-gradient(360px circle at 14% 0%, rgba(225, 29, 72, 0.34), transparent 64%),
+      linear-gradient(145deg, #210a12 0%, #14060b 100%);
+    color: #ffffff;
+  }
+
+  .ms-dialog-band--warning {
+    background:
+      radial-gradient(360px circle at 14% 0%, rgba(245, 158, 11, 0.32), transparent 64%),
+      linear-gradient(145deg, #211507 0%, #140d04 100%);
+    color: #ffffff;
+  }
+
+  .ms-dialog-band--approval {
+    background:
+      radial-gradient(380px circle at 14% 0%, hsl(var(--hero-from) / 0.56), transparent 64%),
+      linear-gradient(145deg, hsl(var(--hero-via)) 0%, hsl(var(--hero-to)) 100%);
+    color: #ffffff;
+  }
+
+  @keyframes msDialogRise {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes msDialogItemRise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .ms-dialog-rise {
+    animation: msDialogRise 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ms-dialog-stagger {
+    animation: msDialogItemRise 340ms cubic-bezier(0.16, 1, 0.3, 1) var(--ms-d, 0ms) both;
   }
 }
 
@@ -1587,5 +1728,33 @@ html.reduced-motion-os .animate-bento-shield,
 html.reduced-motion-os .animate-bento-pill,
 html.reduced-motion-os .animate-bento-ping {
   animation: none !important;
+}
+
+/* Global scrollbar suppression (vertical & horizontal) — retains full scroll behavior */
+html,
+body,
+#root,
+*,
+*::before,
+*::after {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+  scrollbar-gutter: auto !important;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+#root::-webkit-scrollbar,
+*::-webkit-scrollbar,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track-piece,
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-corner,
+*::-webkit-resizer {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
 }
 

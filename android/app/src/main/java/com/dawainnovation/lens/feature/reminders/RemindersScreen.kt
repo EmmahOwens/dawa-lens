@@ -36,7 +36,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.KeyboardType
 import com.dawainnovation.lens.adherence.SoundPrefsReader
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.components.disableScrollBarsRecursively
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -197,25 +199,21 @@ fun RemindersScreen(
 
     if (deleteTarget != null) {
         val rem = deleteTarget!!
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete Reminder?") },
-            text = {
-                Text("This reminder (${rem.medicineName}) will be permanently removed. Your past dose logs and adherence history will not be affected.")
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "REMINDERS",
+            eyebrowIndex = "01",
+            badgeText = "PERMANENT",
+            icon = DawaIcons.Trash2,
+            title = "Delete Reminder?",
+            message = "This reminder (${rem.medicineName}) will be permanently removed. Your past dose logs and adherence history will not be affected.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                scope.launch { repository.deleteReminder(rem.id) }
+                deleteTarget = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch { repository.deleteReminder(rem.id) }
-                        deleteTarget = null
-                    }
-                ) {
-                    Text("Delete", color = palette.destructive, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
-            },
+            dismissLabel = "Cancel",
         )
     }
 
@@ -2208,7 +2206,10 @@ fun AddReminderScreen(
                                         curH,
                                         curM,
                                         DateFormat.is24HourFormat(context),
-                                    ).show()
+                                    ).apply {
+                                        show()
+                                        window?.decorView?.disableScrollBarsRecursively()
+                                    }
                                 },
                             )
                         }

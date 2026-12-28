@@ -29,7 +29,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -238,23 +239,20 @@ fun HistoryScreen(
 
     if (deleteCandidate != null) {
         val target = deleteCandidate!!
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { deleteCandidate = null },
-            title = { Text("Delete Record") },
-            text = { Text("Are you sure you want to delete the dose record for ${target.medicineName}?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch { repository.deleteDoseLog(target.id) }
-                        deleteCandidate = null
-                    }
-                ) {
-                    Text("Delete Record", color = palette.destructive, fontWeight = FontWeight.SemiBold)
-                }
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "DOSE HISTORY",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Trash2,
+            title = "Delete Record",
+            message = "Are you sure you want to delete the dose record for ${target.medicineName}?",
+            confirmLabel = "Delete Record",
+            onConfirm = {
+                scope.launch { repository.deleteDoseLog(target.id) }
+                deleteCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
-            },
+            dismissLabel = "Cancel",
         )
     }
 

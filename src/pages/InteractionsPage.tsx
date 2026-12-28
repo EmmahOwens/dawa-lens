@@ -1070,7 +1070,7 @@ Technical Description: "${technicalDesc}" between "${drug1}" and "${drug2}".`
                   initial={{ opacity: 0, y: -5 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -5 }}
-                  className="bg-card border border-border/50 rounded-xl p-2.5 max-h-40 overflow-y-auto mb-4 flex flex-wrap gap-2 shadow-inner"
+                  className="bg-card border border-border/50 rounded-xl p-2.5 max-h-40 overflow-y-auto no-scrollbar mb-4 flex flex-wrap gap-2 shadow-inner"
                 >
                   <p className="w-full text-[9px] font-bold uppercase tracking-wider text-muted-foreground/75 px-1 mb-1">Suggestions:</p>
                   {suggestions.map(s => (

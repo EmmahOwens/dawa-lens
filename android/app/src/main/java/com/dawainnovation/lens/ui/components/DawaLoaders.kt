@@ -524,6 +524,7 @@ fun PremiumLoader(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        SuppressWindowScrollbars()
         Box(
             modifier = Modifier
                 .fillMaxSize()

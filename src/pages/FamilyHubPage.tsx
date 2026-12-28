@@ -54,7 +54,6 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -1335,33 +1334,43 @@ export default function FamilyHubPage() {
         open={!!patientToDelete}
         onOpenChange={(open) => !open && setPatientToDelete(null)}
       >
-        <AlertDialogContent className="rounded-[20px] p-6 sm:p-7 border border-border bg-card shadow-2xl">
-          <AlertDialogHeader>
-            <div className="w-14 h-14 rounded-[16px] bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
-              <AlertCircle size={26} />
+        <AlertDialogContent className="ms-dialog-shell--error p-0 gap-0 max-w-[400px] overflow-hidden">
+          <div className="relative z-[2] ms-dialog-band--error px-6 pt-6 pb-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
+                <span className="editorial-mono text-[10px] text-white/65 tracking-[0.16em]">
+                  01 / CONFIRM DELETE
+                </span>
+              </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10 border border-white/15 text-rose-300">
+                <AlertCircle size={19} />
+              </div>
             </div>
-            <AlertDialogTitle className="text-xl font-bold tracking-[-0.022em] text-foreground">
+            <AlertDialogTitle className="mt-4 text-[20px] font-semibold tracking-[-0.025em] leading-[1.18] text-white">
               Delete Health Profile?
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-xs text-muted-foreground leading-relaxed">
+          </div>
+          <div className="relative z-[2] px-6 pt-5 pb-6 space-y-5">
+            <AlertDialogDescription className="text-[13px] text-muted-foreground leading-[1.55]">
               This will permanently delete the profile for{" "}
               <span className="text-foreground font-semibold">
                 {patientToDelete?.name}
               </span>
               . Associated reminders and medication schedules for this profile will also be unlinked.
             </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="pt-6 gap-2.5">
-            <AlertDialogCancel className="rounded-full font-semibold text-xs h-11 border-border active:scale-95 transition-transform">
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="rounded-full font-semibold text-xs h-11 bg-rose-600 hover:bg-rose-700 text-white active:scale-95 transition-transform"
-            >
-              Delete Profile
-            </AlertDialogAction>
-          </AlertDialogFooter>
+            <AlertDialogFooter className="flex-col-reverse sm:flex-col-reverse gap-2.5 sm:space-x-0">
+              <AlertDialogCancel className="w-full rounded-full font-semibold text-[13px] h-11 border-border">
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDelete}
+                className="w-full rounded-full font-semibold text-[13px] h-11 bg-rose-600 hover:bg-rose-700 text-white"
+              >
+                Delete Profile
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
     </div>

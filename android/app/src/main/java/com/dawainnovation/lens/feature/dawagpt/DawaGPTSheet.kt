@@ -82,6 +82,7 @@ import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -223,6 +224,7 @@ fun DawaGPTSheet(
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = null,
     ) {
+        SuppressWindowScrollbars()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

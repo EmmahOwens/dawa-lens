@@ -28,7 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -2149,40 +2150,27 @@ fun SettingsScreen(
     }
 
     if (clearDialogOpen) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { clearDialogOpen = false },
-            title = { Text("Delete All Data", style = typo.headlineSmall) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "All medications, reminders, dose logs, wellness entries, and profile information will be permanently deleted from this encrypted SQLCipher database. This cannot be undone.",
-                        style = typo.bodyMedium,
-                    )
-                    Text(
-                        text = "• All medications & Med Vault stock\n• All scheduled alarms & dose logs\n• Profile & Family Hub records",
-                        style = typo.bodySmall,
-                        color = tones.crimson,
-                    )
-                }
+            tone = DawaDialogTone.ERROR,
+            eyebrow = "CRITICAL ACTION",
+            eyebrowIndex = "SYS",
+            badgeText = "IRREVERSIBLE",
+            icon = DawaIcons.ShieldAlert,
+            title = "Delete All Data",
+            message = "All medications, reminders, dose logs, wellness entries, and profile information will be permanently deleted from this encrypted SQLCipher database. This cannot be undone.",
+            impactItems = listOf(
+                "All medications & Med Vault stock",
+                "All scheduled alarms & dose logs",
+                "Profile & Family Hub records",
+            ),
+            confirmLabel = "Yes, Delete Everything",
+            onConfirm = {
+                clearDialogOpen = false
+                viewModel.haptics.notify(HapticNotifyType.WARNING, view)
+                viewModel.clearAllData { onNavigate("welcome") }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        clearDialogOpen = false
-                        viewModel.haptics.notify(HapticNotifyType.WARNING, view)
-                        viewModel.clearAllData { onNavigate("welcome") }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = tones.crimson),
-                    shape = DawaShapes.pill,
-                ) {
-                    Text("Yes, Delete Everything", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { clearDialogOpen = false }) {
-                    Text("Cancel")
-                }
-            },
+            dismissLabel = "Cancel",
         )
     }
 }

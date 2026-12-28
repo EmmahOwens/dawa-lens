@@ -152,6 +152,10 @@ const ACTION_CARDS: ActionCardItem[] = [
 
 export function DawaGPTOfflineModal({ isOpen, onClose }: DawaGPTOfflineModalProps) {
   const navigate = useNavigate();
+  const prefersReduced =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      : false;
 
   if (!isOpen) return null;
 
@@ -163,33 +167,40 @@ export function DawaGPTOfflineModal({ isOpen, onClose }: DawaGPTOfflineModalProp
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-md">
+      <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/55 backdrop-blur-md">
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
+          transition={{ duration: prefersReduced ? 0.01 : 0.18 }}
           onClick={onClose}
           className="absolute inset-0"
         />
 
         <motion.div
-          initial={{ y: "100%", opacity: 0.5 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: "100%", opacity: 0 }}
-          transition={{ type: "spring", damping: 28, stiffness: 320 }}
-          className="relative w-full max-w-xl bg-card border border-border/80 rounded-t-[28px] sm:rounded-[28px] shadow-2xl p-5 sm:p-6 overflow-hidden max-h-[90vh] flex flex-col z-10"
+          initial={prefersReduced ? { opacity: 1 } : { y: 18, opacity: 0, scale: 0.97 }}
+          animate={{ y: 0, opacity: 1, scale: 1 }}
+          exit={prefersReduced ? { opacity: 0 } : { y: 12, opacity: 0, scale: 0.98 }}
+          transition={{ duration: prefersReduced ? 0.01 : 0.26, ease: [0.22, 1, 0.36, 1] }}
+          className="relative w-full max-w-xl ms-dialog-shell ms-dialog-shell--warning rounded-t-[26px] rounded-b-none sm:rounded-[26px] max-h-[90vh] flex flex-col z-10"
         >
-          {/* Header Bar */}
-          <div className="flex items-center justify-between pb-3 border-b border-border/50">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-sm">
-                <WifiOff size={20} />
+          {/* Amber Jewel Header Band */}
+          <div className="relative z-[2] ms-dialog-band--warning px-5 sm:px-6 pt-5 pb-4 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-amber-300 shrink-0 mt-0.5">
+                <WifiOff size={19} />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
+                <div className="inline-flex items-center gap-2 mb-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400 shrink-0" aria-hidden="true" />
+                  <span className="editorial-mono text-[10px] text-white/65 tracking-[0.16em]">
+                    SYS // OFFLINE MODE
+                  </span>
+                </div>
+                <h2 className="text-[19px] font-semibold text-white tracking-[-0.025em] leading-[1.15]">
                   DawaGPT is Offline
                 </h2>
-                <p className="text-xs text-muted-foreground font-normal">
+                <p className="text-xs text-white/70 mt-0.5">
                   Internet connection required for conversational AI
                 </p>
               </div>
@@ -197,14 +208,15 @@ export function DawaGPTOfflineModal({ isOpen, onClose }: DawaGPTOfflineModalProp
             <button
               onClick={onClose}
               aria-label="Close offline modal"
-              className="w-8 h-8 rounded-full bg-muted/80 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/80 hover:text-white transition-colors shrink-0 active:scale-95"
             >
               <X size={16} />
             </button>
           </div>
 
+          <div className="relative z-[2] px-5 sm:px-6 pt-4 pb-5 flex-1 flex flex-col overflow-hidden">
           {/* Subtitle Banner */}
-          <div className="my-3 p-3 rounded-2xl bg-muted/40 border border-border/40 text-xs text-muted-foreground leading-relaxed">
+          <div className="mb-3 p-3 rounded-2xl bg-muted/40 border border-border/50 text-xs text-muted-foreground leading-relaxed">
             <p>
               <strong className="text-foreground font-medium">All 11 local health tools remain fully functional offline.</strong> Tap any feature below to continue managing your care:
             </p>
@@ -242,6 +254,7 @@ export function DawaGPTOfflineModal({ isOpen, onClose }: DawaGPTOfflineModalProp
                 );
               })}
             </div>
+          </div>
           </div>
 
           {/* Footer Dismiss Button */}

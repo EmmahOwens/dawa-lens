@@ -1151,7 +1151,7 @@ export default function SettingsPage() {
               </div>
 
               {specialDayPrefs.customEvents.length > 0 && (
-                <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden max-h-48 overflow-y-auto">
+                <div className="rounded-2xl bg-secondary/35 border border-border/60 divide-y divide-border/50 overflow-hidden max-h-48 overflow-y-auto no-scrollbar">
                   {specialDayPrefs.customEvents.map((ev) => (
                     <div key={ev.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
                       <div className="min-w-0 flex items-center gap-2">

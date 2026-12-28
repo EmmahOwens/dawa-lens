@@ -84,6 +84,7 @@ fun StoreUpdateModal(
             usePlatformDefaultWidth = false,
         ),
     ) {
+        SuppressWindowScrollbars()
         Surface(
             modifier = Modifier
                 .fillMaxWidth()

@@ -29,7 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -611,6 +613,7 @@ fun PharmacyFinderScreen(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            SuppressWindowScrollbars()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -825,107 +828,108 @@ fun PharmacyFinderScreen(
             "suspected_counterfeit" to "Suspected Counterfeit",
             "unlicensed_outlet" to "Unlicensed Outlet",
         )
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { verifyDialogOutlet = null },
-            title = { Text("Verify or Report ${target.name}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    reportOptions.chunked(2).forEach { pair ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                            pair.forEach { (key, label) ->
-                                val active = selectedReportType == key
-                                val danger = key == "suspected_counterfeit" || key == "unlicensed_outlet"
-                                Surface(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { selectedReportType = key },
-                                    shape = CircleShape,
-                                    color = when {
-                                        active && danger -> Color(0xFFE11D48).copy(alpha = 0.16f)
-                                        active -> palette.primary.copy(alpha = 0.14f)
-                                        else -> palette.secondary
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        when {
-                                            active && danger -> Color(0xFFE11D48)
-                                            active -> palette.primary
-                                            else -> palette.border
-                                        }
-                                    ),
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = when {
-                                            active && danger -> Color(0xFFE11D48)
-                                            active -> palette.primary
-                                            else -> palette.mutedForeground
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                    )
-                                }
-                            }
-                        }
+            tone = if (selectedReportType == "suspected_counterfeit" || selectedReportType == "unlicensed_outlet") {
+                DawaDialogTone.WARNING
+            } else {
+                DawaDialogTone.APPROVAL
+            },
+            eyebrow = "NDA DIRECTORY",
+            eyebrowIndex = "01",
+            icon = DawaIcons.ShieldCheck,
+            title = "Verify or Report ${target.name}",
+            confirmLabel = "Submit",
+            onConfirm = {
+                scope.launch {
+                    val res = pharmacyService.submitCommunityFeedback(target, userLat, userLng, selectedReportType, reportNotes)
+                    feedbackToast = if (res.queued) {
+                        "Saved offline — will sync to NDA community directory when online."
+                    } else {
+                        "Report submitted — webale nnyo!"
                     }
-                    OutlinedTextField(
-                        value = reportNotes,
-                        onValueChange = { reportNotes = it },
-                        label = { Text("Notes / landmark (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFE11D48).copy(alpha = 0.08f),
-                        border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.25f)),
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Official Uganda NDA Whistleblower Hotline", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE11D48))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                                Surface(
-                                    modifier = Modifier.weight(1f).clickable { mapsNavigation.dialPhone("0800101999") },
-                                    shape = CircleShape,
-                                    color = Color(0xFFE11D48),
-                                ) {
-                                    Text("Call 0800 101 999", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
-                                }
-                                Surface(
-                                    modifier = Modifier.weight(1f).clickable {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/256791415555")))
-                                        }
+                    verifyDialogOutlet = null
+                }
+            },
+            dismissLabel = "Cancel",
+            bodyContent = {
+                reportOptions.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        pair.forEach { (key, label) ->
+                            val active = selectedReportType == key
+                            val danger = key == "suspected_counterfeit" || key == "unlicensed_outlet"
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { selectedReportType = key },
+                                shape = CircleShape,
+                                color = when {
+                                    active && danger -> Color(0xFFE11D48).copy(alpha = 0.16f)
+                                    active -> palette.primary.copy(alpha = 0.14f)
+                                    else -> palette.secondary
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        active && danger -> Color(0xFFE11D48)
+                                        active -> palette.primary
+                                        else -> palette.border
+                                    }
+                                ),
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when {
+                                        active && danger -> Color(0xFFE11D48)
+                                        active -> palette.primary
+                                        else -> palette.mutedForeground
                                     },
-                                    shape = CircleShape,
-                                    color = Color(0xFF059669),
-                                ) {
-                                    Text("WhatsApp 0791 415 555", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
-                                }
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
                             }
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            val res = pharmacyService.submitCommunityFeedback(target, userLat, userLng, selectedReportType, reportNotes)
-                            feedbackToast = if (res.queued) {
-                                "Saved offline — will sync to NDA community directory when online."
-                            } else {
-                                "Report submitted — webale nnyo!"
+                OutlinedTextField(
+                    value = reportNotes,
+                    onValueChange = { reportNotes = it },
+                    label = { Text("Notes / landmark (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFE11D48).copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.25f)),
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Official Uganda NDA Whistleblower Hotline", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE11D48))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { mapsNavigation.dialPhone("0800101999") },
+                                shape = CircleShape,
+                                color = Color(0xFFE11D48),
+                            ) {
+                                Text("Call 0800 101 999", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
                             }
-                            verifyDialogOutlet = null
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/256791415555")))
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = Color(0xFF059669),
+                            ) {
+                                Text("WhatsApp 0791 415 555", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), maxLines = 1)
+                            }
                         }
                     }
-                ) { Text("Submit") }
-            },
-            dismissButton = {
-                TextButton(onClick = { verifyDialogOutlet = null }) { Text("Cancel") }
+                }
             },
         )
     }
@@ -941,78 +945,77 @@ fun PharmacyFinderScreen(
         }
         var batchText by remember(targetOutlet.id) { mutableStateOf("") }
         var expiryText by remember(targetOutlet.id) { mutableStateOf("") }
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { refillDialogOutlet = null },
-            title = { Text("Log Refill at ${targetOutlet.name}", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-            text = {
+            tone = DawaDialogTone.APPROVAL,
+            eyebrow = "MED VAULT REFILL",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Package,
+            title = "Log Refill at ${targetOutlet.name}",
+            message = if (meds.isEmpty()) "No medicines in your MedVault yet. Add a medicine first to track refills." else null,
+            confirmLabel = if (meds.isNotEmpty()) "Save Refill" else "Close",
+            confirmEnabled = true,
+            onConfirm = {
                 if (meds.isEmpty()) {
-                    Text("No medicines in your MedVault yet. Add a medicine first to track refills.")
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val pickedMed = meds.find { it.id == pickedMedId } ?: meds.first()
-                        EditorialFilterDropdown(
-                            options = meds.map { m -> DropdownOption(m.id, "${m.name} (${m.currentQuantity?.toInt() ?: 0} left)") },
-                            selected = pickedMed.id,
-                            onSelect = { id ->
-                                pickedMedId = id
-                                meds.find { it.id == id }?.totalQuantity?.toInt()?.let { qtyText = it.toString() }
-                            },
-                            prefixLabel = "Med",
-                            leadingIcon = DawaIcons.Package,
-                            modifier = Modifier.fillMaxWidth(),
+                    refillDialogOutlet = null
+                    return@DawaEditorialDialog
+                }
+                val pickedMed = meds.find { it.id == pickedMedId } ?: return@DawaEditorialDialog
+                val qty = (qtyText.toDoubleOrNull() ?: 30.0).coerceAtLeast(1.0)
+                scope.launch {
+                    val notePart = "Refilled at ${targetOutlet.name}"
+                    val updatedNotes = listOfNotNull(pickedMed.notes?.takeIf { it.isNotBlank() }, notePart).joinToString(" · ")
+                    repository.updateMedicine(
+                        pickedMed.copy(
+                            currentQuantity = qty,
+                            totalQuantity = maxOf(qty, pickedMed.totalQuantity ?: qty),
+                            batchNumber = batchText.trim().ifBlank { pickedMed.batchNumber },
+                            expiryDate = expiryText.trim().ifBlank { pickedMed.expiryDate },
+                            notes = updatedNotes,
                         )
-                        OutlinedTextField(
-                            value = qtyText,
-                            onValueChange = { qtyText = it.filter(Char::isDigit).take(4) },
-                            label = { Text("Refill Quantity") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = batchText,
-                            onValueChange = { batchText = it.take(40) },
-                            label = { Text("Batch / Lot (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        OutlinedTextField(
-                            value = expiryText,
-                            onValueChange = { expiryText = it.take(10) },
-                            label = { Text("Expiry YYYY-MM-DD (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    )
+                    feedbackToast = "Refilled ${pickedMed.name} (${qty.toInt()}) at ${targetOutlet.name}."
+                    refillDialogOutlet = null
                 }
             },
-            confirmButton = {
-                if (meds.isNotEmpty()) {
-                    TextButton(
-                        onClick = {
-                            val pickedMed = meds.find { it.id == pickedMedId } ?: return@TextButton
-                            val qty = (qtyText.toDoubleOrNull() ?: 30.0).coerceAtLeast(1.0)
-                            scope.launch {
-                                val notePart = "Refilled at ${targetOutlet.name}"
-                                val updatedNotes = listOfNotNull(pickedMed.notes?.takeIf { it.isNotBlank() }, notePart).joinToString(" · ")
-                                repository.updateMedicine(
-                                    pickedMed.copy(
-                                        currentQuantity = qty,
-                                        totalQuantity = maxOf(qty, pickedMed.totalQuantity ?: qty),
-                                        batchNumber = batchText.trim().ifBlank { pickedMed.batchNumber },
-                                        expiryDate = expiryText.trim().ifBlank { pickedMed.expiryDate },
-                                        notes = updatedNotes,
-                                    )
-                                )
-                                feedbackToast = "Refilled ${pickedMed.name} (${qty.toInt()}) at ${targetOutlet.name}."
-                                refillDialogOutlet = null
-                            }
-                        }
-                    ) { Text("Save Refill") }
+            dismissLabel = if (meds.isNotEmpty()) "Cancel" else null,
+            bodyContent = if (meds.isNotEmpty()) {
+                {
+                    val pickedMed = meds.find { it.id == pickedMedId } ?: meds.first()
+                    EditorialFilterDropdown(
+                        options = meds.map { m -> DropdownOption(m.id, "${m.name} (${m.currentQuantity?.toInt() ?: 0} left)") },
+                        selected = pickedMed.id,
+                        onSelect = { id ->
+                            pickedMedId = id
+                            meds.find { it.id == id }?.totalQuantity?.toInt()?.let { qtyText = it.toString() }
+                        },
+                        prefixLabel = "Med",
+                        leadingIcon = DawaIcons.Package,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = qtyText,
+                        onValueChange = { qtyText = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Refill Quantity") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = batchText,
+                        onValueChange = { batchText = it.take(40) },
+                        label = { Text("Batch / Lot (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = expiryText,
+                        onValueChange = { expiryText = it.take(10) },
+                        label = { Text("Expiry YYYY-MM-DD (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { refillDialogOutlet = null }) { Text("Cancel") }
-            },
+            } else null,
         )
     }
 

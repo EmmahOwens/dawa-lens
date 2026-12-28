@@ -38,7 +38,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -2791,48 +2793,26 @@ fun FamilyHubScreen(
 
     if (deleteCandidate != null) {
         val target = deleteCandidate!!
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { deleteCandidate = null },
-            icon = {
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(palette.destructive.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(DawaIcons.AlertTriangle, contentDescription = null, tint = palette.destructive)
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "FAMILY HUB",
+            eyebrowIndex = "01",
+            badgeText = "PERMANENT",
+            icon = DawaIcons.AlertTriangle,
+            title = "Delete Health Profile?",
+            message = "This will permanently delete the profile for ${target.name}. Associated reminders and medication schedules for this profile will also be unlinked.",
+            confirmLabel = "Delete Profile",
+            onConfirm = {
+                scope.launch {
+                    if (prefs.selectedPatientId == target.id) {
+                        repository.setSelectedPatient(null)
+                    }
+                    repository.deletePatient(target.id)
                 }
+                deleteCandidate = null
             },
-            title = { Text("Delete Health Profile?", style = typo.headlineSmall) },
-            text = {
-                Text(
-                    text = "This will permanently delete the profile for ${target.name}. Associated reminders and medication schedules for this profile will also be unlinked.",
-                    style = typo.bodySmall.copy(color = palette.mutedForeground),
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        scope.launch {
-                            if (prefs.selectedPatientId == target.id) {
-                                repository.setSelectedPatient(null)
-                            }
-                            repository.deletePatient(target.id)
-                        }
-                        deleteCandidate = null
-                    },
-                    shape = DawaShapes.pill,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.destructive),
-                ) {
-                    Text("Delete Profile", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) {
-                    Text("Cancel")
-                }
-            },
+            dismissLabel = "Cancel",
         )
     }
 
@@ -2841,6 +2821,7 @@ fun FamilyHubScreen(
             onDismissRequest = { showPatientSheet = false },
             containerColor = palette.card,
         ) {
+            SuppressWindowScrollbars()
             PatientProfileFormSheet(
                 existing = editingPatient,
                 onSave = { p ->

@@ -1393,7 +1393,7 @@ export default function ReportPage() {
                           </code>
                         ),
                         table: ({ children }) => (
-                          <div className="overflow-x-auto my-3 rounded-[12px] border border-border">
+                          <div className="overflow-x-auto no-scrollbar my-3 rounded-[12px] border border-border">
                             <table className="w-full text-xs text-left border-collapse">{children}</table>
                           </div>
                         ),

@@ -36,7 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -653,59 +654,40 @@ fun DashboardScreen(
     }
 
     if (showCelebration) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { showCelebration = false },
-            icon = { RiveMoji(emoji = "🏆", size = 56.dp) },
-            title = { Text("Perfect Day!", style = typo.displaySmall) },
-            text = {
-                Text(
-                    "You've taken all $expectedDosesToday scheduled medications for today. Keep up the great clinical consistency!",
-                    style = typo.body,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showCelebration = false }) {
-                    Text("Celebrate")
-                }
-            },
+            tone = DawaDialogTone.CELEBRATION,
+            eyebrow = "DAILY ADHERENCE",
+            eyebrowIndex = "01",
+            customHeaderVisual = { RiveMoji(emoji = "🏆", size = 48.dp) },
+            title = "Perfect Day!",
+            accentWord = "Perfect",
+            message = "You've taken all $expectedDosesToday scheduled medications for today. Keep up the great clinical consistency!",
+            confirmLabel = "Celebrate",
+            onConfirm = { showCelebration = false },
+            dismissLabel = null,
         )
     }
 
     if (showBirthdayDialog && todaySpecialDay != null) {
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = {
                 SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
                 showBirthdayDialog = false
             },
-            icon = { RiveMoji(emoji = "🎂", size = 56.dp) },
-            title = { Text("${todaySpecialDay.shortGreeting}!", style = typo.displaySmall) },
-            text = {
-                Text(
-                    todaySpecialDay.bannerMessage,
-                    style = typo.body,
-                )
+            tone = DawaDialogTone.CELEBRATION,
+            eyebrow = "SPECIAL DAY",
+            eyebrowIndex = "01",
+            customHeaderVisual = { RiveMoji(emoji = "🎂", size = 48.dp) },
+            title = "${todaySpecialDay.shortGreeting}!",
+            message = todaySpecialDay.bannerMessage,
+            confirmLabel = "Annual Check-In",
+            onConfirm = {
+                SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
+                showBirthdayDialog = false
+                onNavigate("settings")
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
-                        showBirthdayDialog = false
-                        onNavigate("settings")
-                    },
-                ) {
-                    Text("Annual Check-In")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        SpecialDayPrefsMirror.markBirthdayDialogShownForYear(context, currentYear)
-                        showBirthdayDialog = false
-                    },
-                ) {
-                    Text("Thanks!")
-                }
-            },
+            dismissLabel = "Thanks!",
         )
     }
 

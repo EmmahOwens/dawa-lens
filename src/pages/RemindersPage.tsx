@@ -60,7 +60,6 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { getMedicineTheme, iconMap } from "@/lib/medicineTheme";
@@ -1251,22 +1250,39 @@ export default function RemindersPage() {
         open={!!pendingDeleteId}
         onOpenChange={(open) => !open && setPendingDeleteId(null)}
       >
-        <AlertDialogContent className="rounded-3xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Reminder?</AlertDialogTitle>
-            <AlertDialogDescription>
+        <AlertDialogContent className="ms-dialog-shell--error p-0 gap-0 max-w-[400px] overflow-hidden">
+          <div className="relative z-[2] ms-dialog-band--error px-6 pt-6 pb-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
+                <span className="editorial-mono text-[10px] text-white/65 tracking-[0.16em]">
+                  01 / CONFIRM DELETE
+                </span>
+              </div>
+              <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 editorial-mono text-[9px] text-rose-200 tracking-[0.14em]">
+                PERMANENT
+              </span>
+            </div>
+            <AlertDialogTitle className="mt-4 text-[20px] font-semibold tracking-[-0.025em] leading-[1.18] text-white">
+              Delete Reminder?
+            </AlertDialogTitle>
+          </div>
+          <div className="relative z-[2] px-6 pt-5 pb-6 space-y-5">
+            <AlertDialogDescription className="text-[13px] text-muted-foreground leading-[1.55]">
               This reminder will be permanently removed. Your past dose logs and adherence history will not be affected.
             </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              className="rounded-xl bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
+            <AlertDialogFooter className="flex-col-reverse sm:flex-col-reverse gap-2.5 sm:space-x-0">
+              <AlertDialogCancel className="w-full rounded-full font-semibold text-[13px] h-11 border-border">
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={handleDelete}
+                className="w-full rounded-full font-semibold text-[13px] h-11 bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Delete
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </div>
         </AlertDialogContent>
       </AlertDialog>
     </div>

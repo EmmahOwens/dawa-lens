@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 
 /**
  * Indicates whether the enclosing screen or warm dock tab is currently visible and active.
@@ -88,6 +89,7 @@ fun DawaTheme(
         LocalDawaPalette provides animatedPalette,
         LocalDawaTypography provides DefaultDawaTypography,
     ) {
+        SuppressWindowScrollbars()
         MaterialTheme(
             colorScheme = m3Scheme,
             typography = DawaMaterialTypography,

@@ -40,6 +40,7 @@ import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.feature.clinical.FoodDrugCsvEngine
 import com.dawainnovation.lens.feature.clinical.TravelDraRegistry
 import com.dawainnovation.lens.ui.components.DawaSplashScreen
+import com.dawainnovation.lens.ui.components.disableScrollBarsRecursively
 import com.dawainnovation.lens.ui.components.preloadDawaAsset
 import com.dawainnovation.lens.ui.navigation.DawaAppShell
 import com.dawainnovation.lens.ui.theme.DawaMotion
@@ -71,8 +72,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         enableEdgeToEdge()
-        window.decorView.isVerticalScrollBarEnabled = false
-        window.decorView.isHorizontalScrollBarEnabled = false
+        window.decorView.disableScrollBarsRecursively()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
@@ -92,8 +92,7 @@ class MainActivity : ComponentActivity() {
             val view = LocalView.current
             if (!view.isInEditMode) {
                 SideEffect {
-                    view.isVerticalScrollBarEnabled = false
-                    view.isHorizontalScrollBarEnabled = false
+                    view.rootView.disableScrollBarsRecursively()
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = !isDark
                     controller.isAppearanceLightNavigationBars = !isDark

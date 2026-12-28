@@ -42,7 +42,21 @@ export async function registerAppServiceWorker(): Promise<ServiceWorkerRegistrat
   try {
     const reg = await navigator.serviceWorker.register("/firebase-messaging-sw.js", {
       scope: "/",
+      updateViaCache: "none",
     });
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: "SKIP_WAITING" });
+    }
+    reg.addEventListener("updatefound", () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener("statechange", () => {
+        if (installing.state === "installed" && navigator.serviceWorker.controller) {
+          installing.postMessage({ type: "SKIP_WAITING" });
+        }
+      });
+    });
+    void reg.update().catch(() => {});
     cachedRegistration = reg;
     return reg;
   } catch (err) {

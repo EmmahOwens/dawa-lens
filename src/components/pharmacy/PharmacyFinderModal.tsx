@@ -291,7 +291,7 @@ function SelectedCard({
             {stepsExpanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
           </button>
           {stepsExpanded && (
-            <ol className="mt-1.5 space-y-1 max-h-36 overflow-y-auto pr-1 text-[11px] text-muted-foreground">
+            <ol className="mt-1.5 space-y-1 max-h-36 overflow-y-auto no-scrollbar pr-1 text-[11px] text-muted-foreground">
               {route.steps.map((s, idx) => (
                 <li key={idx} className="flex items-start justify-between gap-2 py-0.5 border-b border-border/30 last:border-b-0">
                   <span>{idx + 1}. {s.instruction}</span>

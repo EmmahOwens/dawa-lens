@@ -27,7 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1093,33 +1094,17 @@ private fun ShellStreakDialog(
             delay(5_500L)
             repository.dismissStreakCelebration()
         }
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { repository.dismissStreakCelebration() },
-            icon = {
-                RiveMoji(emoji = milestone.emoji, size = 68.dp)
-            },
-            title = {
-                Text(
-                    text = milestone.title,
-                    style = DawaTheme.typography.headlineSmall,
-                )
-            },
-            text = {
-                Text(
-                    text = milestone.subtitle,
-                    style = DawaTheme.typography.bodyMedium,
-                    color = palette.mutedForeground,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { repository.dismissStreakCelebration() },
-                    shape = DawaShapes.pill,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Awesome!")
-                }
-            },
+            tone = DawaDialogTone.CELEBRATION,
+            eyebrow = "STREAK MILESTONE",
+            eyebrowIndex = "01",
+            customHeaderVisual = { RiveMoji(emoji = milestone.emoji, size = 54.dp) },
+            title = milestone.title,
+            message = milestone.subtitle,
+            confirmLabel = "Awesome!",
+            onConfirm = { repository.dismissStreakCelebration() },
+            dismissLabel = null,
         )
     }
 }

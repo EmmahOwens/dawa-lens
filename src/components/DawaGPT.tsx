@@ -936,7 +936,7 @@ export default function DawaGPT() {
                 <div
                   ref={scrollRef}
                   onScroll={handleScroll}
-                  className="flex-1 overflow-y-auto p-4 md:p-8 space-y-8 scroll-smooth bg-transparent"
+                  className="flex-1 overflow-y-auto no-scrollbar p-4 md:p-8 space-y-8 scroll-smooth bg-transparent"
                 >
                   <div className="max-w-2xl mx-auto w-full space-y-8">
                     {messages.map((m, index) => {
@@ -1104,7 +1104,7 @@ export default function DawaGPT() {
                       onFocus={() => setIsFocused(true)}
                       onBlur={() => setIsFocused(false)}
                       enterKeyHint="send"
-                      className="bg-transparent border-none text-base sm:text-sm resize-none outline-none px-3 py-2 min-h-[40px] max-h-[160px] placeholder:text-muted-foreground text-foreground w-full font-normal"
+                      className="bg-transparent border-none text-base sm:text-sm resize-none outline-none px-3 py-2 min-h-[40px] max-h-[160px] overflow-y-auto no-scrollbar placeholder:text-muted-foreground text-foreground w-full font-normal"
                       rows={1}
                     />
                     {isTyping ? (

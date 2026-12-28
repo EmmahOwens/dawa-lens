@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.EditorialCard
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.EditorialSegmentRail
@@ -103,6 +104,7 @@ fun OnboardingScreen(
                 TextButton(onClick = { showDateModal = false }) { Text("Cancel") }
             },
         ) {
+            SuppressWindowScrollbars()
             DatePicker(state = pickerState)
         }
     }

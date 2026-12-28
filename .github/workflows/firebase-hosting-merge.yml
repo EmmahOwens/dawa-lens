@@ -1,12 +1,17 @@
-# Automatically deploys to Firebase Hosting (dawalens.web.app) on every push to main.
+# Automatically deploys to Firebase Hosting (dawalens.web.app) and Cloud Firestore
+# (rules & indexes) on every push to main.
 # Dependency caching ensures this runs as fast as Vercel.
 
-name: Deploy to Firebase Hosting on merge
+name: Deploy to Firebase Hosting & Firestore on merge
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -64,6 +69,40 @@ jobs:
           projectId: medicine-d3ba2
           firebaseToolsVersion: '15.33.0'
           force: true
+
+  deploy_firestore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+
+      - name: Write Firebase service account key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MEDICINE_D3BA2 }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Secret FIREBASE_SERVICE_ACCOUNT_MEDICINE_D3BA2 is not set."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+          chmod 600 "$RUNNER_TEMP/firebase-sa.json"
+
+      - name: Deploy Firestore rules and indexes
+        run: |
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json" \
+            npx --yes firebase-tools@15.33.0 deploy \
+              --only firestore:rules,firestore:indexes \
+              --project medicine-d3ba2 \
+              --non-interactive \
+              --force
+
+      - name: Clean up Firebase service account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firebase-sa.json"
 
   deploy_vercel:
     needs: build

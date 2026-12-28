@@ -51,7 +51,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -741,21 +743,20 @@ fun WellnessScreen(
     var deleteLogCandidate by remember { mutableStateOf<WellnessLog?>(null) }
     if (deleteLogCandidate != null) {
         val target = deleteLogCandidate!!
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { deleteLogCandidate = null },
-            title = { Text("Delete Reflection Entry?", style = typo.headlineSmall) },
-            text = { Text("Remove this wellness entry permanently?", style = typo.bodySmall.copy(color = palette.mutedForeground)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch { repository.deleteWellnessLog(target.id) }
-                        deleteLogCandidate = null
-                    },
-                ) { Text("Delete", color = palette.destructive) }
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "WELLNESS LOG",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Trash2,
+            title = "Delete Reflection Entry?",
+            message = "Remove this wellness entry permanently?",
+            confirmLabel = "Delete",
+            onConfirm = {
+                scope.launch { repository.deleteWellnessLog(target.id) }
+                deleteLogCandidate = null
             },
-            dismissButton = {
-                TextButton(onClick = { deleteLogCandidate = null }) { Text("Cancel") }
-            },
+            dismissLabel = "Cancel",
         )
     }
 
@@ -4347,6 +4348,7 @@ private fun EditorialCareDossierPreviewModal(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        SuppressWindowScrollbars()
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.95f)

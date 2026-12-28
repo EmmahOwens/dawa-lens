@@ -35,7 +35,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
+import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -218,27 +220,20 @@ fun MedicationsScreen(
 
     if (deleteCandidate != null) {
         val m = deleteCandidate!!
-        AlertDialog(
+        DawaEditorialDialog(
             onDismissRequest = { deleteCandidate = null },
-            title = { Text("Delete Medication?") },
-            text = {
-                Text(
-                    "Are you sure you want to delete ${m.name}? This removes it from your cabinet and stock trackers. Reminders linked to it will remain active."
-                )
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "MED VAULT",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Trash2,
+            title = "Delete Medication?",
+            message = "Are you sure you want to delete ${m.name}? This removes it from your cabinet and stock trackers. Reminders linked to it will remain active.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                scope.launch { repository.deleteMedicine(m.id) }
+                deleteCandidate = null
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch { repository.deleteMedicine(m.id) }
-                        deleteCandidate = null
-                    }
-                ) {
-                    Text("Delete", color = palette.destructive, fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deleteCandidate = null }) { Text("Cancel") }
-            },
+            dismissLabel = "Cancel",
         )
     }
 
@@ -250,6 +245,7 @@ fun MedicationsScreen(
             },
             containerColor = palette.card,
         ) {
+            SuppressWindowScrollbars()
             MedicineFormSheet(
                 existing = sheetTarget,
                 onDismiss = {
@@ -1359,6 +1355,7 @@ fun MedVaultScreen(
             onDismissRequest = { refillTarget = null },
             containerColor = palette.card,
         ) {
+            SuppressWindowScrollbars()
             RefillStockSheet(
                 medicine = target,
                 onDismiss = { refillTarget = null },

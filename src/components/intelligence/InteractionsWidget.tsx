@@ -472,7 +472,7 @@ export function InteractionsWidget() {
             </h4>
           </div>
 
-          <div className="space-y-2.5 max-h-[220px] overflow-y-auto pr-1">
+          <div className="space-y-2.5 max-h-[220px] overflow-y-auto no-scrollbar pr-1">
             {/* Duplicate Therapies List */}
             {duplicateTherapies.map((dup, idx) => (
               <div
@@ -673,7 +673,7 @@ export function InteractionsWidget() {
             <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground px-1">
               Detected Food Precautions ({autoFoodAlerts.length})
             </p>
-            <div className="space-y-2 max-h-[180px] overflow-y-auto pr-1">
+            <div className="space-y-2 max-h-[180px] overflow-y-auto no-scrollbar pr-1">
               {autoFoodAlerts.map((alert, i) => (
                 <div
                   key={`food-alert-${i}`}
