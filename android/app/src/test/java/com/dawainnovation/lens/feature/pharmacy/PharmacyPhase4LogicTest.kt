@@ -106,6 +106,17 @@ class PharmacyPhase4LogicTest {
     }
 
     @Test
+    fun `builds Esri hybrid satellite style capped at maxzoom 17 with labels`() {
+        val satelliteStyle = OfflineUgandaMapManager.buildSatelliteStyleJson()
+        assertTrue(satelliteStyle.contains("\"version\": 8"))
+        assertTrue(satelliteStyle.contains("World_Imagery/MapServer/tile/{z}/{y}/{x}"))
+        assertTrue(satelliteStyle.contains("\"maxzoom\": 17"))
+        assertTrue(satelliteStyle.contains("World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"))
+        assertTrue(satelliteStyle.contains("\"satellite-layer\""))
+        assertTrue(satelliteStyle.contains("\"satellite-labels-layer\""))
+    }
+
+    @Test
     fun `returns 1 minute for very short distances across all modes`() {
         assertEquals(1, computeModeEtaMinutes(0.02, "driving", null))
         assertEquals(1, computeModeEtaMinutes(0.02, "boda_boda", null))

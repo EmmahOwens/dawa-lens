@@ -101,8 +101,8 @@ fun DawaEditorialDialog(
     LaunchedEffect(Unit) { entered = true }
 
     val animAlpha by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 200, easing = DawaMotion.EditorialOut),
+        targetValue = if (entered) 1f else 0.25f,
+        animationSpec = tween(durationMillis = if (reducedMotion) 0 else 180, easing = DawaMotion.EditorialOut),
         label = "dawaDialogAlpha",
     )
     val animScale by animateFloatAsState(

@@ -82,6 +82,8 @@ import com.dawainnovation.lens.ui.components.DawaAssetImage
 import com.dawainnovation.lens.ui.components.DawaMarkdownText
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import com.dawainnovation.lens.ui.components.SuppressWindowScrollbars
 import com.dawainnovation.lens.ui.theme.DawaTheme
 import kotlinx.coroutines.delay
@@ -179,6 +181,7 @@ fun DawaGPTSheet(
 
     var inputValue by remember { mutableStateOf("") }
     var promptIdx by remember { mutableIntStateOf(0) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -319,7 +322,7 @@ fun DawaGPTSheet(
                                     .size(36.dp)
                                     .clip(CircleShape)
                                     .border(1.dp, palette.border, CircleShape)
-                                    .clickable { viewModel.clearConversation() },
+                                    .clickable { showClearConfirm = true },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
@@ -657,6 +660,24 @@ fun DawaGPTSheet(
                 )
             }
         }
+    }
+
+    if (showClearConfirm) {
+        DawaEditorialDialog(
+            onDismissRequest = { showClearConfirm = false },
+            tone = DawaDialogTone.WARNING,
+            eyebrow = "DAWAGPT",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Trash2,
+            title = "Clear Conversation?",
+            message = "This removes all messages in your current DawaGPT chat thread.",
+            confirmLabel = "Clear Chat",
+            onConfirm = {
+                showClearConfirm = false
+                viewModel.clearConversation()
+            },
+            dismissLabel = "Cancel",
+        )
     }
 }
 

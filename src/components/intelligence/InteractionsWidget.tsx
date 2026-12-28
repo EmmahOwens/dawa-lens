@@ -43,16 +43,21 @@ export function InteractionsWidget() {
     ? patients.find(p => p.id === selectedPatientId)
     : null;
 
+  const activeConditions = currentPatient ? (currentPatient.conditions || []) : (userProfile?.conditions || []);
+  const activeAllergies = currentPatient ? (currentPatient.allergies || []) : (userProfile?.allergies || []);
+  const ownerAge = userProfile?.dateOfBirth
+    ? Math.max(0, new Date().getFullYear() - new Date(userProfile.dateOfBirth).getFullYear())
+    : undefined;
   const medicinesKey = activeMeds.map(m => `${m.id || m.name}:${m.rxcui || ""}`).join("|");
-  const conditionsKey = (currentPatient?.conditions || []).join("|");
-  const allergiesKey = (currentPatient?.allergies || []).join("|");
+  const conditionsKey = activeConditions.join("|");
+  const allergiesKey = activeAllergies.join("|");
 
   const patientCtx = React.useMemo(() => ({
-    age: currentPatient?.age || undefined,
+    age: currentPatient ? (currentPatient.age || undefined) : ownerAge,
     gender: currentPatient?.gender || userProfile?.gender || undefined,
-    conditions: currentPatient?.conditions || [],
-    allergies: currentPatient?.allergies || [],
-  }), [currentPatient?.age, currentPatient?.gender, userProfile?.gender, conditionsKey, allergiesKey]);
+    conditions: activeConditions,
+    allergies: activeAllergies,
+  }), [currentPatient, ownerAge, userProfile?.gender, conditionsKey, allergiesKey]);
 
   useEffect(() => {
     let isMounted = true;

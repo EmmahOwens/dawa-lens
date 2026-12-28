@@ -17,6 +17,10 @@ object OfflineUgandaMapManager {
 
     const val OPENFREEMAP_LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
     const val OPENFREEMAP_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
+    const val ESRI_SATELLITE_TILES_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+    const val ESRI_SATELLITE_LABELS_TILES_URL =
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
 
     private const val MAPS_DIR_NAME = "maps"
     private const val PMTILES_FILE_NAME = "uganda.pmtiles"
@@ -97,6 +101,49 @@ object OfflineUgandaMapManager {
         val file = File(File(context.filesDir, MAPS_DIR_NAME), PMTILES_FILE_NAME)
         return if (file.exists()) file.delete() else true
     }
+
+    fun buildSatelliteStyleJson(): String = """
+        {
+          "version": 8,
+          "sources": {
+            "satellite-source": {
+              "type": "raster",
+              "tiles": ["$ESRI_SATELLITE_TILES_URL"],
+              "tileSize": 256,
+              "maxzoom": 17,
+              "attribution": "Esri, Maxar, Earthstar Geographics"
+            },
+            "satellite-labels-source": {
+              "type": "raster",
+              "tiles": ["$ESRI_SATELLITE_LABELS_TILES_URL"],
+              "tileSize": 256,
+              "maxzoom": 19,
+              "attribution": "Esri, HERE, Garmin, © OpenStreetMap contributors"
+            }
+          },
+          "layers": [
+            {
+              "id": "bg-layer",
+              "type": "background",
+              "paint": { "background-color": "#0D1527" }
+            },
+            {
+              "id": "satellite-layer",
+              "type": "raster",
+              "source": "satellite-source",
+              "minzoom": 0,
+              "maxzoom": 22
+            },
+            {
+              "id": "satellite-labels-layer",
+              "type": "raster",
+              "source": "satellite-labels-source",
+              "minzoom": 0,
+              "maxzoom": 22
+            }
+          ]
+        }
+    """.trimIndent()
 
     fun buildMapStyleJson(
         isDark: Boolean,

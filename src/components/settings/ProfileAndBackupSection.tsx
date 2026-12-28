@@ -69,26 +69,50 @@ export function ProfileAndBackupSection({
   };
 
   const addChip = (raw: string, list: string[], setList: (v: string[]) => void, clear: () => void) => {
-    const clean = raw.trim();
-    if (!clean) return;
-    if (!list.some((x) => x.toLowerCase() === clean.toLowerCase())) {
-      setList([...list, clean]);
+    const parts = raw
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+    const next = [...list];
+    for (const clean of parts) {
+      if (!next.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        next.push(clean);
+      }
     }
+    setList(next);
     clear();
+  };
+
+  const commitPendingList = (list: string[], pendingRaw: string): string[] => {
+    const next = [...list];
+    for (const part of pendingRaw.split(",")) {
+      const clean = part.trim();
+      if (clean && !next.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        next.push(clean);
+      }
+    }
+    return next;
   };
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const finalConditions = commitPendingList(conditions, conditionInput);
+    const finalAllergies = commitPendingList(allergies, allergyInput);
+    setConditions(finalConditions);
+    setAllergies(finalAllergies);
+    setConditionInput("");
+    setAllergyInput("");
     setSavingProfile(true);
     try {
       await onUpdateProfile({
         name: name.trim() || userProfile?.name || "User",
         dateOfBirth: dob.trim() || undefined,
         gender: gender ? (gender as "male" | "female") : undefined,
-        conditions,
-        allergies,
+        conditions: finalConditions,
+        allergies: finalAllergies,
       });
-      toast.success("Health profile updated.");
+      toast.success("Clinical profile saved.");
       setProfileOpen(false);
     } catch {
       toast.error("Failed to update health profile.");
@@ -184,27 +208,49 @@ export function ProfileAndBackupSection({
     <>
       <div className="space-y-5 my-6">
         {/* Editable Health Profile Card */}
-        <div className="editorial-card p-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
-              <User size={13} />
-              Clinical Profile
+        <div className="editorial-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
+                <User size={13} />
+                Clinical Profile
+              </div>
+              <h3 className="text-base font-bold text-foreground">
+                Conditions & Drug Allergies
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {(userProfile?.conditions?.length || 0)} condition(s) · {(userProfile?.allergies?.length || 0)} allergy(ies) recorded
+              </p>
             </div>
-            <h3 className="text-base font-bold text-foreground">
-              Conditions & Drug Allergies
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {(userProfile?.conditions?.length || 0)} condition(s) · {(userProfile?.allergies?.length || 0)} allergy(ies) recorded
-            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={openEditProfile}
+              className="rounded-full h-10 px-5 text-xs font-semibold"
+            >
+              Edit Health Profile
+            </Button>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={openEditProfile}
-            className="rounded-full h-10 px-5 text-xs font-semibold"
-          >
-            Edit Health Profile
-          </Button>
+          {((userProfile?.conditions?.length || 0) > 0 || (userProfile?.allergies?.length || 0) > 0) && (
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              {(userProfile?.conditions || []).map((c) => (
+                <span
+                  key={`saved-cond-${c}`}
+                  className="inline-flex items-center text-[11px] font-medium px-2.5 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary"
+                >
+                  {c}
+                </span>
+              ))}
+              {(userProfile?.allergies || []).map((a) => (
+                <span
+                  key={`saved-alg-${a}`}
+                  className="inline-flex items-center text-[11px] font-medium px-2.5 py-1 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-300"
+                >
+                  Allergy: {a}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Encrypted AES-256-GCM Backup Card */}
@@ -302,14 +348,24 @@ export function ProfileAndBackupSection({
 
       {/* Edit Health Profile Dialog */}
       <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
-        <DialogContent className="sm:max-w-lg rounded-2xl">
-          <DialogHeader>
-            <DialogTitle>Edit Health Profile</DialogTitle>
-            <DialogDescription>
-              Keep your conditions and drug allergies up to date for safer clinical checks.
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleSaveProfile} className="space-y-4">
+        <DialogContent className="sm:max-w-lg p-0 border-0 overflow-hidden ms-dialog-shell ms-dialog-shell--approval [&>button]:text-white/75 [&>button:hover]:bg-white/15 [&>button:hover]:text-white [&>button]:top-4 [&>button]:right-4 [&>button]:z-[4]">
+          <div className="relative z-[2] ms-dialog-band--approval px-6 pt-6 pb-5 pr-14">
+            <div className="inline-flex items-center gap-2 mb-3">
+              <div className="h-1.5 w-1.5 rounded-full bg-sky-400 shrink-0" aria-hidden="true" />
+              <span className="editorial-mono text-[10px] text-white/65 tracking-[0.16em]">
+                01 / CLINICAL PROFILE
+              </span>
+            </div>
+            <DialogHeader className="text-left space-y-1">
+              <DialogTitle className="text-[20px] font-semibold tracking-[-0.025em] text-white">
+                Edit Health Profile
+              </DialogTitle>
+              <DialogDescription className="text-[12.5px] text-white/75">
+                Keep your conditions and drug allergies up to date for DawaGPT and safer clinical checks.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <form onSubmit={handleSaveProfile} className="relative z-[2] space-y-4 px-6 pt-5 pb-6 max-h-[68vh] overflow-y-auto no-scrollbar">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-muted-foreground">Full Name</label>
@@ -434,20 +490,31 @@ export function ProfileAndBackupSection({
 
       {/* Permanent Account Deletion Dialog */}
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
-        <DialogContent className="sm:max-w-md rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-destructive">Delete Account Permanently?</DialogTitle>
-            <DialogDescription>
-              This cannot be undone. Type <strong>DELETE</strong> below to confirm permanent removal of your account, medications, reminders, logs, and caregiver links.
-            </DialogDescription>
-          </DialogHeader>
+        <DialogContent className="sm:max-w-md p-0 border-0 overflow-hidden ms-dialog-shell ms-dialog-shell--error [&>button]:text-white/75 [&>button:hover]:bg-white/15 [&>button:hover]:text-white [&>button]:top-4 [&>button]:right-4 [&>button]:z-[4]">
+          <div className="relative z-[2] ms-dialog-band--error px-6 pt-6 pb-5 pr-14">
+            <div className="inline-flex items-center gap-2 mb-3">
+              <div className="h-1.5 w-1.5 rounded-full bg-rose-400 shrink-0" aria-hidden="true" />
+              <span className="editorial-mono text-[10px] text-white/65 tracking-[0.16em]">
+                SYS // IRREVERSIBLE
+              </span>
+            </div>
+            <DialogHeader className="text-left space-y-1">
+              <DialogTitle className="text-[20px] font-semibold tracking-[-0.025em] text-white">
+                Delete Account Permanently?
+              </DialogTitle>
+              <DialogDescription className="text-[12.5px] text-white/75">
+                This cannot be undone. Type <strong className="text-white">DELETE</strong> below to confirm permanent removal of your account, medications, reminders, logs, and caregiver links.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <div className="relative z-[2] px-6 pt-5 pb-6 space-y-4">
           <input
             value={deleteConfirmText}
             onChange={(e) => setDeleteConfirmText(e.target.value)}
             placeholder="Type DELETE to confirm"
             className="w-full h-10 px-3.5 rounded-xl border border-destructive/40 bg-secondary/40 text-sm font-mono uppercase"
           />
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={() => setDeleteOpen(false)} className="rounded-full">
               Cancel
             </Button>
@@ -462,6 +529,7 @@ export function ProfileAndBackupSection({
               Delete Forever
             </Button>
           </DialogFooter>
+          </div>
         </DialogContent>
       </Dialog>
     </>

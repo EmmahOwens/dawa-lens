@@ -1910,6 +1910,26 @@ function generateBackendClinicalFallback(lastUserMsg, medicines = [], reminders 
     return buildReminderClarificationResponse(norm, medicines);
   }
 
+  // 2.75 Self / Active Patient Clinical Profile query (conditions & allergies)
+  if (/\b(my|own)\b.*\b(profile|clinical profile|conditions?|allerg(?:y|ies)|health profile)\b/i.test(norm)) {
+    const subject = targetPatient || userProfile;
+    const condStr = Array.isArray(subject?.conditions) && subject.conditions.length > 0 ? subject.conditions.join(', ') : 'None recorded';
+    const algStr = Array.isArray(subject?.allergies) && subject.allergies.length > 0 ? subject.allergies.join(', ') : 'None recorded';
+    const subjectAge = calculateAge(subject?.age ?? subject?.dateOfBirth);
+    return {
+      text:
+        `Here is your recorded **Clinical Profile**${greeting}:\n\n` +
+        `• **Name**: ${subject?.name || 'Primary User'}\n` +
+        `• **Age**: ${subjectAge !== null ? `${subjectAge} yrs` : 'Not specified'} | **Gender**: ${subject?.gender || 'Not specified'}\n` +
+        `• **Medical Conditions**: ${condStr}\n` +
+        `• **Drug Allergies**: ${algStr}\n\n` +
+        `You can update these details anytime in [Settings](/settings).`,
+      suggestions: ["Open Settings", "Check drug interactions", "View my medications"],
+      source: "Clinical Profile",
+      action: null
+    };
+  }
+
   // 3. Official Uganda Support Directory (only if explicitly asked for contacts/support)
   if (norm.includes('support') || norm.includes('emergency') || norm.includes('call') || norm.includes('help line') || norm.includes('helpline') || norm.includes('phone') || norm.includes('contact')) {
     return {
@@ -2890,17 +2910,38 @@ Respond in EXACT JSON:
 
   const activeAgeStr = formatAgeLabel(targetAge);
   const ownerAgeStr = ownerAge !== null ? `${ownerAge} yrs` : 'Not specified';
+  const ownerConditions = Array.isArray(userProfile?.conditions) ? userProfile.conditions.filter(Boolean) : [];
+  const ownerAllergies = Array.isArray(userProfile?.allergies) ? userProfile.allergies.filter(Boolean) : [];
+  const activeConditions = activePatient
+    ? (Array.isArray(activePatient.conditions) ? activePatient.conditions.filter(Boolean) : [])
+    : ownerConditions;
+  const activeAllergies = activePatient
+    ? (Array.isArray(activePatient.allergies) ? activePatient.allergies.filter(Boolean) : [])
+    : ownerAllergies;
+
+  const ownerConditionsStr = ownerConditions.length ? ownerConditions.join(', ') : 'None recorded';
+  const ownerAllergiesStr = ownerAllergies.length ? ownerAllergies.join(', ') : 'None recorded';
+  const activeConditionsStr = activeConditions.length ? activeConditions.join(', ') : 'None recorded';
+  const activeAllergiesStr = activeAllergies.length ? activeAllergies.join(', ') : 'None recorded';
 
   const activeProfileStr = activePatient
-    ? `${activePatient.name} (${activePatient.relation || (activePatient.type === 'client' ? 'Client' : 'Family Member')}, Age: ${activeAgeStr}, Gender: ${activePatient.gender || 'Not specified'})`
-    : `Self (${userProfile?.name || 'Account Owner'}, Age: ${activeAgeStr}, Gender: ${userProfile?.gender || 'Not specified'})`;
+    ? `${activePatient.name} (${activePatient.relation || (activePatient.type === 'client' ? 'Client' : 'Family Member')}, Age: ${activeAgeStr}, Gender: ${activePatient.gender || 'Not specified'}, Conditions: ${activeConditionsStr}, Allergies: ${activeAllergiesStr})`
+    : `Self (${userProfile?.name || 'Account Owner'}, Age: ${activeAgeStr}, Gender: ${userProfile?.gender || 'Not specified'}, Conditions: ${activeConditionsStr}, Allergies: ${activeAllergiesStr})`;
+
+  const clinicalProfileDirective = (activeConditions.length > 0 || activeAllergies.length > 0)
+    ? `=== ACTIVE CLINICAL PROFILE (CONDITIONS & DRUG ALLERGIES) ===
+    • Medical Conditions: ${activeConditionsStr}
+    • Drug Allergies: ${activeAllergiesStr}
+    • Cross-check ALL medications, interactions, dosages, and advice against these recorded conditions and allergies. Immediately flag any allergen or contraindication conflict!`
+    : '';
 
   const dynamicContextBlock = `
     === CURRENT SESSION CONTEXT ===
     ${genderDirective}
+    ${clinicalProfileDirective}
     Current Active Route: ${currentPage || 'Not specified'}
     ${currentPage ? `Situational Awareness: The user is currently on "${currentPage}". If they ask about the feature on their active page, acknowledge their location naturally and do not redundantly ask them to navigate to it.` : ''}
-    User: ${userProfile?.name || 'User'} | ID: ${userProfile?.id || 'unknown'} | Age: ${ownerAgeStr} | Gender: ${userProfile?.gender || 'Not specified'}
+    User: ${userProfile?.name || 'User'} | ID: ${userProfile?.id || 'unknown'} | Age: ${ownerAgeStr} | Gender: ${userProfile?.gender || 'Not specified'} | Conditions: ${ownerConditionsStr} | Allergies: ${ownerAllergiesStr}
     Active Profile: ${activeProfileStr}
     Active Target Age: ${activeAgeStr}
     ${targetAge !== null && targetAge < 12 ? `⚠️ CLINICAL AGE NOTICE: Patient is a pediatric child (${targetAge} yrs). Avoid choking hazards, prioritize chewables/liquids or safe soft food vehicles (applesauce/Bushera/yogurt), and NEVER recommend honey for infants <1 yr.` : ''}

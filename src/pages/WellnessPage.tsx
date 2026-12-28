@@ -23,6 +23,7 @@ import {
 } from "@/services/foodDrugInteractionService";
 import { storage } from "@/lib/storage";
 import WellnessInsightCard from "@/components/wellness/WellnessInsightCard";
+import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { VitalsPanel } from "@/components/wellness/VitalsPanel";
 import { LottieMoji } from "@/components/rive/LottieMoji";
 import { RiveMoji } from "@/components/rive/RiveMoji";
@@ -114,6 +115,7 @@ export default function WellnessPage() {
   const [selectedDate, setSelectedDate] = useState<Date>(() => new Date());
   const [loading, setLoading] = useState(false);
   const [reflectionLoading, setReflectionLoading] = useState(false);
+  const [deleteLogTarget, setDeleteLogTarget] = useState<string | null>(null);
 
   const isToday = isSameDay(selectedDate, new Date());
 
@@ -1288,16 +1290,9 @@ export default function WellnessPage() {
                             {format(toDate(log.timestamp), "MMM d • h:mm a")}
                           </p>
                           <button
-                            onClick={async () => {
-                              if (confirm("Delete this log entry?")) {
-                                try {
-                                  await deleteWellnessLog(log.id);
-                                  toast({ title: "Log Deleted" });
-                                } catch (err) {
-                                  toast({ title: "Delete Failed", variant: "destructive" });
-                                }
-                              }
-                            }}
+                            type="button"
+                            aria-label="Delete log entry"
+                            onClick={() => setDeleteLogTarget(log.id)}
                             className="p-1 text-muted-foreground/30 hover:text-destructive hover:bg-destructive/10 rounded-md transition-all"
                           >
                             <Trash2 size={12} />
@@ -1386,6 +1381,26 @@ export default function WellnessPage() {
           )}
         </div>
       </motion.div>
+
+      <ConfirmationDialog
+        open={!!deleteLogTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteLogTarget(null);
+        }}
+        title="Delete Reflection Entry?"
+        description="This wellness log entry will be permanently removed."
+        dangerBadgeLabel="Irreversible"
+        confirmLabel="Delete Entry"
+        onConfirm={async () => {
+          if (!deleteLogTarget) return;
+          try {
+            await deleteWellnessLog(deleteLogTarget);
+            toast({ title: "Log Deleted" });
+          } catch {
+            toast({ title: "Delete Failed", variant: "destructive" });
+          }
+        }}
+      />
     </div>
   );
 }

@@ -36,7 +36,7 @@ import {
   getDocsFromServer,
 } from "firebase/firestore";
 import { localPersistence, setActiveUserScope, clearAllLocalPersistence, initLocalPersistence } from "../services/localPersistence";
-import { doseLogsApi, syncApi } from "../services/api";
+import { doseLogsApi, syncApi, usersApi } from "../services/api";
 import { scheduleReminders, computeShiftOffset, scheduleAdjustmentNotification, cancelSingleReminder } from "../services/reminderService";
 import {
   schedulePostDoseEncouragementNotification,
@@ -234,6 +234,24 @@ const CLOUD_CACHE_LOGS_KEY = "dawa_cloud_cache_doselogs";
 const CLOUD_CACHE_AUDIT_KEY = "dawa_cloud_cache_schedule_audit";
 const CLOUD_CACHE_PATIENTS_KEY = "dawa_cloud_cache_patients";
 const CLOUD_CACHE_PROFILE_KEY = "dawa_cloud_cache_profile";
+const LOCAL_PROFILE_KEY = "med_local_user_profile";
+
+function normalizeClinicalList(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of values) {
+    if (typeof item !== "string") continue;
+    const clean = item.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
 const CLOUD_CACHE_WELLNESS_KEY = "dawa_cloud_cache_wellness";
 
 export type Medicine = {
@@ -691,21 +709,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const updateUserProfile = useCallback(
     async (updates: Partial<UserProfile>) => {
-      if (!currentUserId) return;
+      const effectiveId = currentUserId || userProfile?.id || "local";
+      const base: UserProfile = userProfile ?? {
+        id: effectiveId,
+        name: "User",
+        conditions: [],
+        allergies: [],
+      };
 
-      // Optimistic update
-      setUserProfile((p) => (p ? { ...p, ...updates } : null));
+      const merged: UserProfile = {
+        ...base,
+        ...updates,
+        id: effectiveId,
+        name:
+          updates.name !== undefined
+            ? updates.name.trim() || base.name || "User"
+            : base.name,
+        dateOfBirth:
+          "dateOfBirth" in updates
+            ? updates.dateOfBirth?.trim() || undefined
+            : base.dateOfBirth,
+        gender:
+          "gender" in updates
+            ? updates.gender || undefined
+            : base.gender,
+        conditions:
+          "conditions" in updates
+            ? normalizeClinicalList(updates.conditions)
+            : normalizeClinicalList(base.conditions),
+        allergies:
+          "allergies" in updates
+            ? normalizeClinicalList(updates.allergies)
+            : normalizeClinicalList(base.allergies),
+      };
 
-      if (storageMode === "cloud") {
+      // Update React state immediately so Settings, DawaGPT & safety checks see it right away
+      setUserProfile(merged);
+
+      // Always persist locally (works in Local Mode, offline, and as instant Cloud cache)
+      const isCloudSession = storageMode === "cloud" && Boolean(currentUserId);
+      const cacheKey = isCloudSession ? CLOUD_CACHE_PROFILE_KEY : LOCAL_PROFILE_KEY;
+      await storage.setItem(cacheKey, merged);
+
+      if (isCloudSession && currentUserId) {
+        const cloudPayload: Record<string, unknown> = {
+          id: currentUserId,
+          updatedAt: new Date().toISOString(),
+        };
+        if ("name" in updates) cloudPayload.name = merged.name;
+        if ("email" in updates) cloudPayload.email = merged.email ?? null;
+        if ("dateOfBirth" in updates) cloudPayload.dateOfBirth = merged.dateOfBirth ?? null;
+        if ("gender" in updates) cloudPayload.gender = merged.gender ?? null;
+        if ("language" in updates) cloudPayload.language = merged.language;
+        if ("photoURL" in updates) cloudPayload.photoURL = merged.photoURL ?? null;
+        if ("conditions" in updates) cloudPayload.conditions = merged.conditions ?? [];
+        if ("allergies" in updates) cloudPayload.allergies = merged.allergies ?? [];
+
         try {
           const docRef = doc(db, "users", currentUserId);
-          await setDoc(docRef, sanitizeFirestoreData({ ...updates, id: currentUserId, updatedAt: new Date().toISOString() }), { merge: true });
+          await setDoc(docRef, sanitizeFirestoreData(cloudPayload), { merge: true });
         } catch (err) {
-          console.error("Failed to update user profile:", err);
+          console.warn("[AppContext] Direct Firestore profile update failed, trying backend API:", err);
+          if (hasNetwork()) {
+            try {
+              await usersApi.upsert({ ...cloudPayload, uid: currentUserId });
+            } catch (apiErr) {
+              console.error("[AppContext] Backend fallback profile update failed:", apiErr);
+            }
+          }
         }
       }
     },
-    [currentUserId, storageMode]
+    [currentUserId, storageMode, userProfile]
   );
 
   // Persist simple flags to localStorage (no sensitive data, just UI state)
@@ -1133,7 +1208,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // --- Local mode: one-shot load from IndexedDB ---
     if (storageMode === "local") {
       const loadLocal = async () => {
-        const [pMeds, pRems, pLogs, pPatients, pWell, pAudit] = await Promise.all([
+        const [pProfile, pMeds, pRems, pLogs, pPatients, pWell, pAudit] = await Promise.all([
+          storage.getItem<UserProfile | null>(LOCAL_PROFILE_KEY, null),
           localPersistence.medicines.getAll(),
           localPersistence.reminders.getAll(),
           localPersistence.doseLogs.getAll(),
@@ -1141,6 +1217,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           localPersistence.wellnessLogs.getAll(),
           localPersistence.scheduleAuditLogs.getAll(),
         ]);
+        if (pProfile) {
+          setUserProfile({
+            ...pProfile,
+            id: pProfile.id || "local",
+            conditions: normalizeClinicalList(pProfile.conditions),
+            allergies: normalizeClinicalList(pProfile.allergies),
+          });
+        }
         setMedicines(pMeds);
         setReminders(pRems);
         setDoseLogs(pLogs);
@@ -3011,12 +3095,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setPatients([]);
     setWellnessLogs([]);
     setSelectedPatientId(null);
+    setUserProfile(null);
 
     // 2. Wipe IndexedDB and Native SQLite persistence data
     await clearAllLocalPersistence();
     clearQueue();
 
     // 3. Reset UI flags and metadata
+    storage.removeItem(LOCAL_PROFILE_KEY);
+    storage.removeItem(CLOUD_CACHE_PROFILE_KEY);
     storage.removeItem("med_selected_patient_id");
     storage.removeItem("med_professional_mode");
     storage.removeItem("med_has_seen_welcome");

@@ -625,7 +625,8 @@ function handleFamilyHubQuery(
   normalizedQuery: string,
   patients: Patient[],
   allMedicines: Medicine[],
-  reminders: Reminder[]
+  reminders: Reminder[],
+  userProfile?: UserProfile | null
 ): ChatMessage | null {
   const familyKeywords = ["family", "client", "dependents", "members", "profiles", "hub", "relatives", "patient"];
   const isFamilyOverviewQuery =
@@ -708,6 +709,30 @@ function handleFamilyHubQuery(
         `Check ${matchedPatient.name}'s reminders`,
         "Open Family Hub"
       ]
+    };
+  }
+
+  if (
+    /\b(my|own)\b.*\b(clinical profile|health profile|conditions?|allerg(?:y|ies))\b/i.test(normalizedQuery) &&
+    !familyKeywords.some((k) => normalizedQuery.includes(k))
+  ) {
+    const condStr = userProfile?.conditions?.length ? userProfile.conditions.join(", ") : "None recorded";
+    const allergyStr = userProfile?.allergies?.length ? userProfile.allergies.join(", ") : "None recorded";
+    const ownerAgeStr = userProfile?.dateOfBirth
+      ? `${Math.max(0, new Date().getFullYear() - new Date(userProfile.dateOfBirth).getFullYear())} years`
+      : "Not specified";
+    return {
+      id: Date.now().toString(),
+      role: "assistant",
+      text:
+        `Here is your saved **Clinical Profile**:\n\n` +
+        `• **Name**: ${userProfile?.name || "Primary User"}\n` +
+        `• **Age**: ${ownerAgeStr} | **Gender**: ${userProfile?.gender || "Not specified"}\n` +
+        `• **Medical Conditions**: ${condStr}\n` +
+        `• **Drug Allergies**: ${allergyStr}\n\n` +
+        `You can update this anytime in [Settings](/settings).`,
+      source: "System",
+      suggestions: ["Open Settings", "Check drug interactions", "View my medications"],
     };
   }
 
@@ -885,7 +910,7 @@ const generateDawaGPTResponseImpl = async (
   }
 
   // 7. Family Hub & Client Profiles Query
-  const familyResp = handleFamilyHubQuery(normalizedQuery, patients, allMedicines, reminders);
+  const familyResp = handleFamilyHubQuery(normalizedQuery, patients, allMedicines, reminders, userProfile);
   if (familyResp) return familyResp;
 
   // 8. Med Vault Stock Intelligence

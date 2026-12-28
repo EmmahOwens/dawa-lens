@@ -18,6 +18,7 @@ import { useNetworkStatus } from "@/hooks/useNetworkStatus";
 import { getContextualSuggestions, isGenericBoilerplate } from "@/lib/contextualSuggestions";
 import { PharmacyFinderModal } from "@/components/pharmacy/PharmacyFinderModal";
 import PermissionRequest from "@/components/PermissionRequest";
+import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { useGeolocation } from "@/hooks/useGeolocation";
 import { Medicine } from "@/contexts/AppContext";
 import { NativeService } from "@/services/nativeService";
@@ -179,6 +180,7 @@ export default function DawaGPT() {
   });
   const messagesRef = useRef(messages);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   useEffect(() => {
     messagesRef.current = messages;
     try {
@@ -911,7 +913,7 @@ export default function DawaGPT() {
                     {messages.length > 1 && (
                       <button
                         type="button"
-                        onClick={handleClearChat}
+                        onClick={() => setConfirmClearOpen(true)}
                         onPointerDown={(e) => e.stopPropagation()}
                         title="Clear conversation"
                         aria-label="Clear conversation"
@@ -1148,6 +1150,17 @@ export default function DawaGPT() {
           onClose={() => setIsPharmacyModalOpen(false)}
         />
       )}
+
+      <ConfirmationDialog
+        open={confirmClearOpen}
+        onOpenChange={setConfirmClearOpen}
+        variant="warning"
+        eyebrow="01 / DAWAGPT"
+        title="Clear Conversation?"
+        description="This clears all messages in your current DawaGPT chat thread."
+        confirmLabel="Clear Chat"
+        onConfirm={handleClearChat}
+      />
 
       {/* Location Permission Modal for Pharmacy Locator */}
       <PermissionRequest

@@ -767,6 +767,13 @@ object DawaIcons {
         )
     }
 
+    val Layers: ImageVector by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        buildIcon(
+            "Layers",
+            Spec("M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5", filled = false, stroked = true, strokeWidth = 1.9f),
+        )
+    }
+
     // ── Semantic Aliases matching src/lib/icons.tsx ──────────────────────────
     val Bell: ImageVector get() = Notification
     val History: ImageVector get() = TimeSquare

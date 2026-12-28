@@ -292,11 +292,14 @@ Please provide concise, patient-friendly guidance:
       setNeglectedCount(negCount);
 
       const currentPatient = selectedPatientId ? patients.find(p => p.id === selectedPatientId) : null;
+      const ownerAge = userProfile?.dateOfBirth
+        ? Math.max(0, new Date().getFullYear() - new Date(userProfile.dateOfBirth).getFullYear())
+        : undefined;
       const patientCtx = {
-        age: currentPatient?.age || undefined,
+        age: currentPatient ? (currentPatient.age || undefined) : ownerAge,
         gender: currentPatient?.gender || userProfile?.gender || undefined,
-        conditions: currentPatient?.conditions || [],
-        allergies: currentPatient?.allergies || [],
+        conditions: currentPatient ? (currentPatient.conditions || []) : (userProfile?.conditions || []),
+        allergies: currentPatient ? (currentPatient.allergies || []) : (userProfile?.allergies || []),
       };
 
       if (currentActiveMeds.length < 2 || distinctMeds.length < 2) {
@@ -353,11 +356,14 @@ Please provide concise, patient-friendly guidance:
       const { distinctMedications: distinctSandbox } = deduplicateMedicationList(sandboxDrugs);
 
       const currentPatient = selectedPatientId ? patients.find(p => p.id === selectedPatientId) : null;
+      const ownerAge = userProfile?.dateOfBirth
+        ? Math.max(0, new Date().getFullYear() - new Date(userProfile.dateOfBirth).getFullYear())
+        : undefined;
       const patientCtx = {
-        age: currentPatient?.age || undefined,
+        age: currentPatient ? (currentPatient.age || undefined) : ownerAge,
         gender: currentPatient?.gender || userProfile?.gender || undefined,
-        conditions: currentPatient?.conditions || [],
-        allergies: currentPatient?.allergies || [],
+        conditions: currentPatient ? (currentPatient.conditions || []) : (userProfile?.conditions || []),
+        allergies: currentPatient ? (currentPatient.allergies || []) : (userProfile?.allergies || []),
       };
 
       if (distinctSandbox.length > 0) {

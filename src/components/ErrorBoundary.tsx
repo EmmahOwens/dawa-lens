@@ -72,7 +72,7 @@ class ErrorBoundary extends Component<Props, State> {
         <div className="flex min-h-[420px] w-full flex-col items-center justify-center p-5 sm:p-8">
           <div
             className={cn(
-              "ms-dialog-shell ms-dialog-rise w-full max-w-[430px] text-left",
+              "relative ms-dialog-shell ms-dialog-rise w-full max-w-[430px] text-left",
               isChunk ? "ms-dialog-shell--approval" : "ms-dialog-shell--error",
             )}
           >

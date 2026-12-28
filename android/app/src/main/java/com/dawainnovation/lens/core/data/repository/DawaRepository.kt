@@ -116,6 +116,59 @@ fun resolveLatestTodayMood(
         ?.mood
 }
 
+internal fun normalizeClinicalTags(raw: Collection<*>?): List<String> {
+    if (raw == null) return emptyList()
+    val seen = LinkedHashSet<String>()
+    val result = mutableListOf<String>()
+    for (item in raw) {
+        val clean = item?.toString()?.trim().orEmpty()
+        if (clean.isEmpty()) continue
+        val key = clean.lowercase(Locale.ROOT)
+        if (seen.add(key)) result += clean
+    }
+    return result
+}
+
+internal fun mergeUserProfileUpdates(current: UserProfile, updates: Map<String, Any?>): UserProfile {
+    val nextName = if (updates.containsKey("name")) {
+        (updates["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: current.name
+    } else current.name
+
+    val nextDob = if (updates.containsKey("dateOfBirth")) {
+        (updates["dateOfBirth"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    } else current.dateOfBirth
+
+    val nextGender = if (updates.containsKey("gender")) {
+        (updates["gender"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    } else current.gender
+
+    val nextLang = if (updates.containsKey("language")) {
+        (updates["language"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: current.language
+    } else current.language
+
+    val nextPhoto = if (updates.containsKey("photoURL")) {
+        (updates["photoURL"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    } else current.photoURL
+
+    val nextConditions = if (updates.containsKey("conditions")) {
+        normalizeClinicalTags(updates["conditions"] as? Collection<*>)
+    } else current.conditions
+
+    val nextAllergies = if (updates.containsKey("allergies")) {
+        normalizeClinicalTags(updates["allergies"] as? Collection<*>)
+    } else current.allergies
+
+    return current.copy(
+        name = nextName,
+        dateOfBirth = nextDob,
+        gender = nextGender,
+        language = nextLang,
+        photoURL = nextPhoto,
+        conditions = nextConditions,
+        allergies = nextAllergies,
+    )
+}
+
 @Singleton
 class DawaRepository @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -331,7 +384,9 @@ class DawaRepository @Inject constructor(
                 } else {
                     DawaTelemetry.updateUserSession(null, "local")
                     detachFirestoreListeners()
-                    if (user == null) _userProfile.value = null
+                    if (user == null) {
+                        _userProfile.value = userProfileDao.getById("local")?.toModel(json)
+                    }
                 }
             }
         }
@@ -828,15 +883,16 @@ class DawaRepository @Inject constructor(
     // --- Profile & Settings ---
 
     suspend fun completeOnboarding(name: String, dateOfBirth: String, gender: String) {
-        val uid = activeCloudUid() ?: return
+        val cloudUid = activeCloudUid()
+        val uid = cloudUid ?: "local"
         val email = auth.currentUser?.email
-        val existing = _userProfile.value
+        val existing = _userProfile.value ?: userProfileDao.getById(uid)?.toModel(json)
         val prof = UserProfile(
             id = uid,
             name = name.trim(),
             email = email,
-            dateOfBirth = dateOfBirth,
-            gender = gender,
+            dateOfBirth = dateOfBirth.trim().takeIf { it.isNotEmpty() },
+            gender = gender.trim().takeIf { it.isNotEmpty() },
             isProfessional = existing?.isProfessional ?: false,
             language = existing?.language ?: "en",
             photoURL = existing?.photoURL ?: auth.currentUser?.photoUrl?.toString(),
@@ -845,38 +901,47 @@ class DawaRepository @Inject constructor(
         )
         _userProfile.value = prof
         userProfileDao.upsert(UserProfileEntity.fromModel(prof, json))
-        val map = buildMap<String, Any?> {
-            put("id", uid)
-            put("name", prof.name)
-            put("email", email)
-            put("dateOfBirth", dateOfBirth)
-            put("gender", gender)
-            put("language", prof.language)
-            put("updatedAt", ScheduleLogic.nowIso())
-        }.filterValues { it != null }
-        syncWriteOrQueue("update-profile", "users", uid, map, uid)
+        if (cloudUid != null) {
+            val map = buildMap<String, Any?> {
+                put("id", cloudUid)
+                put("name", prof.name)
+                put("email", email)
+                put("dateOfBirth", prof.dateOfBirth)
+                put("gender", prof.gender)
+                put("language", prof.language)
+                put("allergies", prof.allergies)
+                put("conditions", prof.conditions)
+                put("updatedAt", ScheduleLogic.nowIso())
+            }.filterValues { it != null }
+            syncWriteOrQueue("update-profile", "users", cloudUid, map, cloudUid)
+        }
     }
 
     suspend fun updateUserProfile(updates: Map<String, Any?>) {
-        val uid = activeCloudUid() ?: return
-        val cur = _userProfile.value ?: UserProfile(id = uid, email = auth.currentUser?.email)
-        val merged = cur.copy(
-            name = (updates["name"] as? String)?.trim() ?: cur.name,
-            dateOfBirth = (updates["dateOfBirth"] as? String) ?: cur.dateOfBirth,
-            gender = (updates["gender"] as? String) ?: cur.gender,
-            language = (updates["language"] as? String) ?: cur.language,
-            photoURL = (updates["photoURL"] as? String) ?: cur.photoURL,
-        )
+        val cloudUid = activeCloudUid()
+        val profileId = cloudUid ?: "local"
+        val cur = _userProfile.value
+            ?: userProfileDao.getById(profileId)?.toModel(json)
+            ?: UserProfile(id = profileId, email = auth.currentUser?.email)
+        val merged = mergeUserProfileUpdates(cur, updates).copy(id = profileId)
         _userProfile.value = merged
         userProfileDao.upsert(UserProfileEntity.fromModel(merged, json))
-        val payload = updates.toMutableMap().apply {
-            remove("role")
-            remove("isAdmin")
-            remove("isProfessional")
-            put("id", uid)
-            put("updatedAt", ScheduleLogic.nowIso())
-        }.filterValues { it != null }
-        syncWriteOrQueue("update-profile", "users", uid, payload, uid)
+
+        if (cloudUid != null) {
+            val payload = linkedMapOf<String, Any?>(
+                "id" to cloudUid,
+                "updatedAt" to ScheduleLogic.nowIso(),
+            )
+            if (updates.containsKey("name")) payload["name"] = merged.name
+            if (updates.containsKey("email")) payload["email"] = merged.email
+            if (updates.containsKey("dateOfBirth")) payload["dateOfBirth"] = merged.dateOfBirth
+            if (updates.containsKey("gender")) payload["gender"] = merged.gender
+            if (updates.containsKey("language")) payload["language"] = merged.language
+            if (updates.containsKey("photoURL")) payload["photoURL"] = merged.photoURL
+            if (updates.containsKey("conditions")) payload["conditions"] = merged.conditions
+            if (updates.containsKey("allergies")) payload["allergies"] = merged.allergies
+            syncWriteOrQueue("update-profile", "users", cloudUid, payload, cloudUid)
+        }
     }
 
     suspend fun setSelectedPatient(patientId: String?) = prefs.setSelectedPatientId(patientId)
@@ -902,6 +967,7 @@ class DawaRepository @Inject constructor(
         prefs.setStorageMode(mode)
         if (mode == StorageMode.LOCAL) {
             detachFirestoreListeners()
+            _userProfile.value = userProfileDao.getById("local")?.toModel(json)
         } else {
             activeCloudUid()?.let {
                 syncLocalToCloud()
@@ -2068,6 +2134,41 @@ class DawaRepository @Inject constructor(
     suspend fun syncLocalToCloud(): Int = syncMutex.withLock {
         val uid = activeCloudUid() ?: return@withLock 0
         var syncedCount = 0
+
+        // Merge any local clinical profile (conditions, allergies, demographics) up to the cloud profile
+        userProfileDao.getById("local")?.toModel(json)?.let { localProf ->
+            val hasData = localProf.conditions.isNotEmpty() ||
+                localProf.allergies.isNotEmpty() ||
+                !localProf.dateOfBirth.isNullOrBlank() ||
+                !localProf.gender.isNullOrBlank() ||
+                localProf.name.isNotBlank()
+            if (hasData) {
+                val baseCloud = _userProfile.value ?: userProfileDao.getById(uid)?.toModel(json)
+                    ?: UserProfile(id = uid, email = auth.currentUser?.email)
+                val mergedProf = baseCloud.copy(
+                    id = uid,
+                    name = baseCloud.name.ifBlank { localProf.name },
+                    dateOfBirth = baseCloud.dateOfBirth ?: localProf.dateOfBirth,
+                    gender = baseCloud.gender ?: localProf.gender,
+                    conditions = normalizeClinicalTags(baseCloud.conditions + localProf.conditions),
+                    allergies = normalizeClinicalTags(baseCloud.allergies + localProf.allergies),
+                )
+                _userProfile.value = mergedProf
+                userProfileDao.upsert(UserProfileEntity.fromModel(mergedProf, json))
+                val payload = linkedMapOf<String, Any?>(
+                    "id" to uid,
+                    "name" to mergedProf.name,
+                    "dateOfBirth" to mergedProf.dateOfBirth,
+                    "gender" to mergedProf.gender,
+                    "conditions" to mergedProf.conditions,
+                    "allergies" to mergedProf.allergies,
+                    "updatedAt" to ScheduleLogic.nowIso(),
+                )
+                syncWriteOrQueue("update-profile", "users", uid, payload, uid)
+                syncedCount++
+            }
+        }
+
         val localPats = patientDao.getAll().filter { it.managedBy == "local" }.map { it.toModel(json) }
         val patientIdMap = mutableMapOf<String, String>()
 

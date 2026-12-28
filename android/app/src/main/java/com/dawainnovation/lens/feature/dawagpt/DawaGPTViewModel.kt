@@ -1007,8 +1007,26 @@ class DawaGPTViewModel @Inject constructor(
             )
         }
 
-        // 2. Multilingual Luganda & Swahili greetings + NDA Uganda directory
+        // 2. Multilingual Luganda & Swahili greetings + Clinical Profile + NDA Uganda directory
+        val selectedPatient = repository.prefsFlow.value.selectedPatientId?.let { id -> patients.find { it.id == id } }
+        val ownerProfile = repository.userProfile.value
+        val activeConditions = selectedPatient?.conditions ?: ownerProfile?.conditions.orEmpty()
+        val activeAllergies = selectedPatient?.allergies ?: ownerProfile?.allergies.orEmpty()
+        val isProfileQuery = Regex("\\b(my|own)\\b.*\\b(profile|clinical profile|conditions?|allerg(?:y|ies)|health profile)\\b").containsMatchIn(lower)
+
         val text = when {
+            isProfileQuery -> {
+                val subjectName = selectedPatient?.name ?: ownerProfile?.name?.takeIf { it.isNotBlank() } ?: "Primary User"
+                val subjectGender = (selectedPatient?.gender ?: ownerProfile?.gender) ?: "Not specified"
+                val condStr = if (activeConditions.isNotEmpty()) activeConditions.joinToString(", ") else "None recorded"
+                val algStr = if (activeAllergies.isNotEmpty()) activeAllergies.joinToString(", ") else "None recorded"
+                "Here is your saved **Clinical Profile**$salutation:\n\n" +
+                    "• **Name**: $subjectName\n" +
+                    "• **Gender**: $subjectGender\n" +
+                    "• **Medical Conditions**: $condStr\n" +
+                    "• **Drug Allergies**: $algStr\n\n" +
+                    "You can update this anytime in [Settings](/settings)."
+            }
             lower.contains("oli otya") || lower.contains("wasuze otya") || lower.contains("osiibye otya") ->
                 "Oli otya$salutation! Gyendi. I'm ready to help you manage your medications, reminders, and drug safety even while offline."
             lower.contains("habari") || lower.contains("mambo") || lower.contains("shikamoo") ->
@@ -1031,13 +1049,25 @@ class DawaGPTViewModel @Inject constructor(
             }
             lower.contains("interact") && medicines.size >= 2 -> {
                 val hits = searchEngine.checkInteractions(medicines.map { "${it.name} ${it.genericName.orEmpty()}" })
+                val allergyMatches = activeAllergies.flatMap { alg ->
+                    val token = alg.trim().lowercase(Locale.ROOT)
+                    if (token.isEmpty()) emptyList()
+                    else medicines.filter { m ->
+                        m.name.lowercase(Locale.ROOT).contains(token) ||
+                            (m.genericName?.lowercase(Locale.ROOT)?.contains(token) == true)
+                    }.map { "• 🚨 **Allergy Alert**: **${it.name}** may conflict with recorded allergy **$alg**" }
+                }
+                val profileNote = if (activeConditions.isNotEmpty() || activeAllergies.isNotEmpty()) {
+                    "\n\n**Clinical Profile Checked** — Conditions: ${activeConditions.ifEmpty { listOf("None") }.joinToString(", ")} | Allergies: ${activeAllergies.ifEmpty { listOf("None") }.joinToString(", ")}"
+                } else ""
+                val allergySection = if (allergyMatches.isNotEmpty()) "\n\n${allergyMatches.joinToString("\n")}" else ""
                 if (hits.isEmpty()) {
-                    "Our offline Rust interaction engine found **no high-risk conflicts** among your ${medicines.size} cabinet medications$salutation. Open [Interactions](/interactions) for food & herbal checks."
+                    "Our offline Rust interaction engine found **no high-risk conflicts** among your ${medicines.size} cabinet medications$salutation.$allergySection$profileNote\n\nOpen [Interactions](/interactions) for food & herbal checks."
                 } else {
                     val list = hits.joinToString("\n") { h ->
                         "• ⚠️ **${h.drug1} + ${h.drug2}** (${h.severity.uppercase()}): ${h.description}"
                     }
-                    "Offline interaction screening detected ${hits.size} alert(s)$salutation:\n\n$list\n\nReview full details in [Interactions](/interactions)."
+                    "Offline interaction screening detected ${hits.size} alert(s)$salutation:\n\n$list$allergySection$profileNote\n\nReview full details in [Interactions](/interactions)."
                 }
             }
             else ->

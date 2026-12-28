@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Users, Copy, Check, Link2, Trash2, Loader2, ShieldCheck, RefreshCw, KeyRound } from "@/lib/icons";
+import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import {
@@ -115,6 +116,11 @@ export function CaregiverSharingSection({
       toast.error(err?.message || "Failed to remove caregiver link.");
     }
   };
+
+  const [revokeTarget, setRevokeTarget] = useState<{
+    link: CaregiverLink;
+    mode: "revoke" | "leave";
+  } | null>(null);
 
   if (!userId) return null;
 
@@ -259,7 +265,7 @@ export function CaregiverSharingSection({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => handleRevoke(link)}
+                  onClick={() => setRevokeTarget({ link, mode: "revoke" })}
                   className="text-destructive hover:text-destructive hover:bg-destructive/10 rounded-full h-8 px-2.5 text-xs shrink-0"
                 >
                   <Trash2 size={13} className="mr-1" />
@@ -297,7 +303,7 @@ export function CaregiverSharingSection({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleRevoke(link)}
+                      onClick={() => setRevokeTarget({ link, mode: "leave" })}
                       className="text-muted-foreground hover:text-destructive rounded-full h-8 px-2.5 text-xs"
                     >
                       Leave
@@ -323,6 +329,28 @@ export function CaregiverSharingSection({
           )}
         </div>
       </div>
+
+      <ConfirmationDialog
+        open={!!revokeTarget}
+        onOpenChange={(open) => {
+          if (!open) setRevokeTarget(null);
+        }}
+        eyebrow="01 / CAREGIVER CIRCLE"
+        title={
+          revokeTarget?.mode === "leave"
+            ? "Stop Monitoring Profile?"
+            : "Revoke Caregiver Access?"
+        }
+        description={
+          revokeTarget?.mode === "leave"
+            ? `You will no longer see adherence updates for ${revokeTarget?.link.patientName || "this profile"}.`
+            : `${revokeTarget?.link.caregiverName || "This caregiver"} will immediately lose read-only access to your adherence updates.`
+        }
+        confirmLabel={revokeTarget?.mode === "leave" ? "Leave Circle" : "Revoke Access"}
+        onConfirm={async () => {
+          if (revokeTarget) await handleRevoke(revokeTarget.link);
+        }}
+      />
     </section>
   );
 }

@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import com.dawainnovation.lens.ui.components.DawaDialogTone
 import com.dawainnovation.lens.ui.components.DawaEditorialDialog
@@ -108,6 +110,7 @@ fun CaregiverSharingCard(repository: DawaRepository) {
     var showJoinDialog by remember { mutableStateOf(false) }
     var joinCode by remember { mutableStateOf("") }
     var joinRelation by remember { mutableStateOf("Family Caregiver") }
+    var revokeTarget by remember { mutableStateOf<Pair<DawaRepository.CaregiverLinkUi, Boolean>?>(null) }
 
     suspend fun refreshLinks() {
         loading = true
@@ -257,10 +260,7 @@ fun CaregiverSharingCard(repository: DawaRepository) {
                             )
                         }
                         TextButton(onClick = {
-                            scope.launch {
-                                repository.revokeCaregiverLink(link.id)
-                                refreshLinks()
-                            }
+                            revokeTarget = link to false
                         }) { Text("Revoke", color = palette.destructive, fontSize = 11.sp) }
                     }
                 }
@@ -290,16 +290,39 @@ fun CaregiverSharingCard(repository: DawaRepository) {
                                 )
                             }
                             TextButton(onClick = {
-                                scope.launch {
-                                    repository.revokeCaregiverLink(link.id)
-                                    refreshLinks()
-                                }
+                                revokeTarget = link to true
                             }) { Text("Leave", fontSize = 11.sp) }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (revokeTarget != null) {
+        val (targetLink, isLeaving) = revokeTarget!!
+        DawaEditorialDialog(
+            onDismissRequest = { revokeTarget = null },
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "CAREGIVER CIRCLE",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Users,
+            title = if (isLeaving) "Stop Monitoring Profile?" else "Revoke Caregiver Access?",
+            message = if (isLeaving) {
+                "You will no longer see adherence updates for ${targetLink.patientName}."
+            } else {
+                "${targetLink.caregiverName} will immediately lose read-only access to your adherence updates."
+            },
+            confirmLabel = if (isLeaving) "Leave Circle" else "Revoke Access",
+            onConfirm = {
+                revokeTarget = null
+                scope.launch {
+                    repository.revokeCaregiverLink(targetLink.id)
+                    refreshLinks()
+                }
+            },
+            dismissLabel = "Cancel",
+        )
     }
 
     if (showJoinDialog) {
@@ -368,6 +391,7 @@ fun VitalsTabContent(
     var heightStr by remember { mutableStateOf("") }
     var notesStr by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var deleteVitalTargetId by remember { mutableStateOf<String?>(null) }
 
     val readings = remember(wellnessLogs) { VitalsLogic.extractReadings(wellnessLogs) }
     val liveBmi = VitalsLogic.calculateBmi(weightStr.toDoubleOrNull(), heightStr.toDoubleOrNull())
@@ -675,7 +699,7 @@ fun VitalsTabContent(
                                     }
                                     r.notes?.let { Text(it, style = typo.caption.copy(color = palette.mutedForeground)) }
                                 }
-                                TextButton(onClick = { scope.launch { onDeleteLog(r.id) } }) {
+                                TextButton(onClick = { deleteVitalTargetId = r.id }) {
                                     Text("Delete", color = palette.destructive, fontSize = 11.sp)
                                 }
                             }
@@ -684,6 +708,25 @@ fun VitalsTabContent(
                 }
             }
         }
+    }
+
+    if (deleteVitalTargetId != null) {
+        val targetId = deleteVitalTargetId!!
+        DawaEditorialDialog(
+            onDismissRequest = { deleteVitalTargetId = null },
+            tone = DawaDialogTone.DESTRUCTIVE,
+            eyebrow = "VITALS LOG",
+            eyebrowIndex = "01",
+            icon = DawaIcons.Trash2,
+            title = "Delete Vital Reading?",
+            message = "This recorded vital sign measurement will be permanently deleted.",
+            confirmLabel = "Delete Reading",
+            onConfirm = {
+                deleteVitalTargetId = null
+                scope.launch { onDeleteLog(targetId) }
+            },
+            dismissLabel = "Cancel",
+        )
     }
 }
 
@@ -851,6 +894,18 @@ fun ProfileBackupAndDeleteSection(
     var condInput by remember { mutableStateOf("") }
     var allergies by remember { mutableStateOf<List<String>>(emptyList()) }
     var allergyInput by remember { mutableStateOf("") }
+    var profileSavedMsg by remember { mutableStateOf<String?>(null) }
+
+    fun commitPendingChips(existing: List<String>, rawInput: String): List<String> {
+        val next = existing.toMutableList()
+        for (part in rawInput.split(",")) {
+            val clean = part.trim()
+            if (clean.isNotEmpty() && next.none { it.equals(clean, ignoreCase = true) }) {
+                next += clean
+            }
+        }
+        return next
+    }
 
     var showBackupDialog by remember { mutableStateOf(false) }
     var backupPassphrase by remember { mutableStateOf("") }
@@ -863,31 +918,72 @@ fun ProfileBackupAndDeleteSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Edit Health Profile Card
         EditorialCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("CLINICAL PROFILE", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = palette.primary))
-                    Text("Conditions & Allergies", style = typo.titleSmall.copy(fontWeight = FontWeight.Bold))
-                    Text(
-                        "${profile?.conditions?.size ?: 0} condition(s) · ${profile?.allergies?.size ?: 0} allergy(ies)",
-                        style = typo.caption.copy(color = palette.mutedForeground),
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("CLINICAL PROFILE", style = typo.monoEyebrow.copy(fontSize = 8.5.sp, color = palette.primary))
+                        Text("Conditions & Allergies", style = typo.titleSmall.copy(fontWeight = FontWeight.Bold))
+                        Text(
+                            "${profile?.conditions?.size ?: 0} condition(s) · ${profile?.allergies?.size ?: 0} allergy(ies)",
+                            style = typo.caption.copy(color = palette.mutedForeground),
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            name = profile?.name.orEmpty()
+                            dob = profile?.dateOfBirth.orEmpty()
+                            gender = profile?.gender.orEmpty()
+                            conditions = profile?.conditions.orEmpty()
+                            allergies = profile?.allergies.orEmpty()
+                            condInput = ""; allergyInput = ""
+                            profileSavedMsg = null
+                            showProfileDialog = true
+                        },
+                        shape = DawaShapes.pill,
+                    ) { Text("Edit Profile", fontSize = 11.5.sp) }
                 }
-                OutlinedButton(
-                    onClick = {
-                        name = profile?.name.orEmpty()
-                        dob = profile?.dateOfBirth.orEmpty()
-                        gender = profile?.gender.orEmpty()
-                        conditions = profile?.conditions.orEmpty()
-                        allergies = profile?.allergies.orEmpty()
-                        condInput = ""; allergyInput = ""
-                        showProfileDialog = true
-                    },
-                    shape = DawaShapes.pill,
-                ) { Text("Edit Profile", fontSize = 11.5.sp) }
+
+                if (!profile?.conditions.isNullOrEmpty() || !profile?.allergies.isNullOrEmpty()) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        profile?.conditions.orEmpty().forEach { c ->
+                            Surface(
+                                shape = DawaShapes.pill,
+                                color = palette.primary.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, palette.primary.copy(alpha = 0.25f)),
+                            ) {
+                                Text(
+                                    text = c,
+                                    style = typo.caption.copy(fontSize = 11.sp, color = palette.primary, fontWeight = FontWeight.Medium),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        profile?.allergies.orEmpty().forEach { a ->
+                            Surface(
+                                shape = DawaShapes.pill,
+                                color = Color(0xFFE11D48).copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, Color(0xFFE11D48).copy(alpha = 0.25f)),
+                            ) {
+                                Text(
+                                    text = "Allergy: $a",
+                                    style = typo.caption.copy(fontSize = 11.sp, color = Color(0xFFE11D48), fontWeight = FontWeight.Medium),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                profileSavedMsg?.let { msg ->
+                    Text(msg, style = typo.caption.copy(color = palette.success, fontWeight = FontWeight.Medium))
+                }
             }
         }
 
@@ -930,6 +1026,12 @@ fun ProfileBackupAndDeleteSection(
             title = "Edit Health Profile",
             confirmLabel = "Save Profile",
             onConfirm = {
+                val finalConditions = commitPendingChips(conditions, condInput)
+                val finalAllergies = commitPendingChips(allergies, allergyInput)
+                conditions = finalConditions
+                allergies = finalAllergies
+                condInput = ""
+                allergyInput = ""
                 showProfileDialog = false
                 scope.launch {
                     repository.updateUserProfile(
@@ -937,10 +1039,11 @@ fun ProfileBackupAndDeleteSection(
                             "name" to name.trim().ifBlank { profile?.name ?: "User" },
                             "dateOfBirth" to dob.trim().ifBlank { null },
                             "gender" to gender.ifBlank { null },
-                            "conditions" to conditions,
-                            "allergies" to allergies,
+                            "conditions" to finalConditions,
+                            "allergies" to finalAllergies,
                         )
                     )
+                    profileSavedMsg = "Clinical profile saved."
                 }
             },
             dismissLabel = "Cancel",
@@ -949,16 +1052,26 @@ fun ProfileBackupAndDeleteSection(
                 OutlinedTextField(value = dob, onValueChange = { dob = it }, label = { Text("Date of Birth (YYYY-MM-DD)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("female" to "Female", "male" to "Male").forEach { (k, lbl) ->
-                        FilterChip(selected = gender == k, onClick = { gender = k }, label = { Text(lbl) })
+                        FilterChip(selected = gender == k, onClick = { gender = if (gender == k) "" else k }, label = { Text(lbl) })
                     }
                 }
 
                 Text("Medical Conditions", style = typo.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = condInput, onValueChange = { condInput = it }, label = { Text("Add condition") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = condInput,
+                        onValueChange = { condInput = it },
+                        label = { Text("Add condition") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            conditions = commitPendingChips(conditions, condInput)
+                            condInput = ""
+                        }),
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = {
-                        val clean = condInput.trim()
-                        if (clean.isNotEmpty() && conditions.none { it.equals(clean, true) }) conditions = conditions + clean
+                        conditions = commitPendingChips(conditions, condInput)
                         condInput = ""
                     }) { Text("+ Add") }
                 }
@@ -970,10 +1083,20 @@ fun ProfileBackupAndDeleteSection(
 
                 Text("Drug Allergies", style = typo.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = allergyInput, onValueChange = { allergyInput = it }, label = { Text("Add allergy") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(
+                        value = allergyInput,
+                        onValueChange = { allergyInput = it },
+                        label = { Text("Add allergy") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            allergies = commitPendingChips(allergies, allergyInput)
+                            allergyInput = ""
+                        }),
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = {
-                        val clean = allergyInput.trim()
-                        if (clean.isNotEmpty() && allergies.none { it.equals(clean, true) }) allergies = allergies + clean
+                        allergies = commitPendingChips(allergies, allergyInput)
                         allergyInput = ""
                     }) { Text("+ Add") }
                 }

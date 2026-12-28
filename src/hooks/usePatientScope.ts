@@ -126,6 +126,8 @@ export function usePatientScope() {
       gender: userProfile?.gender ?? null,
       relation: "Primary User",
       type: "self",
+      conditions: userProfile?.conditions ?? [],
+      allergies: userProfile?.allergies ?? [],
       isOwner: true,
     };
   }, [selectedPatientId, patients, userProfile]);

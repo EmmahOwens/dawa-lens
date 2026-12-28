@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { Activity, Heart, Trash2, Loader2, Thermometer, Scale } from "@/lib/icons";
 import { Button } from "@/components/ui/button";
+import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import type { WellnessLog } from "@/contexts/AppContext";
@@ -43,6 +44,7 @@ export function VitalsPanel({ wellnessLogs, onSaveVitals, onDeleteLog }: VitalsP
   const [weightKg, setWeightKg] = useState("");
   const [heightCm, setHeightCm] = useState("");
   const [notes, setNotes] = useState("");
+  const [deleteVitalId, setDeleteVitalId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const readings = useMemo(() => extractVitalsFromLogs(wellnessLogs), [wellnessLogs]);
@@ -431,7 +433,7 @@ export function VitalsPanel({ wellnessLogs, onSaveVitals, onDeleteLog }: VitalsP
                   <button
                     type="button"
                     aria-label="Delete vital reading"
-                    onClick={() => onDeleteLog(r.id)}
+                    onClick={() => setDeleteVitalId(r.id)}
                     className="p-2 rounded-full text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0"
                   >
                     <Trash2 size={14} />
@@ -442,6 +444,20 @@ export function VitalsPanel({ wellnessLogs, onSaveVitals, onDeleteLog }: VitalsP
           </div>
         )}
       </div>
+
+      <ConfirmationDialog
+        open={!!deleteVitalId}
+        onOpenChange={(open) => {
+          if (!open) setDeleteVitalId(null);
+        }}
+        title="Delete Vital Reading?"
+        description="This recorded vital sign measurement will be permanently deleted."
+        dangerBadgeLabel="Irreversible"
+        confirmLabel="Delete Reading"
+        onConfirm={async () => {
+          if (deleteVitalId) await onDeleteLog(deleteVitalId);
+        }}
+      />
     </div>
   );
 }

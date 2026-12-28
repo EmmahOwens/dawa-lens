@@ -1323,7 +1323,6 @@
 
   /* ─── System Error, Approval & Confirmation Dialog Craft ────────────────── */
   .ms-dialog-shell {
-    position: relative;
     overflow: hidden;
     border-radius: 26px;
     border: 0;

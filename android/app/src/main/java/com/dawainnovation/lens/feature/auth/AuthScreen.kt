@@ -36,8 +36,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +58,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dawainnovation.lens.ui.components.DawaAssetImage
+import com.dawainnovation.lens.ui.components.DawaDialogTone
+import com.dawainnovation.lens.ui.components.DawaEditorialDialog
 import com.dawainnovation.lens.ui.components.EditorialCard
 import com.dawainnovation.lens.ui.components.EditorialEyebrow
 import com.dawainnovation.lens.ui.components.EditorialIconActionButton
@@ -74,6 +80,33 @@ fun AuthScreen(
     val palette = DawaTheme.palette
     val typo = DawaTheme.typography
     val context = LocalContext.current
+    var dismissedErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.bannerMessage) {
+        if (state.bannerMessage != dismissedErrorMessage) {
+            dismissedErrorMessage = null
+        }
+    }
+
+    if (state.isErrorBanner && !state.bannerMessage.isNullOrBlank() && state.bannerMessage != dismissedErrorMessage) {
+        DawaEditorialDialog(
+            onDismissRequest = { dismissedErrorMessage = state.bannerMessage },
+            tone = DawaDialogTone.ERROR,
+            eyebrow = "AUTHENTICATION",
+            eyebrowIndex = "SYS",
+            icon = DawaIcons.ShieldAlert,
+            title = if (state.switchToSignupPrompt) "Account Not Found" else "Authentication Error",
+            message = state.bannerMessage,
+            confirmLabel = if (state.switchToSignupPrompt) "Create Account" else "Try Again",
+            onConfirm = {
+                dismissedErrorMessage = state.bannerMessage
+                if (state.switchToSignupPrompt) {
+                    viewModel.setIsLogin(false)
+                }
+            },
+            dismissLabel = if (state.switchToSignupPrompt) "Cancel" else null,
+        )
+    }
 
     Column(
         modifier = Modifier

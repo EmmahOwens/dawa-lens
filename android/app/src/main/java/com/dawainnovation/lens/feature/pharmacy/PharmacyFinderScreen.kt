@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -495,6 +496,7 @@ fun PharmacyFinderScreen(
     var baseRoute by remember { mutableStateOf<RouteGeometryResult?>(null) }
     var stepsExpanded by remember { mutableStateOf(false) }
     var isMapFullscreen by remember { mutableStateOf(false) }
+    var isSatelliteMap by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var verifyDialogOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
     var refillDialogOutlet by remember { mutableStateOf<NdaPharmacy?>(null) }
@@ -660,7 +662,15 @@ fun PharmacyFinderScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PharmacyMapStyleTogglePill(
+                                isSatellite = isSatelliteMap,
+                                onToggle = { isSatelliteMap = !isSatelliteMap },
+                                height = 42.dp,
+                            )
                             EditorialIconActionButton(
                                 icon = DawaIcons.Crosshair,
                                 contentDescription = "Center Route & GPS",
@@ -706,6 +716,7 @@ fun PharmacyFinderScreen(
                     MapLibreRouteView(
                         context = context,
                         isDark = palette.isDark,
+                        isSatellite = isSatelliteMap,
                         userLat = userLat,
                         userLng = userLng,
                         outlets = outlets.take(50),
@@ -1174,7 +1185,15 @@ fun PharmacyFinderScreen(
                             }
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PharmacyMapStyleTogglePill(
+                                isSatellite = isSatelliteMap,
+                                onToggle = { isSatelliteMap = !isSatelliteMap },
+                                height = 38.dp,
+                            )
                             EditorialIconActionButton(
                                 icon = DawaIcons.Crosshair,
                                 contentDescription = "Center Route & GPS",
@@ -1229,6 +1248,7 @@ fun PharmacyFinderScreen(
                             MapLibreRouteView(
                                 context = context,
                                 isDark = palette.isDark,
+                                isSatellite = isSatelliteMap,
                                 userLat = userLat,
                                 userLng = userLng,
                                 outlets = outlets.take(35),
@@ -1638,12 +1658,53 @@ private fun PharmacyTransportSelectorPill(
     }
 }
 
+@Composable
+private fun PharmacyMapStyleTogglePill(
+    isSatellite: Boolean,
+    onToggle: () -> Unit,
+    height: Dp = 38.dp,
+) {
+    val palette = DawaTheme.palette
+    val containerColor = if (isSatellite) Color(0xFF0D9488) else palette.secondary
+    val borderColor = if (isSatellite) Color(0xFF14B8A6) else palette.border
+    val contentColor = if (isSatellite) Color.White else palette.foreground
+    Surface(
+        onClick = onToggle,
+        shape = DawaShapes.pill,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier.height(height),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = DawaIcons.Layers,
+                contentDescription = if (isSatellite) "Switch to Street Map" else "Switch to Satellite Imagery",
+                tint = contentColor,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = if (isSatellite) "Streets" else "Satellite",
+                color = contentColor,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
 private class PharmacyMapController(
     val mapView: MapView,
 ) {
     var map: MapLibreMap? = null
     var styleReady: Boolean = false
     var appliedDarkStyle: Boolean? = null
+    var appliedSatelliteStyle: Boolean? = null
     var fallbackToOfflineStyle: Boolean = false
     var appliedFallbackStyle: Boolean? = null
     var lastCameraKey: String = ""
@@ -1658,6 +1719,7 @@ private class PharmacyMapController(
 private fun MapLibreRouteView(
     context: Context,
     isDark: Boolean,
+    isSatellite: Boolean = false,
     userLat: Double,
     userLng: Double,
     outlets: List<NdaPharmacy>,
@@ -1834,18 +1896,29 @@ private fun MapLibreRouteView(
                     }
                 }
 
-                if (controller.appliedDarkStyle != null && controller.appliedDarkStyle != isDark) {
+                if ((controller.appliedDarkStyle != null && controller.appliedDarkStyle != isDark) ||
+                    (controller.appliedSatelliteStyle != null && controller.appliedSatelliteStyle != isSatellite)
+                ) {
                     controller.fallbackToOfflineStyle = false
                 }
-                if (controller.appliedDarkStyle != isDark || controller.appliedFallbackStyle != controller.fallbackToOfflineStyle || !controller.styleReady || fallbackVersion < 0) {
+                if (controller.appliedDarkStyle != isDark ||
+                    controller.appliedSatelliteStyle != isSatellite ||
+                    controller.appliedFallbackStyle != controller.fallbackToOfflineStyle ||
+                    !controller.styleReady ||
+                    fallbackVersion < 0
+                ) {
                     controller.appliedDarkStyle = isDark
+                    controller.appliedSatelliteStyle = isSatellite
                     controller.appliedFallbackStyle = controller.fallbackToOfflineStyle
                     controller.styleReady = false
                     val localPmtilesPath = if (OfflineUgandaMapManager.isPackInstalled(context)) {
                         OfflineUgandaMapManager.getLocalPmtilesFile(context).absolutePath
                     } else null
+                    val activeSatellite = isSatellite && !controller.fallbackToOfflineStyle
                     val useOfflineFill = controller.fallbackToOfflineStyle && localPmtilesPath.isNullOrBlank()
                     val styleBuilder = when {
+                        activeSatellite ->
+                            Style.Builder().fromJson(OfflineUgandaMapManager.buildSatelliteStyleJson())
                         !localPmtilesPath.isNullOrBlank() ->
                             Style.Builder().fromJson(OfflineUgandaMapManager.buildMapStyleJson(isDark, localPmtilesPath))
                         !controller.fallbackToOfflineStyle ->
@@ -1856,17 +1929,19 @@ private fun MapLibreRouteView(
                     map.setStyle(styleBuilder) { style ->
                         // Offline Uganda border layer so geography is clear even without internet
                         style.addSource(GeoJsonSource("uganda-src", ugandaGeoJson))
-                        style.addLayer(
-                            FillLayer("uganda-fill", "uganda-src").withProperties(
-                                PropertyFactory.fillColor(if (isDark) "#16243B" else "#E2E8F0"),
-                                PropertyFactory.fillOpacity(if (useOfflineFill) 0.85f else 0.18f),
+                        if (!activeSatellite) {
+                            style.addLayer(
+                                FillLayer("uganda-fill", "uganda-src").withProperties(
+                                    PropertyFactory.fillColor(if (isDark) "#16243B" else "#E2E8F0"),
+                                    PropertyFactory.fillOpacity(if (useOfflineFill) 0.85f else 0.18f),
+                                )
                             )
-                        )
+                        }
                         style.addLayer(
                             LineLayer("uganda-outline", "uganda-src").withProperties(
-                                PropertyFactory.lineColor(if (isDark) "#38BDF8" else "#64748B"),
+                                PropertyFactory.lineColor(if (activeSatellite) "#10B981" else if (isDark) "#38BDF8" else "#64748B"),
                                 PropertyFactory.lineWidth(1.2f),
-                                PropertyFactory.lineOpacity(0.45f),
+                                PropertyFactory.lineOpacity(if (activeSatellite) 0.6f else 0.45f),
                             )
                         )
 
@@ -1874,16 +1949,16 @@ private fun MapLibreRouteView(
                         style.addSource(GeoJsonSource("route-src", routeGeoJson))
                         style.addLayer(
                             LineLayer("route-glow-layer", "route-src").withProperties(
-                                PropertyFactory.lineColor("#0D9488"),
+                                PropertyFactory.lineColor(if (activeSatellite) "#22D3EE" else "#0D9488"),
                                 PropertyFactory.lineWidth(9f),
-                                PropertyFactory.lineOpacity(0.35f),
+                                PropertyFactory.lineOpacity(if (activeSatellite) 0.70f else 0.35f),
                                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                             )
                         )
                         style.addLayer(
                             LineLayer("route-core-layer", "route-src").withProperties(
-                                PropertyFactory.lineColor("#0F766E"),
+                                PropertyFactory.lineColor(if (activeSatellite) "#06B6D4" else "#0F766E"),
                                 PropertyFactory.lineWidth(4.5f),
                                 PropertyFactory.lineOpacity(0.95f),
                                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
