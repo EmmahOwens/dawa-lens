@@ -19,6 +19,7 @@ import com.dawainnovation.lens.core.util.SpecialDayResolver
 import com.dawainnovation.lens.feature.dashboard.WellnessPulseQuoteStore
 import com.dawainnovation.lens.feature.dawagpt.DawaGPTContextualSuggestions
 import com.dawainnovation.lens.ui.components.preloadDawaAssetSync
+import com.google.firebase.FirebaseApp
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -66,7 +67,7 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
                 },
                 "dawa-ota-preload",
             ).start()
-            AlarmReceiver.ensureChannels(this)
+            runCatching { AlarmReceiver.ensureChannels(this) }
             Thread(
                 {
                     runCatching {
@@ -83,6 +84,11 @@ class DawaLensApplication : Application(), Configuration.Provider, CameraXConfig
             CloudSyncWorker.enqueuePeriodic(this)
             OtaSyncWorker.enqueuePeriodic(this)
             OtaSyncWorker.enqueueImmediate(this)
+        }
+        runCatching {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
         }
         DawaTelemetry.initialize()
     }

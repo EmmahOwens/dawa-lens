@@ -24,6 +24,25 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
+    <!-- Android 11+ package visibility for OEM autostart / battery manager deep links -->
+    <queries>
+        <package android:name="com.transsion.phonemaster" />
+        <package android:name="com.transsion.powercenter" />
+        <package android:name="com.transsion.batterylab" />
+        <package android:name="com.cyin.himgr" />
+        <package android:name="com.itel.autobootmanager" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.samsung.android.sm" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oplus.battery" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.vivo.permissionmanager" />
+    </queries>
+
     <application
         android:name=".DawaLensApplication"
         android:allowBackup="false"

@@ -1,5 +1,6 @@
 package com.dawainnovation.lens.feature.scan
 
+import android.os.Build
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -81,8 +82,11 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.Period
+import java.util.Calendar
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class AdverseReactionSignal(
@@ -196,8 +200,18 @@ fun MedicineInfoScreen(
                 val dob = userProfile?.dateOfBirth?.trim().orEmpty()
                 if (dob.length >= 10) {
                     runCatching {
-                        Period.between(LocalDate.parse(dob.take(10)), LocalDate.now()).years
-                            .takeIf { it in 1..120 }
+                        val years = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            Period.between(LocalDate.parse(dob.take(10)), LocalDate.now()).years
+                        } else {
+                            val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dob.take(10))
+                                ?: return@runCatching null
+                            val dobCal = Calendar.getInstance().apply { time = parsed }
+                            val nowCal = Calendar.getInstance()
+                            var y = nowCal.get(Calendar.YEAR) - dobCal.get(Calendar.YEAR)
+                            if (nowCal.get(Calendar.DAY_OF_YEAR) < dobCal.get(Calendar.DAY_OF_YEAR)) y--
+                            y
+                        }
+                        years.takeIf { it in 1..120 }
                     }.getOrNull()
                 } else null
             }

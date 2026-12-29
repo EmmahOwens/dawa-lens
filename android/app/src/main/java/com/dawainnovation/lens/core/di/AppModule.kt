@@ -14,13 +14,6 @@ import com.dawainnovation.lens.core.data.db.UserProfileDao
 import com.dawainnovation.lens.core.data.db.WellnessLogDao
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.network.FirebaseAuthInterceptor
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.PersistentCacheSettings
-import com.google.firebase.firestore.firestore
-import com.google.firebase.firestore.firestoreSettings
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -46,22 +39,6 @@ object AppModule {
         isLenient = true
         encodeDefaults = true
         explicitNulls = false
-    }
-
-    @Provides
-    @Singleton
-    fun provideFirebaseAuth(): FirebaseAuth = Firebase.auth
-
-    @Provides
-    @Singleton
-    fun provideFirebaseFirestore(): FirebaseFirestore {
-        return Firebase.firestore.apply {
-            runCatching {
-                firestoreSettings = firestoreSettings {
-                    setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
-                }
-            }
-        }
     }
 
     @Provides

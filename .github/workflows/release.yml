@@ -38,19 +38,80 @@ jobs:
             cp google-services.json android/app/google-services.json
             echo "Copied google-services.json into android/app/google-services.json."
           else
-            echo "::notice::FIREBASE_GOOGLE_SERVICES_JSON secret is not configured; building APK without Google Services, Crashlytics, and Performance plugins."
+            echo "::error::FIREBASE_GOOGLE_SERVICES_JSON secret is not configured. Release APKs require android/app/google-services.json so Firebase initializes on launch."
+            exit 1
           fi
+          python3 -c '
+          import json, sys
+          data = json.load(open("android/app/google-services.json", encoding="utf-8"))
+          clients = data.get("client") or []
+          matched = [
+              c for c in clients
+              if (c.get("client_info") or {}).get("android_client_info", {}).get("package_name") == "com.dawainnovation.lens"
+              and (c.get("client_info") or {}).get("mobilesdk_app_id")
+          ]
+          if not matched:
+              print("::error::google-services.json is missing com.dawainnovation.lens client with mobilesdk_app_id", file=sys.stderr)
+              sys.exit(1)
+          print("Validated google-services.json for com.dawainnovation.lens")
+          '
         env:
           FIREBASE_GOOGLE_SERVICES_JSON: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+
+      - name: Restore Release Signing Keystore
+        env:
+          DAWA_KEYSTORE_BASE64: ${{ secrets.DAWA_KEYSTORE_BASE64 }}
+          DAWA_KEYSTORE_PASSWORD: ${{ secrets.DAWA_KEYSTORE_PASSWORD }}
+          DAWA_KEY_ALIAS: ${{ secrets.DAWA_KEY_ALIAS }}
+          DAWA_KEY_PASSWORD: ${{ secrets.DAWA_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for var in DAWA_KEYSTORE_BASE64 DAWA_KEYSTORE_PASSWORD DAWA_KEY_ALIAS DAWA_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required GitHub secret: $var"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::Refusing to sign a release APK with an ephemeral debug keystore. Configure all DAWA_KEYSTORE_* secrets."
+            exit 1
+          fi
+          KS_PATH="${{ runner.temp }}/dawa-release.keystore"
+          printf '%s' "$DAWA_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KS_PATH"
+          keytool -list -keystore "$KS_PATH" -alias "$DAWA_KEY_ALIAS" -storepass "$DAWA_KEYSTORE_PASSWORD" > /dev/null
+          echo "DAWA_KEYSTORE_FILE=$KS_PATH" >> "$GITHUB_ENV"
+          echo "Restored and verified release keystore for alias $DAWA_KEY_ALIAS."
 
       - name: Build Native Kotlin Release APKs & Checksums
         env:
           DISABLE_CRASHLYTICS_UPLOAD: 'true'
+          DAWA_KEYSTORE_PASSWORD: ${{ secrets.DAWA_KEYSTORE_PASSWORD }}
+          DAWA_KEY_ALIAS: ${{ secrets.DAWA_KEY_ALIAS }}
+          DAWA_KEY_PASSWORD: ${{ secrets.DAWA_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease --stacktrace
+          ./gradlew assembleRelease -PrequireReleaseConfig=true --stacktrace
           ls -la app/build/outputs/apk/release/dawa-lens-*.apk app/build/outputs/apk/release/SHA256SUMS.txt
+
+      - name: Verify Release APKs
+        run: |
+          APKSIGNER="$(ls -1 "${ANDROID_HOME}"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          echo "Using apksigner: $APKSIGNER"
+          for apk in android/app/build/outputs/apk/release/dawa-lens-*.apk; do
+            echo "=== Verifying $apk ==="
+            python3 -c '
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              arsc = z.read("resources.arsc")
+          if b"google_app_id" not in arsc:
+              print(f"::error::{apk} is missing google_app_id in resources.arsc", file=sys.stderr)
+              sys.exit(1)
+          print(f"{apk}: google_app_id present in resources.arsc")
+          ' "$apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
 
       - name: Upload APK & Checksum Artifacts
         uses: actions/upload-artifact@v7
@@ -70,3 +131,8 @@ jobs:
             android/app/build/outputs/apk/release/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cleanup Sensitive Build Files
+        if: always()
+        run: |
+          rm -f "${{ runner.temp }}/dawa-release.keystore" android/app/google-services.json

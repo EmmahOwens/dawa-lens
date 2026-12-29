@@ -66,6 +66,8 @@ android/app/google-services.json
 **/google-services.json
 local.properties
 **/local.properties
+keystore.properties
+**/keystore.properties
 *.keystore
 *.jks
 android/.gradle/

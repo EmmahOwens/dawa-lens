@@ -97,10 +97,11 @@ object SoundPrefsReader {
 
     fun getChannelIdForCategory(context: Context, category: String): String {
         val res = getResourceNameForCategory(context, category)
+        val versionSuffix = if (category == "quotes" || category == "hydration") "v2" else "v1"
         return when {
-            res.isEmpty() || res == "silent" -> "dawa_${category}_silent_v1"
-            res == "default" -> "dawa_${category}_default_v1"
-            else -> "dawa_${category}_${res}_v1"
+            res.isEmpty() || res == "silent" -> "dawa_${category}_silent_$versionSuffix"
+            res == "default" -> "dawa_${category}_default_$versionSuffix"
+            else -> "dawa_${category}_${res}_$versionSuffix"
         }
     }
 

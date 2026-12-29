@@ -73,5 +73,6 @@ sealed interface AppUpdateUiState {
         val release: AppUpdateRelease,
         val message: String,
         val cachedApkFile: File? = null,
+        val isSignatureConflict: Boolean = false,
     ) : AppUpdateUiState
 }

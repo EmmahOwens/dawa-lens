@@ -42,6 +42,7 @@ import com.dawainnovation.lens.core.data.model.WellnessLog
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.prefs.UserPrefsSnapshot
+import com.dawainnovation.lens.core.di.FirebaseClients
 import com.dawainnovation.lens.core.network.DawaApiService
 import com.dawainnovation.lens.core.telemetry.DawaTelemetry
 import com.dawainnovation.lens.ui.components.DawaToastKind
@@ -173,8 +174,7 @@ internal fun mergeUserProfileUpdates(current: UserProfile, updates: Map<String, 
 class DawaRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val json: Json,
-    private val auth: FirebaseAuth,
-    private val firestore: FirebaseFirestore,
+    private val firebaseClients: FirebaseClients,
     private val apiService: DawaApiService,
     private val prefs: AppPreferences,
     private val alarmManager: NativeAlarmManager,
@@ -204,10 +204,16 @@ class DawaRepository @Inject constructor(
     private val _lastSyncError = MutableStateFlow<String?>(null)
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
 
-    private val _currentUserId = MutableStateFlow(auth.currentUser?.takeIf { it.isEmailVerified }?.uid)
+    private val auth: FirebaseAuth?
+        get() = firebaseClients.auth
+
+    private val firestore: FirebaseFirestore?
+        get() = firebaseClients.firestore
+
+    private val _currentUserId = MutableStateFlow(auth?.currentUser?.takeIf { it.isEmailVerified }?.uid)
     val currentUserId: StateFlow<String?> = _currentUserId.asStateFlow()
 
-    private val _isEmailVerified = MutableStateFlow(auth.currentUser?.isEmailVerified ?: false)
+    private val _isEmailVerified = MutableStateFlow(auth?.currentUser?.isEmailVerified ?: false)
     val isEmailVerified: StateFlow<Boolean> = _isEmailVerified.asStateFlow()
 
     val rawPrefsFlow: Flow<UserPrefsSnapshot> = prefs.prefsFlow
@@ -300,7 +306,7 @@ class DawaRepository @Inject constructor(
 
     fun activeCloudUid(): String? =
         if (prefsFlow.value.storageMode == StorageMode.CLOUD) {
-            _currentUserId.value ?: auth.currentUser?.takeIf { it.isEmailVerified }?.uid
+            _currentUserId.value ?: auth?.currentUser?.takeIf { it.isEmailVerified }?.uid
         } else {
             null
         }
@@ -372,22 +378,31 @@ class DawaRepository @Inject constructor(
             }
         }
         observeNetwork()
-        auth.addAuthStateListener { firebaseAuth ->
-            val user = firebaseAuth.currentUser
-            val verified = user?.isEmailVerified == true
-            _currentUserId.value = if (verified) user?.uid else null
-            _isEmailVerified.value = verified
-            scope.launch {
-                migrationReady.await()
-                if (user != null && verified) {
-                    startCloudSyncSession(user.uid)
-                } else {
-                    DawaTelemetry.updateUserSession(null, "local")
-                    detachFirestoreListeners()
-                    if (user == null) {
-                        _userProfile.value = userProfileDao.getById("local")?.toModel(json)
+        val firebaseAuth = auth
+        if (firebaseAuth != null) {
+            firebaseAuth.addAuthStateListener { currentAuth ->
+                val user = currentAuth.currentUser
+                val verified = user?.isEmailVerified == true
+                _currentUserId.value = if (verified) user?.uid else null
+                _isEmailVerified.value = verified
+                scope.launch {
+                    migrationReady.await()
+                    if (user != null && verified) {
+                        startCloudSyncSession(user.uid)
+                    } else {
+                        DawaTelemetry.updateUserSession(null, "local")
+                        detachFirestoreListeners()
+                        if (user == null) {
+                            _userProfile.value = userProfileDao.getById("local")?.toModel(json)
+                        }
                     }
                 }
+            }
+        } else {
+            scope.launch {
+                migrationReady.await()
+                DawaTelemetry.updateUserSession(null, "local")
+                _userProfile.value = userProfileDao.getById("local")?.toModel(json)
             }
         }
         scope.launch {
@@ -483,9 +498,10 @@ class DawaRepository @Inject constructor(
     }
 
     fun refreshAuthUser() {
+        val firebaseAuth = auth ?: return
         scope.launch {
-            runCatching { auth.currentUser?.reload()?.await() }
-            val u = auth.currentUser
+            runCatching { firebaseAuth.currentUser?.reload()?.await() }
+            val u = firebaseAuth.currentUser
             val verified = u?.isEmailVerified == true
             _currentUserId.value = if (verified) u?.uid else null
             _isEmailVerified.value = verified
@@ -544,10 +560,11 @@ class DawaRepository @Inject constructor(
 
     private suspend fun loadUserProfile(uid: String) {
         userProfileDao.getById(uid)?.let { _userProfile.value = it.toModel(json) }
+        val fs = firestore ?: return
         if (!_isOnline.value) return
         runCatching {
             val snap = withTimeout(10_000L) {
-                firestore.collection("users").document(uid).get().await()
+                fs.collection("users").document(uid).get().await()
             }
             if (snap.exists()) {
                 val prof = snap.toUserProfile(uid)
@@ -558,10 +575,12 @@ class DawaRepository @Inject constructor(
     }
 
     private suspend fun registerFcmToken(uid: String) {
+        if (!firebaseClients.isAvailable) return
+        val fs = firestore ?: return
         runCatching {
             val token = FirebaseMessaging.getInstance().token.await()
             prefs.setFcmToken(token)
-            firestore.collection("users").document(uid)
+            fs.collection("users").document(uid)
                 .set(
                     mapOf("fcmToken" to token, "fcmUpdatedAt" to ScheduleLogic.nowIso()),
                     SetOptions.merge(),
@@ -577,11 +596,12 @@ class DawaRepository @Inject constructor(
     }
 
     private fun attachFirestoreListeners(uid: String) {
+        val fs = firestore ?: return
         if (activeListenerUid == uid && snapshotListeners.isNotEmpty()) return
         detachFirestoreListeners()
         activeListenerUid = uid
 
-        snapshotListeners += firestore.collection("users").document(uid)
+        snapshotListeners += fs.collection("users").document(uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
                     Log.w(TAG, "users listener error: ${err.message}")
@@ -596,7 +616,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("medicines")
+        snapshotListeners += fs.collection("medicines")
             .whereEqualTo("userId", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -612,7 +632,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("reminders")
+        snapshotListeners += fs.collection("reminders")
             .whereEqualTo("userId", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -628,7 +648,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("doseLogs")
+        snapshotListeners += fs.collection("doseLogs")
             .whereEqualTo("userId", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -644,7 +664,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("patients")
+        snapshotListeners += fs.collection("patients")
             .whereEqualTo("managedBy", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -660,7 +680,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("wellnessLogs")
+        snapshotListeners += fs.collection("wellnessLogs")
             .whereEqualTo("userId", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -676,7 +696,7 @@ class DawaRepository @Inject constructor(
                 }
             }
 
-        snapshotListeners += firestore.collection("scheduleAuditLogs")
+        snapshotListeners += fs.collection("scheduleAuditLogs")
             .whereEqualTo("userId", uid)
             .addSnapshotListener { snap, err ->
                 if (err != null) {
@@ -814,21 +834,22 @@ class DawaRepository @Inject constructor(
         _isOnline.value = true
 
         // Primary: Firestore Source.SERVER (bypasses stale local cache)
-        val firestoreOk = runCatching {
+        val fs = firestore
+        val firestoreOk = if (fs == null) false else runCatching {
             withTimeout(15_000L) {
-                val userSnap = firestore.collection("users").document(uid).get(Source.SERVER).await()
+                val userSnap = fs.collection("users").document(uid).get(Source.SERVER).await()
                 if (userSnap.exists()) {
                     val prof = userSnap.toUserProfile(uid)
                     _userProfile.value = prof
                     userProfileDao.upsert(UserProfileEntity.fromModel(prof, json))
                 }
 
-                val medsSnap = firestore.collection("medicines").whereEqualTo("userId", uid).get(Source.SERVER).await()
-                val remsSnap = firestore.collection("reminders").whereEqualTo("userId", uid).get(Source.SERVER).await()
-                val logsSnap = firestore.collection("doseLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
-                val patsSnap = firestore.collection("patients").whereEqualTo("managedBy", uid).get(Source.SERVER).await()
-                val wellSnap = firestore.collection("wellnessLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
-                val auditSnap = firestore.collection("scheduleAuditLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val medsSnap = fs.collection("medicines").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val remsSnap = fs.collection("reminders").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val logsSnap = fs.collection("doseLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val patsSnap = fs.collection("patients").whereEqualTo("managedBy", uid).get(Source.SERVER).await()
+                val wellSnap = fs.collection("wellnessLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
+                val auditSnap = fs.collection("scheduleAuditLogs").whereEqualTo("userId", uid).get(Source.SERVER).await()
 
                 reconcilePatients(uid, patsSnap.documents.mapNotNull { it.toPatient(uid) })
                 reconcileMedicines(uid, medsSnap.documents.mapNotNull { it.toMedicine(uid) })
@@ -885,7 +906,7 @@ class DawaRepository @Inject constructor(
     suspend fun completeOnboarding(name: String, dateOfBirth: String, gender: String) {
         val cloudUid = activeCloudUid()
         val uid = cloudUid ?: "local"
-        val email = auth.currentUser?.email
+        val email = auth?.currentUser?.email
         val existing = _userProfile.value ?: userProfileDao.getById(uid)?.toModel(json)
         val prof = UserProfile(
             id = uid,
@@ -895,7 +916,7 @@ class DawaRepository @Inject constructor(
             gender = gender.trim().takeIf { it.isNotEmpty() },
             isProfessional = existing?.isProfessional ?: false,
             language = existing?.language ?: "en",
-            photoURL = existing?.photoURL ?: auth.currentUser?.photoUrl?.toString(),
+            photoURL = existing?.photoURL ?: auth?.currentUser?.photoUrl?.toString(),
             allergies = existing?.allergies.orEmpty(),
             conditions = existing?.conditions.orEmpty(),
         )
@@ -922,7 +943,7 @@ class DawaRepository @Inject constructor(
         val profileId = cloudUid ?: "local"
         val cur = _userProfile.value
             ?: userProfileDao.getById(profileId)?.toModel(json)
-            ?: UserProfile(id = profileId, email = auth.currentUser?.email)
+            ?: UserProfile(id = profileId, email = auth?.currentUser?.email)
         val merged = mergeUserProfileUpdates(cur, updates).copy(id = profileId)
         _userProfile.value = merged
         userProfileDao.upsert(UserProfileEntity.fromModel(merged, json))
@@ -1669,12 +1690,13 @@ class DawaRepository @Inject constructor(
         data: Map<String, Any?>,
         uid: String,
     ) {
-        if (checkCurrentConnectivity()) {
+        val fs = firestore
+        if (fs != null && checkCurrentConnectivity()) {
             _isOnline.value = true
             var permissionDenied = false
             val ok = runCatching {
                 withTimeout(10_000L) {
-                    firestore.collection(collectionName).document(docId)
+                    fs.collection(collectionName).document(docId)
                         .set(data, SetOptions.merge())
                         .await()
                 }
@@ -1725,12 +1747,13 @@ class DawaRepository @Inject constructor(
         docId: String,
         uid: String,
     ) {
-        if (checkCurrentConnectivity()) {
+        val fs = firestore
+        if (fs != null && checkCurrentConnectivity()) {
             _isOnline.value = true
             var permissionDenied = false
             val ok = runCatching {
                 withTimeout(10_000L) {
-                    firestore.collection(collectionName).document(docId).delete().await()
+                    fs.collection(collectionName).document(docId).delete().await()
                 }
                 true
             }.recover { err ->
@@ -1878,6 +1901,7 @@ class DawaRepository @Inject constructor(
         )
         if (ops.isEmpty()) return@withLock
 
+        val fs = firestore ?: return@withLock
         var syncedCount = 0
         for (op in ops) {
             if (op.userId != "local" && op.userId != uid) continue
@@ -1885,7 +1909,7 @@ class DawaRepository @Inject constructor(
             var permissionDenied = false
             var parsedMapForFallback: Map<String, Any?>? = null
             val success = runCatching {
-                val docRef = firestore.collection(op.collection).document(op.docId)
+                val docRef = fs.collection(op.collection).document(op.docId)
                 if (op.type.startsWith("delete-")) {
                     withTimeout(10_000L) {
                         docRef.delete().await()
@@ -2144,7 +2168,7 @@ class DawaRepository @Inject constructor(
                 localProf.name.isNotBlank()
             if (hasData) {
                 val baseCloud = _userProfile.value ?: userProfileDao.getById(uid)?.toModel(json)
-                    ?: UserProfile(id = uid, email = auth.currentUser?.email)
+                    ?: UserProfile(id = uid, email = auth?.currentUser?.email)
                 val mergedProf = baseCloud.copy(
                     id = uid,
                     name = baseCloud.name.ifBlank { localProf.name },
@@ -2342,7 +2366,7 @@ class DawaRepository @Inject constructor(
         userProfileDao.deleteAll()
         screenCache.clearAll()
         prefs.setSelectedPatientId(null)
-        auth.signOut()
+        auth?.signOut()
         _currentUserId.value = null
         _userProfile.value = null
         prefs.setStorageMode(StorageMode.LOCAL)
@@ -2397,8 +2421,8 @@ class DawaRepository @Inject constructor(
 
     private fun DocumentSnapshot.toUserProfile(uid: String): UserProfile = UserProfile(
         id = uid,
-        name = readString("name") ?: readString("displayName") ?: auth.currentUser?.displayName ?: "",
-        email = readString("email") ?: auth.currentUser?.email,
+        name = readString("name") ?: readString("displayName") ?: auth?.currentUser?.displayName ?: "",
+        email = readString("email") ?: auth?.currentUser?.email,
         dateOfBirth = readString("dateOfBirth"),
         gender = readString("gender"),
         isProfessional = readBool("isProfessional") ?: false,
@@ -2575,8 +2599,8 @@ class DawaRepository @Inject constructor(
 
     private fun JsonObject.toUserProfileFromJson(uid: String): UserProfile = UserProfile(
         id = uid,
-        name = jStr("name") ?: jStr("displayName") ?: auth.currentUser?.displayName ?: "",
-        email = jStr("email") ?: auth.currentUser?.email,
+        name = jStr("name") ?: jStr("displayName") ?: auth?.currentUser?.displayName ?: "",
+        email = jStr("email") ?: auth?.currentUser?.email,
         dateOfBirth = jStr("dateOfBirth"),
         gender = jStr("gender"),
         isProfessional = jBool("isProfessional") ?: false,
@@ -2758,7 +2782,8 @@ class DawaRepository @Inject constructor(
             "createdAt" to iso.format(now),
             "expiresAt" to iso.format(exp),
         )
-        firestore.collection("caregiverInvites").document(code).set(doc).await()
+        val fs = firestore ?: error("Cloud sync is unavailable in this build.")
+        fs.collection("caregiverInvites").document(code).set(doc).await()
         code to iso.format(exp)
     }
 
@@ -2782,7 +2807,8 @@ class DawaRepository @Inject constructor(
             return@runCatching apiResp["patientName"]?.jsonPrimitive?.content ?: "Patient"
         }
 
-        val invRef = firestore.collection("caregiverInvites").document(code)
+        val fs = firestore ?: error("Cloud sync is unavailable in this build.")
+        val invRef = fs.collection("caregiverInvites").document(code)
         val snap = invRef.get().await()
         require(snap.exists()) { "Invite code not found." }
         val status = snap.getString("status") ?: ""
@@ -2792,7 +2818,7 @@ class DawaRepository @Inject constructor(
         val patientName = snap.getString("patientName") ?: "Patient"
         val linkId = "${patientUid}_$uid"
         val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date())
-        firestore.collection("caregiverLinks").document(linkId).set(
+        fs.collection("caregiverLinks").document(linkId).set(
             hashMapOf(
                 "id" to linkId,
                 "patientUserId" to patientUid,
@@ -2841,8 +2867,9 @@ class DawaRepository @Inject constructor(
             }
             return parseList(apiResp["myCaregivers"] as? JsonArray) to parseList(apiResp["monitoring"] as? JsonArray)
         }
-        val asPatient = firestore.collection("caregiverLinks").whereEqualTo("patientUserId", uid).get().await()
-        val asCaregiver = firestore.collection("caregiverLinks").whereEqualTo("caregiverUserId", uid).get().await()
+        val fs = firestore ?: return emptyList<CaregiverLinkUi>() to emptyList()
+        val asPatient = fs.collection("caregiverLinks").whereEqualTo("patientUserId", uid).get().await()
+        val asCaregiver = fs.collection("caregiverLinks").whereEqualTo("caregiverUserId", uid).get().await()
         val myCg = asPatient.documents.filter { it.getString("status") == "active" }.map {
             CaregiverLinkUi(
                 id = it.id,
@@ -2867,7 +2894,8 @@ class DawaRepository @Inject constructor(
     suspend fun revokeCaregiverLink(linkId: String): Result<Unit> = runCatching {
         val apiOk = runCatching { apiService.revokeCaregiverLink(linkId); true }.getOrDefault(false)
         if (!apiOk) {
-            firestore.collection("caregiverLinks").document(linkId).delete().await()
+            val fs = firestore ?: error("Cloud sync is unavailable in this build.")
+            fs.collection("caregiverLinks").document(linkId).delete().await()
         }
     }
 
@@ -2886,11 +2914,11 @@ class DawaRepository @Inject constructor(
     }
 
     suspend fun deleteAccountPermanently(): Result<Unit> = runCatching {
-        val user = auth.currentUser
+        val user = auth?.currentUser
         if (user != null) {
             val serverOk = runCatching { apiService.deleteUserAccount(user.uid); true }.getOrDefault(false)
             if (!serverOk) {
-                runCatching { firestore.collection("users").document(user.uid).delete().await() }
+                runCatching { firestore?.collection("users")?.document(user.uid)?.delete()?.await() }
                 runCatching { user.delete().await() }
             }
         }

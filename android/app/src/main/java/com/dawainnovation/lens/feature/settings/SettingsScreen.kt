@@ -103,6 +103,7 @@ import com.dawainnovation.lens.ui.components.EditorialIconActionButton
 import com.dawainnovation.lens.ui.components.EditorialPanelCard
 import com.dawainnovation.lens.ui.components.EditorialPillButton
 import com.dawainnovation.lens.ui.components.JewelTone
+import com.dawainnovation.lens.ui.components.OemNotificationSetupModal
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaMotion
 import com.dawainnovation.lens.ui.theme.DawaShapes
@@ -389,11 +390,14 @@ private val OEM_GUIDE_PROFILES = listOf(
     OemGuideProfile(
         key = "transsion",
         label = "Infinix / Tecno (XOS)",
-        intro = "Keep offline dose alarms reliable inside Phone Master and Power Marathon:",
+        intro = "Keep offline dose alarms, hydration alerts, and daily quotes reliable inside XOS:",
         steps = listOf(
-            "Open Auto-Start Settings and switch Dawa Lens ON inside Phone Master > Auto-start management.",
-            "Open Recent Apps, swipe up and hold, then tap the Padlock above Dawa Lens to keep it pinned.",
-            "In Settings > Battery Lab > Advanced Settings, turn OFF Screen off push block.",
+            "Allow notifications: Settings > Apps & notifications > Dawa Lens > Notifications — turn on notifications, pop-up, sound, and lock screen.",
+            "Enable auto-start: Phone Master > Auto-start management (under Toolbox or App management) — switch Dawa Lens ON.",
+            "Turn off battery optimisation: Settings > Apps & notifications > Special app access > Battery optimisation > All apps > Dawa Lens > Don't optimise.",
+            "Relax power saving: Settings > Battery (or Power Marathon) — turn off Ultra Power, power saving modes, and options that freeze background apps.",
+            "Allow background data: App info > Mobile data & Wi-Fi — enable Background data and Unrestricted data usage if using Data Saver.",
+            "Lock in Recents: open Recent Apps and tap the lock icon on Dawa Lens (or pull down to lock). Avoid force-stopping the app.",
         ),
     ),
     OemGuideProfile(
@@ -664,6 +668,7 @@ fun SettingsScreen(
     }
     var selectedOemGuideKey by remember(detectedOemKey) { mutableStateOf(detectedOemKey) }
     var showOemGuide by remember { mutableStateOf(false) }
+    var showGuidedOemModal by remember { mutableStateOf(false) }
     var selectedTouchpointKey by remember { mutableStateOf(WELLNESS_TOUCHPOINTS.first().key) }
     var selectedSoundCategoryKey by remember { mutableStateOf(SOUND_CATEGORIES_META.first().key) }
     var soundPresetsMenuOpen by remember { mutableStateOf(false) }
@@ -1112,6 +1117,27 @@ fun SettingsScreen(
                             containerColor = tones.inset,
                             contentColor = tones.ochre,
                             borderColor = tones.ochre.copy(alpha = 0.4f),
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.refreshReliability()
+                            showGuidedOemModal = true
+                        },
+                        shape = DawaShapes.pill,
+                        border = BorderStroke(1.dp, tones.sapphire.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                    ) {
+                        Text(
+                            text = "Guided 6-Step Notification Setup",
+                            style = typo.labelMedium,
+                            color = tones.sapphire,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
@@ -2147,6 +2173,24 @@ fun SettingsScreen(
                     .padding(vertical = 8.dp),
             )
         }
+    }
+
+    if (showGuidedOemModal) {
+        OemNotificationSetupModal(
+            reliability = reliability,
+            alarmManager = viewModel.alarmManager,
+            haptics = viewModel.haptics,
+            onComplete = {
+                viewModel.alarmManager.markGuidedSetupCompleted()
+                viewModel.refreshReliability()
+                showGuidedOemModal = false
+            },
+            onDismissLater = {
+                viewModel.alarmManager.snoozeGuidedSetupPrompt()
+                viewModel.refreshReliability()
+                showGuidedOemModal = false
+            },
+        )
     }
 
     if (clearDialogOpen) {

@@ -11,14 +11,13 @@ import com.dawainnovation.lens.core.data.prefs.AppPreferences
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.repository.DawaRepository
 import com.dawainnovation.lens.core.data.repository.ScheduleLogic
+import com.dawainnovation.lens.core.di.FirebaseClients
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,8 +46,7 @@ data class AuthUiState(
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
-    private val auth: FirebaseAuth,
-    private val firestore: FirebaseFirestore,
+    private val firebaseClients: FirebaseClients,
     private val repository: DawaRepository,
     private val prefs: AppPreferences,
 ) : ViewModel() {
@@ -109,6 +107,13 @@ class AuthViewModel @Inject constructor(
         }
         if (!state.isLogin && state.name.trim().isEmpty()) {
             showError("Please enter your full name to create an account.")
+            return
+        }
+
+        val auth = firebaseClients.auth
+        val firestore = firebaseClients.firestore
+        if (auth == null || firestore == null) {
+            showError(CLOUD_UNAVAILABLE_MESSAGE)
             return
         }
 
@@ -192,6 +197,10 @@ class AuthViewModel @Inject constructor(
     }
 
     fun sendPasswordReset() {
+        val auth = firebaseClients.auth ?: run {
+            showError(CLOUD_UNAVAILABLE_MESSAGE)
+            return
+        }
         val emailTrim = _uiState.value.email.trim()
         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(emailTrim).matches()) {
             showError("Enter your registered email address first.")
@@ -215,6 +224,10 @@ class AuthViewModel @Inject constructor(
     }
 
     fun resendVerification() {
+        val auth = firebaseClients.auth ?: run {
+            showError(CLOUD_UNAVAILABLE_MESSAGE)
+            return
+        }
         val user = auth.currentUser ?: return
         _uiState.update { it.copy(resending = true) }
         viewModelScope.launch {
@@ -241,6 +254,12 @@ class AuthViewModel @Inject constructor(
     }
 
     fun checkEmailVerified(onVerified: (needsOnboarding: Boolean) -> Unit) {
+        val auth = firebaseClients.auth
+        val firestore = firebaseClients.firestore
+        if (auth == null || firestore == null) {
+            showError(CLOUD_UNAVAILABLE_MESSAGE)
+            return
+        }
         _uiState.update { it.copy(loading = true) }
         viewModelScope.launch {
             runCatching { auth.currentUser?.reload()?.await() }
@@ -260,6 +279,12 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signInWithGoogle(activityContext: Context, onAuthenticated: (needsOnboarding: Boolean) -> Unit) {
+        val auth = firebaseClients.auth
+        val firestore = firebaseClients.firestore
+        if (auth == null || firestore == null) {
+            showError(CLOUD_UNAVAILABLE_MESSAGE)
+            return
+        }
         _uiState.update { it.copy(loading = true, bannerMessage = null) }
         viewModelScope.launch {
             try {
@@ -326,5 +351,10 @@ class AuthViewModel @Inject constructor(
 
     private fun showError(msg: String) {
         _uiState.update { it.copy(loading = false, bannerMessage = msg, isErrorBanner = true) }
+    }
+
+    private companion object {
+        const val CLOUD_UNAVAILABLE_MESSAGE =
+            "Cloud sign-in is unavailable in this build. Tap 'Continue Offline (Local Mode)' to use Dawa Lens."
     }
 }

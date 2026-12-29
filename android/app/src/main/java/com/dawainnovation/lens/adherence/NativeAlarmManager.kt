@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
@@ -40,6 +41,8 @@ data class OemReliabilityInfo(
     val canExactAlarms: Boolean,
     val notificationsEnabled: Boolean,
     val guidanceText: String,
+    val isBackgroundDataRestricted: Boolean = false,
+    val isPowerSaveModeActive: Boolean = false,
 )
 
 @Singleton
@@ -57,7 +60,35 @@ class NativeAlarmManager @Inject constructor(
 
     companion object {
         private const val ENGAGEMENT_PREFS = "dawa_engagement_sched_prefs"
+        private const val OEM_SETUP_PREFS = "dawa_oem_setup_prefs"
+        private const val KEY_OEM_SETUP_COMPLETED_VERSION = "completed_version"
+        private const val KEY_OEM_SETUP_LAST_DISMISSED_MS = "last_dismissed_ms"
         private const val WEEKLY_SUMMARY_SLOT_IDX = 15
+        const val CURRENT_OEM_SETUP_VERSION = 1
+        const val OEM_SETUP_SNOOZE_MS = 7L * 24L * 3_600_000L
+        private const val CORE_PERMISSION_REMIND_MS = 24L * 3_600_000L
+
+        /**
+         * Determines whether the proactive 6-step background notification setup modal should
+         * be presented. Re-prompts daily when core permissions are off, and otherwise honors
+         * completion or a 7-day snooze on aggressive OEMs / restricted battery or data states.
+         */
+        fun shouldPromptBackgroundSetup(
+            info: OemReliabilityInfo,
+            completedVersion: Int,
+            lastDismissedMs: Long,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Boolean {
+            if (!info.notificationsEnabled || !info.canExactAlarms) {
+                return lastDismissedMs <= 0L || nowMs - lastDismissedMs >= CORE_PERMISSION_REMIND_MS
+            }
+            if (completedVersion >= CURRENT_OEM_SETUP_VERSION) return false
+            if (lastDismissedMs > 0L && nowMs - lastDismissedMs < OEM_SETUP_SNOOZE_MS) return false
+            return info.isAggressiveOem ||
+                !info.batteryOptimizationExempt ||
+                info.isBackgroundDataRestricted ||
+                info.isPowerSaveModeActive
+        }
 
         fun engagementNotificationId(dayOfYear: Int, slotIdx: Int): Int =
             910_000 + ((dayOfYear % 7) * 16) + slotIdx
@@ -142,6 +173,54 @@ class NativeAlarmManager @Inject constructor(
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
+    fun isBackgroundDataRestricted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching false
+            cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }.getOrDefault(false)
+    }
+
+    fun isPowerSaveModeActive(): Boolean {
+        return runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                ?: return@runCatching false
+            pm.isPowerSaveMode
+        }.getOrDefault(false)
+    }
+
+    private fun oemSetupPrefs() =
+        context.getSharedPreferences(OEM_SETUP_PREFS, Context.MODE_PRIVATE)
+
+    fun shouldShowGuidedSetupPrompt(): Boolean {
+        val prefs = oemSetupPrefs()
+        return shouldPromptBackgroundSetup(
+            info = getReliabilityInfo(),
+            completedVersion = prefs.getInt(KEY_OEM_SETUP_COMPLETED_VERSION, 0),
+            lastDismissedMs = prefs.getLong(KEY_OEM_SETUP_LAST_DISMISSED_MS, 0L),
+        )
+    }
+
+    fun markGuidedSetupCompleted() {
+        oemSetupPrefs().edit()
+            .putInt(KEY_OEM_SETUP_COMPLETED_VERSION, CURRENT_OEM_SETUP_VERSION)
+            .apply()
+    }
+
+    fun snoozeGuidedSetupPrompt() {
+        oemSetupPrefs().edit()
+            .putLong(KEY_OEM_SETUP_LAST_DISMISSED_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun getManualStepChecked(stepKey: String): Boolean =
+        oemSetupPrefs().getBoolean("step_$stepKey", false)
+
+    fun setManualStepChecked(stepKey: String, checked: Boolean) {
+        oemSetupPrefs().edit().putBoolean("step_$stepKey", checked).apply()
+    }
+
     fun areNotificationsEnabled(): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return true
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) nm.areNotificationsEnabled() else true
@@ -211,6 +290,8 @@ class NativeAlarmManager @Inject constructor(
             canExactAlarms = canScheduleExactAlarms(),
             notificationsEnabled = areNotificationsEnabled(),
             guidanceText = guidance,
+            isBackgroundDataRestricted = isBackgroundDataRestricted(),
+            isPowerSaveModeActive = isPowerSaveModeActive(),
         )
     }
 
@@ -974,6 +1055,14 @@ class NativeAlarmManager @Inject constructor(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
         }
         runCatching { context.startActivity(intent) }
+            .onFailure {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }
+            }
     }
 
     fun openExactAlarmSettings() {
@@ -997,12 +1086,17 @@ class NativeAlarmManager @Inject constructor(
         ) {
             listOf(
                 "com.transsion.phonemaster" to "com.transsion.phonemaster.autostart.AutoStartActivity",
+                "com.transsion.phonemaster" to "com.transsion.phonemaster.autostart.AutoStartManagementActivity",
                 "com.transsion.phonemaster" to "com.transsion.phonemaster.manage.AutoStartManageActivity",
+                "com.transsion.phonemaster" to "com.transsion.phonemaster.main.MainActivity",
                 "com.transsion.phonemaster" to "com.cyin.himgr.autostart.AutoStartActivity",
+                "com.cyin.himgr" to "com.cyin.himgr.widget.activity.MainActivity",
                 "com.transsion.powercenter" to "com.transsion.powercenter.PowerCenterActivity",
+                "com.transsion.batterylab" to "com.transsion.batterylab.BatteryLabActivity",
                 "com.itel.autobootmanager" to "com.itel.autobootmanager.activity.AutoBootMgrActivity",
             ).forEach { (p, cls) -> candidates.add(Intent().apply { component = ComponentName(p, cls) }) }
             pm.getLaunchIntentForPackage("com.transsion.phonemaster")?.let { candidates.add(it) }
+            pm.getLaunchIntentForPackage("com.cyin.himgr")?.let { candidates.add(it) }
         }
         if (mfg.contains("xiaomi") || mfg.contains("redmi") || mfg.contains("poco") || brand.contains("xiaomi") || brand.contains("redmi")) {
             candidates.add(Intent().apply { component = ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity") })
@@ -1036,6 +1130,49 @@ class NativeAlarmManager @Inject constructor(
         candidates.add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply { data = Uri.parse("package:$pkg") })
         candidates.add(Intent(Settings.ACTION_SETTINGS))
 
+        return launchFirstResolvedIntent(candidates)
+    }
+
+    fun openPowerSavingSettings(): Boolean {
+        val pm = context.packageManager
+        val candidates = mutableListOf<Intent>()
+        val mfg = Build.MANUFACTURER.lowercase()
+        val brand = Build.BRAND.lowercase()
+        if (mfg.contains("transsion") || mfg.contains("tecno") || mfg.contains("infinix") ||
+            mfg.contains("itel") || brand.contains("infinix") || brand.contains("tecno")
+        ) {
+            listOf(
+                "com.transsion.powercenter" to "com.transsion.powercenter.PowerCenterActivity",
+                "com.transsion.batterylab" to "com.transsion.batterylab.BatteryLabActivity",
+            ).forEach { (p, cls) -> candidates.add(Intent().apply { component = ComponentName(p, cls) }) }
+            pm.getLaunchIntentForPackage("com.transsion.powercenter")?.let { candidates.add(it) }
+            pm.getLaunchIntentForPackage("com.transsion.batterylab")?.let { candidates.add(it) }
+        }
+        candidates.add(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        candidates.add(Intent(Intent.ACTION_POWER_USAGE_SUMMARY))
+        candidates.add(Intent(Settings.ACTION_SETTINGS))
+        return launchFirstResolvedIntent(candidates)
+    }
+
+    fun openBackgroundDataSettings(): Boolean {
+        val pkg = context.packageName
+        val candidates = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            candidates.add(
+                Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS)
+                    .apply { data = Uri.parse("package:$pkg") }
+            )
+        }
+        candidates.add(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .apply { data = Uri.parse("package:$pkg") }
+        )
+        candidates.add(Intent(Settings.ACTION_SETTINGS))
+        return launchFirstResolvedIntent(candidates)
+    }
+
+    private fun launchFirstResolvedIntent(candidates: List<Intent>): Boolean {
+        val pm = context.packageManager
         for (intent in candidates) {
             val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())).isNotEmpty()

@@ -8,8 +8,7 @@ import com.dawainnovation.lens.MainActivity
 import com.dawainnovation.lens.adherence.AlarmReceiver
 import com.dawainnovation.lens.adherence.SoundPrefsReader
 import com.dawainnovation.lens.core.data.prefs.AppPreferences
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.dawainnovation.lens.core.di.FirebaseClients
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
@@ -28,18 +27,18 @@ import kotlin.math.abs
 class DawaFirebaseMessagingService : FirebaseMessagingService() {
 
     @Inject lateinit var appPreferences: AppPreferences
-    @Inject lateinit var auth: FirebaseAuth
-    @Inject lateinit var firestore: FirebaseFirestore
+    @Inject lateinit var firebaseClients: FirebaseClients
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         CoroutineScope(Dispatchers.IO).launch {
             appPreferences.setFcmToken(token)
-            val uid = auth.currentUser?.uid ?: return@launch
+            val uid = firebaseClients.auth?.currentUser?.uid ?: return@launch
+            val fs = firebaseClients.firestore ?: return@launch
             val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
-            firestore.collection("users").document(uid)
+            fs.collection("users").document(uid)
                 .set(
                     mapOf("fcmToken" to token, "fcmUpdatedAt" to isoFmt.format(Date())),
                     SetOptions.merge(),
@@ -71,6 +70,9 @@ class DawaFirebaseMessagingService : FirebaseMessagingService() {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(tapPi)
             .setAutoCancel(true)
             .build()

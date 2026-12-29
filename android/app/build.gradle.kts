@@ -12,10 +12,18 @@ plugins {
 }
 
 val hasGoogleServices = file("google-services.json").let { it.exists() && it.length() > 0 }
+val requireReleaseConfig = (
+    findProperty("requireReleaseConfig")?.toString()?.equals("true", ignoreCase = true) == true
+) || System.getenv("REQUIRE_RELEASE_CONFIG").equals("true", ignoreCase = true)
+
 if (hasGoogleServices) {
     apply(plugin = "com.google.gms.google-services")
     apply(plugin = "com.google.firebase.crashlytics")
     apply(plugin = "com.google.firebase.firebase-perf")
+} else if (requireReleaseConfig) {
+    throw GradleException(
+        "Missing android/app/google-services.json. Configure the FIREBASE_GOOGLE_SERVICES_JSON secret so FirebaseAuth/Firestore/Crashlytics initialize in release APKs."
+    )
 } else {
     logger.lifecycle("google-services.json not found; skipping Google Services, Crashlytics, and Performance plugins.")
 }
@@ -54,12 +62,18 @@ android {
 
     signingConfigs {
         val ksPath = keystoreProps.getProperty("storeFile") ?: System.getenv("DAWA_KEYSTORE_FILE")
-        if (!ksPath.isNullOrBlank() && rootProject.file(ksPath).exists()) {
-            create("releaseCustom") {
-                storeFile = rootProject.file(ksPath)
-                storePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("DAWA_KEYSTORE_PASSWORD")
-                keyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("DAWA_KEY_ALIAS")
-                keyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("DAWA_KEY_PASSWORD")
+        val ksStorePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("DAWA_KEYSTORE_PASSWORD")
+        val ksKeyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("DAWA_KEY_ALIAS")
+        val ksKeyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("DAWA_KEY_PASSWORD")
+        if (!ksPath.isNullOrBlank()) {
+            val ksFile = File(ksPath).let { if (it.isAbsolute) it else rootProject.file(ksPath) }
+            if (ksFile.exists() && !ksStorePassword.isNullOrBlank() && !ksKeyAlias.isNullOrBlank() && !ksKeyPassword.isNullOrBlank()) {
+                create("releaseCustom") {
+                    storeFile = ksFile
+                    storePassword = ksStorePassword
+                    keyAlias = ksKeyAlias
+                    keyPassword = ksKeyPassword
+                }
             }
         }
     }
@@ -101,9 +115,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Matches Capacitor's `signingConfigs.debug` (`~/.android/debug.keystore`) by default
-            // unless `keystore.properties` or `DAWA_KEYSTORE_*` env vars are provided.
-            signingConfig = signingConfigs.findByName("releaseCustom") ?: signingConfigs.getByName("debug")
+            val customReleaseSigning = signingConfigs.findByName("releaseCustom")
+            if (customReleaseSigning != null) {
+                signingConfig = customReleaseSigning
+            } else if (requireReleaseConfig) {
+                throw GradleException(
+                    "Missing release signing keystore. Configure DAWA_KEYSTORE_BASE64 / DAWA_KEYSTORE_PASSWORD / DAWA_KEY_ALIAS / DAWA_KEY_PASSWORD secrets (or android/keystore.properties) so OTA updates keep a stable signing certificate."
+                )
+            } else {
+                logger.warn("releaseCustom signing config not found; falling back to debug keystore for local build.")
+                // Matches Capacitor's `signingConfigs.debug` (`~/.android/debug.keystore`) by default
+                // unless `keystore.properties` or `DAWA_KEYSTORE_*` env vars are provided.
+                signingConfig = signingConfigs.getByName("debug")
+            }
             if (hasGoogleServices) {
                 val disableCrashlyticsUpload = System.getenv("DISABLE_CRASHLYTICS_UPLOAD").equals("true", ignoreCase = true)
                 configure<CrashlyticsExtension> {

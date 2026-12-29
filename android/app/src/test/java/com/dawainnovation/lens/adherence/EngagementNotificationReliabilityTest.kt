@@ -132,4 +132,101 @@ class EngagementNotificationReliabilityTest {
         val disabled = storedWithFuture.copy(enabled = false)
         assertEquals(null, AdherenceGuardianService.selectNextTriggerMs(disabled, now))
     }
+
+    @Test
+    fun shouldPromptBackgroundSetupHandlesAggressiveOemCompletionSnoozeAndCorePermissions() {
+        val now = 1_766_390_400_000L
+        val infinixUnconfigured = OemReliabilityInfo(
+            brand = "Infinix",
+            manufacturer = "INFINIX MOBILITY LIMITED",
+            isAggressiveOem = true,
+            batteryOptimizationExempt = false,
+            canExactAlarms = true,
+            notificationsEnabled = true,
+            guidanceText = "",
+        )
+        assertTrue(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = infinixUnconfigured,
+                completedVersion = 0,
+                lastDismissedMs = 0L,
+                nowMs = now,
+            )
+        )
+        // Completed version suppresses prompt when core permissions remain enabled
+        assertFalse(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = infinixUnconfigured,
+                completedVersion = NativeAlarmManager.CURRENT_OEM_SETUP_VERSION,
+                lastDismissedMs = 0L,
+                nowMs = now,
+            )
+        )
+        // 7-day snooze suppresses within window and re-prompts after window
+        assertFalse(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = infinixUnconfigured,
+                completedVersion = 0,
+                lastDismissedMs = now - 3L * 24L * 3_600_000L,
+                nowMs = now,
+            )
+        )
+        assertTrue(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = infinixUnconfigured,
+                completedVersion = 0,
+                lastDismissedMs = now - (NativeAlarmManager.OEM_SETUP_SNOOZE_MS + 1_000L),
+                nowMs = now,
+            )
+        )
+        // Revoked notifications or exact alarms re-prompt daily even if previously completed
+        val notificationsOff = infinixUnconfigured.copy(notificationsEnabled = false)
+        assertFalse(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = notificationsOff,
+                completedVersion = NativeAlarmManager.CURRENT_OEM_SETUP_VERSION,
+                lastDismissedMs = now - 6L * 3_600_000L,
+                nowMs = now,
+            )
+        )
+        assertTrue(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                info = notificationsOff,
+                completedVersion = NativeAlarmManager.CURRENT_OEM_SETUP_VERSION,
+                lastDismissedMs = now - 25L * 3_600_000L,
+                nowMs = now,
+            )
+        )
+        // Standard Android triggers only when restricted/unexempt
+        val standardOk = OemReliabilityInfo(
+            brand = "Google",
+            manufacturer = "Google",
+            isAggressiveOem = false,
+            batteryOptimizationExempt = true,
+            canExactAlarms = true,
+            notificationsEnabled = true,
+            guidanceText = "",
+            isBackgroundDataRestricted = false,
+            isPowerSaveModeActive = false,
+        )
+        assertFalse(
+            NativeAlarmManager.shouldPromptBackgroundSetup(standardOk, 0, 0L, now)
+        )
+        assertTrue(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                standardOk.copy(isBackgroundDataRestricted = true),
+                0,
+                0L,
+                now,
+            )
+        )
+        assertTrue(
+            NativeAlarmManager.shouldPromptBackgroundSetup(
+                standardOk.copy(isPowerSaveModeActive = true),
+                0,
+                0L,
+                now,
+            )
+        )
+    }
 }

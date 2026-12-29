@@ -72,6 +72,7 @@ import com.dawainnovation.lens.BuildConfig
 import com.dawainnovation.lens.adherence.CloudSyncWorker
 import com.dawainnovation.lens.adherence.MissedDoseWorker
 import com.dawainnovation.lens.adherence.NativeAlarmManager
+import com.dawainnovation.lens.adherence.OemReliabilityInfo
 import com.dawainnovation.lens.core.data.cache.ScreenDataCache
 import com.dawainnovation.lens.core.data.prefs.StorageMode
 import com.dawainnovation.lens.core.data.repository.DawaRepository
@@ -119,6 +120,7 @@ import com.dawainnovation.lens.feature.scan.ScanScreen
 import com.dawainnovation.lens.feature.scan.ScanViewModel
 import com.dawainnovation.lens.feature.settings.SettingsScreen
 import com.dawainnovation.lens.ui.components.FloatingBottomDock
+import com.dawainnovation.lens.ui.components.OemNotificationSetupModal
 import com.dawainnovation.lens.ui.components.PatientContextBannerBar
 import com.dawainnovation.lens.ui.components.RiveMoji
 import com.dawainnovation.lens.ui.components.StackedFrostedToastOverlay
@@ -170,6 +172,12 @@ class AppShellViewModel @Inject constructor(
 
     private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Hidden)
     val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
+    private val _reliabilityInfo = MutableStateFlow(alarmManager.getReliabilityInfo())
+    val reliabilityInfo: StateFlow<OemReliabilityInfo> = _reliabilityInfo.asStateFlow()
+
+    private val _showOemSetupModal = MutableStateFlow(false)
+    val showOemSetupModal: StateFlow<Boolean> = _showOemSetupModal.asStateFlow()
 
     private val _installerLaunchIntents = MutableSharedFlow<Intent>(extraBufferCapacity = 4)
     val installerLaunchIntents: SharedFlow<Intent> = _installerLaunchIntents.asSharedFlow()
@@ -224,13 +232,20 @@ class AppShellViewModel @Inject constructor(
                                 message = "System installer opened. Tap Install Update if you need to open it again.",
                             )
                         } else {
+                            val isConflict = event.status == android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT
+                            val isFatalArtifact = isConflict ||
+                                event.status == android.content.pm.PackageInstaller.STATUS_FAILURE_INVALID ||
+                                event.status == android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE
+                            if (isFatalArtifact) {
+                                viewModelScope.launch(Dispatchers.IO) {
+                                    runCatching { apkFile.delete() }
+                                }
+                            }
                             _updateState.value = AppUpdateUiState.Error(
                                 release = release,
                                 message = event.message,
-                                cachedApkFile = apkFile.takeIf {
-                                    event.status != android.content.pm.PackageInstaller.STATUS_FAILURE_INVALID &&
-                                        it.isFile
-                                },
+                                cachedApkFile = apkFile.takeIf { !isFatalArtifact && it.isFile },
+                                isSignatureConflict = isConflict,
                             )
                         }
                     }
@@ -412,6 +427,7 @@ class AppShellViewModel @Inject constructor(
     }
 
     fun onAppResumed() {
+        _reliabilityInfo.value = alarmManager.getReliabilityInfo()
         viewModelScope.launch {
             repository.refreshOnForeground()
             val hasActive = repository.rescheduleAllPersistedAlarms()
@@ -432,6 +448,33 @@ class AppShellViewModel @Inject constructor(
             dismissedVersionThisLaunch = null
             checkForUpdateOnLaunch(initialDelayMs = 300L)
         }
+    }
+
+    fun refreshReliabilityAndMaybePrompt(canPromptNow: Boolean) {
+        val info = alarmManager.getReliabilityInfo()
+        _reliabilityInfo.value = info
+        if (canPromptNow &&
+            !_showOemSetupModal.value &&
+            _updateState.value is AppUpdateUiState.Hidden &&
+            alarmManager.shouldShowGuidedSetupPrompt()
+        ) {
+            _showOemSetupModal.value = true
+        }
+    }
+
+    fun openOemSetupModal() {
+        _reliabilityInfo.value = alarmManager.getReliabilityInfo()
+        _showOemSetupModal.value = true
+    }
+
+    fun completeOemSetupModal() {
+        alarmManager.markGuidedSetupCompleted()
+        _showOemSetupModal.value = false
+    }
+
+    fun snoozeOemSetupModal() {
+        alarmManager.snoozeGuidedSetupPrompt()
+        _showOemSetupModal.value = false
     }
 
     companion object {
@@ -467,6 +510,9 @@ fun DawaAppShell(
     val prefs = prefsLoaded!!
     val currentUserId by shellViewModel.repository.currentUserId.collectAsState()
     val remoteConfig by shellViewModel.remoteConfigStore.config.collectAsState()
+    val updateState by shellViewModel.updateState.collectAsState()
+    val reliabilityInfo by shellViewModel.reliabilityInfo.collectAsState()
+    val showOemSetupModal by shellViewModel.showOemSetupModal.collectAsState()
     var dismissedBannerText by rememberSaveable { mutableStateOf<String?>(null) }
 
     val startDestination = remember {
@@ -485,6 +531,12 @@ fun DawaAppShell(
     val currentRoute = if (navRoute == MAIN_TABS_ROUTE) activeDockTab else navRoute
 
     val isAuthOrOnboarding = navRoute in setOf("welcome", "auth", "onboarding")
+    LaunchedEffect(isAuthOrOnboarding, updateState) {
+        if (!isAuthOrOnboarding && updateState is AppUpdateUiState.Hidden) {
+            delay(1_800L)
+            shellViewModel.refreshReliabilityAndMaybePrompt(canPromptNow = true)
+        }
+    }
     val activeWarmKey: String? = when {
         navRoute == MAIN_TABS_ROUTE -> activeDockTab
         navRoute in WARM_SECONDARY_ROUTES -> navRoute
@@ -999,6 +1051,17 @@ fun DawaAppShell(
                     }
             },
         )
+
+        // Proactive 6-step background notification setup modal (Infinix/XOS & OEMs)
+        if (showOemSetupModal && updateState is AppUpdateUiState.Hidden) {
+            OemNotificationSetupModal(
+                reliability = reliabilityInfo,
+                alarmManager = shellViewModel.alarmManager,
+                haptics = shellViewModel.haptics,
+                onComplete = { shellViewModel.completeOemSetupModal() },
+                onDismissLater = { shellViewModel.snoozeOemSetupModal() },
+            )
+        }
     }
 }
 

@@ -64,6 +64,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 enableVibration(!isSilent)
                 if (!isSilent) vibrationPattern = longArrayOf(0, 500, 200, 500)
                 setSound(soundUri, attrs)
+                setShowBadge(true)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             nm.createNotificationChannel(channel)
@@ -118,6 +119,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     enableVibration(importance >= NotificationManager.IMPORTANCE_DEFAULT && !isSilent)
                     if (useAlarmAttributes && !isSilent) vibrationPattern = longArrayOf(0, 500, 200, 500)
                     setSound(soundUri, attrs)
+                    setShowBadge(true)
                     lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
                 }
                 nm.createNotificationChannel(channel)
@@ -126,8 +128,8 @@ class AlarmReceiver : BroadcastReceiver() {
             ensureCategoryChannel("medication", "Medicine Reminders", "Critical medication dose alarms", NotificationManager.IMPORTANCE_HIGH, true)
             ensureCategoryChannel("missed", "Missed Dose Alerts", "Urgent alerts when a scheduled dose was missed", NotificationManager.IMPORTANCE_HIGH, true)
             ensureCategoryChannel("taken", "Achievements & Streaks", "Adherence milestones and celebrations", NotificationManager.IMPORTANCE_HIGH)
-            ensureCategoryChannel("quotes", "Health Quotes & Summaries", "Motivational quotes and schedule adjustments", NotificationManager.IMPORTANCE_DEFAULT)
-            ensureCategoryChannel("hydration", "Hydration Reminders", "Periodic hydration breaks", NotificationManager.IMPORTANCE_DEFAULT)
+            ensureCategoryChannel("quotes", "Health Quotes & Summaries", "Motivational quotes and schedule adjustments", NotificationManager.IMPORTANCE_HIGH)
+            ensureCategoryChannel("hydration", "Hydration Reminders", "Periodic hydration breaks", NotificationManager.IMPORTANCE_HIGH)
             ensureCategoryChannel("skipped", "Dose Skipped & Support", "Supportive guidance when a scheduled dose is skipped", NotificationManager.IMPORTANCE_DEFAULT)
             ensureCategoryChannel("refill", "Refill Alerts", "Low stock warnings and refill reminders", NotificationManager.IMPORTANCE_HIGH)
         }

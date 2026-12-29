@@ -2,7 +2,7 @@ package com.dawainnovation.lens.core.network
 
 import com.dawainnovation.lens.BuildConfig
 import com.dawainnovation.lens.core.data.model.AIAction
-import com.google.firebase.auth.FirebaseAuth
+import com.dawainnovation.lens.core.di.FirebaseClients
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -39,7 +39,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 class FirebaseAuthInterceptor @Inject constructor(
-    private val auth: FirebaseAuth,
+    private val firebaseClients: FirebaseClients,
 ) : Interceptor {
     private val apiHost: String? = BuildConfig.API_BASE_URL.toHttpUrlOrNull()?.host
 
@@ -51,7 +51,7 @@ class FirebaseAuthInterceptor @Inject constructor(
         ) {
             return chain.proceed(original)
         }
-        val user = auth.currentUser ?: return chain.proceed(original)
+        val user = firebaseClients.auth?.currentUser ?: return chain.proceed(original)
         val token = runCatching {
             runBlocking { user.getIdToken(false).await()?.token }
         }.getOrNull()

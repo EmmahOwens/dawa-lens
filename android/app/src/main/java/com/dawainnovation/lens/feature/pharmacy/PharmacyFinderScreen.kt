@@ -92,8 +92,7 @@ import com.dawainnovation.lens.ui.components.EditorialSegmentRail
 import com.dawainnovation.lens.ui.icons.DawaIcons
 import com.dawainnovation.lens.ui.theme.DawaShapes
 import com.dawainnovation.lens.ui.theme.DawaTheme
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.FirebaseFirestore
+import com.dawainnovation.lens.core.di.FirebaseClients
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -229,8 +228,7 @@ class NdaPharmacyService @Inject constructor(
     private val json: Json,
     private val searchEngine: NativeSearchEngine,
     private val okHttpClient: OkHttpClient,
-    private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth,
+    private val firebaseClients: FirebaseClients,
 ) {
     @Volatile private var pharmaciesCache: List<NdaPharmacy>? = null
     @Volatile private var drugShopsCache: List<NdaPharmacy>? = null
@@ -417,7 +415,7 @@ class NdaPharmacyService @Inject constructor(
         feedbackType: String,
         notes: String? = null,
     ): FeedbackSubmitResult {
-        val uid = auth.currentUser?.uid
+        val uid = firebaseClients.auth?.currentUser?.uid
         val fbId = "fb-${System.currentTimeMillis()}"
         val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
         val doc = buildMap<String, Any?> {
@@ -434,9 +432,10 @@ class NdaPharmacyService @Inject constructor(
             put("submittedAt", ScheduleLogic.nowIso())
             put("synced", true)
         }
-        val pushed = if (uid != null) {
+        val fs = firebaseClients.firestore
+        val pushed = if (uid != null && fs != null) {
             runCatching {
-                firestore.collection("pharmacy_feedback").add(doc).await()
+                fs.collection("pharmacy_feedback").add(doc).await()
                 true
             }.getOrDefault(false)
         } else {

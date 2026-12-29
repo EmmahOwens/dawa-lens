@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -476,41 +477,77 @@ fun StoreUpdateModal(
                         }
 
                         is AppUpdateUiState.Error -> {
+                            val uriHandler = LocalUriHandler.current
                             StatusCallout(
                                 icon = DawaIcons.Danger,
                                 tint = palette.destructive,
                                 containerColor = palette.destructive.copy(alpha = if (palette.isDark) 0.16f else 0.10f),
                                 text = state.message,
                             )
-                            val hasCached = state.cachedApkFile != null
-                            EditorialPillButton(
-                                text = if (hasCached) "Try Installing Again" else "Retry Download",
-                                onClick = {
-                                    haptics.impact(HapticImpactStyle.MEDIUM, view)
-                                    if (hasCached) onTriggerInstall() else onStartDownload()
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                trailingChip = {
-                                    Icon(
-                                        imageVector = DawaIcons.ArrowRight,
-                                        contentDescription = null,
-                                        tint = palette.primaryForeground,
-                                        modifier = Modifier.size(16.dp),
+                            if (state.isSignatureConflict) {
+                                val releasePageUrl = release.releasePageUrl
+                                if (!releasePageUrl.isNullOrBlank()) {
+                                    EditorialPillButton(
+                                        text = "Open Release Page",
+                                        onClick = {
+                                            haptics.impact(HapticImpactStyle.MEDIUM, view)
+                                            runCatching { uriHandler.openUri(releasePageUrl) }
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        trailingChip = {
+                                            Icon(
+                                                imageVector = DawaIcons.ArrowRight,
+                                                contentDescription = null,
+                                                tint = palette.primaryForeground,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
                                     )
-                                },
-                            )
-                            TextButton(
-                                onClick = {
-                                    haptics.selection(view)
-                                    onDismiss()
-                                },
-                                modifier = Modifier.align(Alignment.CenterHorizontally),
-                            ) {
-                                Text(
-                                    text = "Later",
-                                    color = palette.mutedForeground,
-                                    style = typo.labelMedium,
+                                }
+                                TextButton(
+                                    onClick = {
+                                        haptics.selection(view)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                ) {
+                                    Text(
+                                        text = "Dismiss",
+                                        color = palette.mutedForeground,
+                                        style = typo.labelMedium,
+                                    )
+                                }
+                            } else {
+                                val hasCached = state.cachedApkFile != null
+                                EditorialPillButton(
+                                    text = if (hasCached) "Try Installing Again" else "Retry Download",
+                                    onClick = {
+                                        haptics.impact(HapticImpactStyle.MEDIUM, view)
+                                        if (hasCached) onTriggerInstall() else onStartDownload()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    trailingChip = {
+                                        Icon(
+                                            imageVector = DawaIcons.ArrowRight,
+                                            contentDescription = null,
+                                            tint = palette.primaryForeground,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
                                 )
+                                TextButton(
+                                    onClick = {
+                                        haptics.selection(view)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                                ) {
+                                    Text(
+                                        text = "Later",
+                                        color = palette.mutedForeground,
+                                        style = typo.labelMedium,
+                                    )
+                                }
                             }
                         }
                     }

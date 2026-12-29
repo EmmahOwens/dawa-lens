@@ -65,7 +65,7 @@ class AppUpdateInstallReceiver : BroadcastReceiver() {
                 AppUpdateInstallBus.emit(
                     AppInstallEvent.Failed(
                         status = status,
-                        message = "This update is signed with a different key than your installed version. Please back up your data or check the release.",
+                        message = "This update was signed with a different key than your installed version. Please back up your data (or sign in to cloud sync), uninstall the current app, and install the latest release.",
                         canFallbackToActionView = false,
                     )
                 )
